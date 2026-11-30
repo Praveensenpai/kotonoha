@@ -205,7 +205,9 @@ pub async fn collect_ai_results(
                     let model_tag = &cfg.ai.gemini_model;
 
                     for res in &fresh_results {
-                        let cand = &candidates[res.card_index];
+                        let Some(cand) = candidates.get(res.card_index) else {
+                            continue;
+                        };
                         let _ = db
                             .cache_ai_analysis(
                                 &cand.sentence.text,

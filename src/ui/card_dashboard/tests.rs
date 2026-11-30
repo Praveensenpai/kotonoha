@@ -13,6 +13,7 @@ fn dummy_candidate() -> CandidateSentence {
             actor: None,
         },
         target_word: "テスト".to_string(),
+        target_surface: "テスト".to_string(),
         target_reading: "てすと".to_string(),
         known_context_words: Vec::new(),
         unknown_context_words: Vec::new(),

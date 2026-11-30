@@ -49,7 +49,7 @@ pub async fn run_queue_command(
     let known_words = db.get_known_words().await?;
     let ignored_words = db.get_ignored_words().await?;
 
-    let (candidates, to_remove) = collect_queue_candidates(
+    let (candidates, candidate_queue_indices, discarded_indices) = collect_queue_candidates(
         &entries,
         &selected_indices,
         &tokenizer,
@@ -57,10 +57,14 @@ pub async fn run_queue_command(
         &ignored_words,
     )?;
 
-    if !candidates.is_empty() {
-        crate::session::mining::run_mining_loop(candidates, cfg, db, http_client).await?;
-    }
+    let processed = if !candidates.is_empty() {
+        crate::session::mining::run_mining_loop(candidates, cfg, db, http_client).await?
+    } else {
+        0
+    };
 
+    let mut to_remove = discarded_indices;
+    to_remove.extend(candidate_queue_indices.into_iter().take(processed));
     cleanup_queue_entries(&queue_path, &to_remove)?;
     Ok(())
 }
@@ -71,25 +75,26 @@ fn collect_queue_candidates(
     tokenizer: &JapaneseTokenizer,
     known: &HashSet<String>,
     ignored: &HashSet<String>,
-) -> Result<(Vec<CandidateSentence>, Vec<usize>)> {
+) -> Result<(Vec<CandidateSentence>, Vec<usize>, Vec<usize>)> {
     let mut candidates = Vec::new();
-    let mut to_remove = Vec::new();
+    let mut candidate_indices = Vec::new();
+    let mut discarded_indices = Vec::new();
 
     for &idx in selected_indices {
         let entry = &entries[idx];
         match process_queue_entry(entry, tokenizer, known, ignored)? {
             QueueStepResult::Candidate(cand) => {
                 candidates.push(*cand);
-                to_remove.push(idx);
+                candidate_indices.push(idx);
             }
             QueueStepResult::DiscardFromQueue => {
-                to_remove.push(idx);
+                discarded_indices.push(idx);
             }
             QueueStepResult::KeepInQueue => {}
         }
     }
 
-    Ok((candidates, to_remove))
+    Ok((candidates, candidate_indices, discarded_indices))
 }
 
 fn cleanup_queue_entries(queue_path: &Path, to_remove: &[usize]) -> Result<()> {

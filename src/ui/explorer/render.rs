@@ -177,11 +177,11 @@ fn build_checkbox_span(
     let any = s
         .unknowns
         .iter()
-        .any(|u| selected.contains(&(s.sentence.index, u.dictionary_form.clone())));
+        .any(|u| selected.contains(&(s.uid, u.dictionary_form.clone())));
     let all = !s.unknowns.is_empty()
         && s.unknowns
             .iter()
-            .all(|u| selected.contains(&(s.sentence.index, u.dictionary_form.clone())));
+            .all(|u| selected.contains(&(s.uid, u.dictionary_form.clone())));
 
     let (label, color) = if all {
         ("[✓] ", Color::LightGreen)
@@ -270,8 +270,7 @@ fn build_sentence_line(
                 spans.push(Span::raw(text[cursor..abs_pos].to_string()));
             }
             let is_active = is_selected && u_idx == s.selected_unknown;
-            let is_card_sel =
-                selected_cards.contains(&(s.sentence.index, u.dictionary_form.clone()));
+            let is_card_sel = selected_cards.contains(&(s.uid, u.dictionary_form.clone()));
             spans.push(build_word_span(&u.surface, is_active, is_card_sel));
             cursor = abs_pos + u.surface.len();
         }

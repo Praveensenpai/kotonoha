@@ -206,12 +206,7 @@ fn classify_media_file(path: PathBuf) -> Option<SelectableFile> {
     if matches!(ext.as_str(), "srt" | "ass" | "vtt") {
         let parent = path.parent().unwrap_or_else(|| Path::new("."));
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        let clean_stem = stem
-            .trim_end_matches(".ja")
-            .trim_end_matches(".jp")
-            .trim_end_matches(".ja-JP")
-            .trim_end_matches(".japanese")
-            .trim_end_matches(".en");
+        let clean_stem = crate::commands::strip_lang_suffix(stem);
 
         let has_video = std::fs::read_dir(parent).ok().is_some_and(|entries| {
             entries.flatten().any(|e| {
@@ -223,10 +218,12 @@ fn classify_media_file(path: PathBuf) -> Option<SelectableFile> {
                     .to_lowercase();
                 if matches!(p_ext.as_str(), "mkv" | "mp4" | "webm") {
                     let p_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                    p_stem == stem
-                        || p_stem == clean_stem
-                        || p_stem.starts_with(clean_stem)
-                        || clean_stem.starts_with(p_stem)
+                    crate::commands::stems_match(
+                        p_stem,
+                        crate::commands::strip_lang_suffix(p_stem),
+                        stem,
+                        clean_stem,
+                    )
                 } else {
                     false
                 }

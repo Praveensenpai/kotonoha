@@ -90,7 +90,7 @@ pub fn render_word_inspector(frame: &mut Frame<'_>, area: Rect, ctx: &RenderExpl
 
     let is_selected = ctx
         .selected_cards
-        .contains(&(s.sentence.index, active_word.dictionary_form.clone()));
+        .contains(&(s.uid, active_word.dictionary_form.clone()));
 
     lines.push(Line::styled(
         "🎯 Card Review Selection:",

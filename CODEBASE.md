@@ -143,7 +143,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn delete_bundle_archive (bundle_path : & Path , db : Option < & Database >) -> Result < () >
   ```
 
-### `src/bundle/replace.rs` (Role: general, Lines: 189)
+### `src/bundle/replace.rs` (Role: general, Lines: 197)
 - **Responsibility**: Core general logic in src/bundle/replace.rs
 - **Imports**: use anyhow :: { Context , Result } , use console :: style , use std :: fs :: File , use std :: path :: { Path , PathBuf } , use super :: archive :: package_bundle_archive , use super :: fingerprint :: compute_subtitle_fingerprint , use super :: { get_bundles_cache_dir , BundleManifest } , use crate :: srt :: parse_subtitle 
 - **Public Functions & Signatures**:
@@ -165,7 +165,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/bundle/tests.rs
 - **Imports**: use super :: fingerprint :: * , use super :: * , use std :: fs :: File , use std :: io :: Write , use zip :: write :: SimpleFileOptions , use zip :: ZipWriter 
 
-### `src/bundle/unpack.rs` (Role: general, Lines: 155)
+### `src/bundle/unpack.rs` (Role: general, Lines: 159)
 - **Responsibility**: Core general logic in src/bundle/unpack.rs
 - **Imports**: use anyhow :: { Context , Result } , use std :: fs :: File , use std :: io :: Read , use std :: path :: Path , use zip :: ZipArchive , use super :: { get_bundles_cache_dir , BundleManifest , UnpackedBundle } 
 - **Public Functions & Signatures**:
@@ -198,7 +198,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_backfill_translations_command (cfg : & AppConfig , db : & Database) -> Result < () >
   ```
 
-### `src/commands/pairing.rs` (Role: general, Lines: 238)
+### `src/commands/pairing.rs` (Role: general, Lines: 269)
 - **Responsibility**: Core general logic in src/commands/pairing.rs
 - **Imports**: use anyhow :: Result , use std :: path :: { Path , PathBuf } , use crate :: nlp :: JapaneseTokenizer 
 - **Public Functions & Signatures**:
@@ -213,7 +213,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/commands/queue/tests.rs
 - **Imports**: use super :: * , use std :: collections :: HashSet , use std :: path :: PathBuf 
 
-### `src/commands/queue.rs` (Role: general, Lines: 251)
+### `src/commands/queue.rs` (Role: general, Lines: 256)
 - **Responsibility**: Core general logic in src/commands/queue.rs
 - **Imports**: use anyhow :: Result , use console :: style , use std :: collections :: HashSet , use std :: path :: Path , use crate :: commands , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: miner :: { context , BuildCandidateParams , CandidateSentence , MiningEngine } , use crate :: nlp :: JapaneseTokenizer , use crate :: queue :: { self , QueueEntry } , use crate :: srt :: { self , SubtitleSentence } , use crate :: ui :: queue :: QueueNoSubChoice , use crate :: ui :: TerminalUi 
 - **Public Functions & Signatures**:
@@ -221,7 +221,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_queue_command (cfg : & AppConfig , db : & mut Database , http_client : reqwest :: Client ,) -> Result < () >
   ```
 
-### `src/commands.rs` (Role: general, Lines: 379)
+### `src/commands.rs` (Role: general, Lines: 393)
 - **Responsibility**: Core general logic in src/commands.rs
 - **Imports**: pub use backfill :: * , pub use pairing :: * , use anyhow :: Result , use console :: style , use std :: path :: PathBuf , use crate :: anki , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: parse_subtitle , use crate :: ui :: TerminalUi 
 - **Public Functions & Signatures**:
@@ -264,7 +264,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn prune_missing_bundles (& self) -> Result < usize >
   ```
 
-### `src/db/cache.rs` (Role: general, Lines: 315)
+### `src/db/cache.rs` (Role: general, Lines: 348)
 - **Responsibility**: Core general logic in src/db/cache.rs
 - **Imports**: use anyhow :: Result , use sea_orm :: { sea_query :: OnConflict , ColumnTrait , Condition , ConnectionTrait , EntityTrait , PaginatorTrait , QueryFilter , QueryOrder , QuerySelect , Set , } , use super :: entities :: * , use super :: Database 
 - **Types & Enums**:
@@ -446,7 +446,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn format_pitch_accent (reading : & str , pitch_num : usize) -> (String , String , usize)
   ```
 
-### `src/dict/service.rs` (Role: general, Lines: 365)
+### `src/dict/service.rs` (Role: general, Lines: 370)
 - **Responsibility**: Core general logic in src/dict/service.rs
 - **Imports**: use anyhow :: Result , use super :: context :: is_placeholder_definition , use super :: offline , use super :: LookupResult 
 - **Types & Enums**:
@@ -476,11 +476,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub struct LookupResult
   ```
 
-### `src/main.rs` (Role: general, Lines: 312)
+### `src/main.rs` (Role: general, Lines: 324)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use anyhow :: Result , use config :: AppConfig , use console :: style , use db :: Database , use dict :: DictionaryService , use srt :: parse_subtitle , use std :: path :: { Path , PathBuf } , use ui :: TerminalUi 
 
-### `src/media/tests.rs` (Role: general, Lines: 121)
+### `src/media/tests.rs` (Role: general, Lines: 129)
 - **Responsibility**: Core general logic in src/media/tests.rs
 - **Imports**: use super :: * , use std :: collections :: HashSet , use std :: fs :: File 
 
@@ -492,7 +492,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn extract_clean_show_context (video_path : & Path) -> String
   ```
 
-### `src/media.rs` (Role: general, Lines: 388)
+### `src/media.rs` (Role: general, Lines: 393)
 - **Responsibility**: Core general logic in src/media.rs
 - **Imports**: use anyhow :: { Context , Result } , use std :: path :: Path , use std :: process :: { Command , Stdio } , pub use title :: extract_clean_show_context 
 - **Types & Enums**:
@@ -520,7 +520,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn extract_dialogue_context_for_sentence (sentences : & [SubtitleSentence] , target : & SubtitleSentence , max_lines_before : usize , max_lines_after : usize , max_gap_ms : u64 ,) -> (Vec < String > , Vec < String >)
   ```
 
-### `src/miner/quality/tests.rs` (Role: general, Lines: 326)
+### `src/miner/quality/tests.rs` (Role: general, Lines: 327)
 - **Responsibility**: Core general logic in src/miner/quality/tests.rs
 - **Imports**: use super :: * , use crate :: nlp :: TokenInfo 
 
@@ -536,11 +536,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn score (text : & str , target_word : & str , tokens : & [TokenInfo]) -> f32
   ```
 
-### `src/miner/tests.rs` (Role: general, Lines: 236)
+### `src/miner/tests.rs` (Role: general, Lines: 270)
 - **Responsibility**: Core general logic in src/miner/tests.rs
 - **Imports**: use super :: * , use crate :: srt :: SubtitleSentence 
 
-### `src/miner.rs` (Role: general, Lines: 270)
+### `src/miner.rs` (Role: general, Lines: 278)
 - **Responsibility**: Core general logic in src/miner.rs
 - **Imports**: use self :: context :: { extract_dialogue_context , DEFAULT_MAX_CONTEXT_LINES , DEFAULT_MAX_DIALOGUE_GAP_MS , } , use self :: quality :: QualityScorer , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use std :: collections :: HashSet 
 - **Types & Enums**:
@@ -648,7 +648,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/nlp/tests.rs
 - **Imports**: use super :: mergers :: normalize_colloquial_negative 
 
-### `src/nlp.rs` (Role: general, Lines: 319)
+### `src/nlp.rs` (Role: general, Lines: 326)
 - **Responsibility**: Core general logic in src/nlp.rs
 - **Imports**: pub use filters :: { is_predicate_lemma , is_predicate_suffix } , use anyhow :: Result , use filters :: { is_conjunction_particle , is_formal_noun , is_symbol_or_junk , MorphemeMeta } , use std :: path :: PathBuf , use sudachi :: analysis :: stateless_tokenizer :: StatelessTokenizer , use sudachi :: analysis :: Mode , use sudachi :: analysis :: Tokenize , use sudachi :: config :: Config , use sudachi :: dic :: dictionary :: JapaneseDictionary 
 - **Types & Enums**:
@@ -659,6 +659,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   ```
 - **Public Functions & Signatures**:
   ```rust
+  fn find_surface_for_lemma (tokens : & [TokenInfo] , lemma : & str) -> Option < String >
   fn kata_to_hira (s : & str) -> String
   fn new () -> Result < Self >
   fn tokenize (& self , text : & str) -> Result < Vec < TokenInfo > >
@@ -684,7 +685,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn remove_entries (path : & Path , indices_to_remove : & [usize]) -> Result < () >
   ```
 
-### `src/session/ai_batch.rs` (Role: general, Lines: 254)
+### `src/session/ai_batch.rs` (Role: general, Lines: 256)
 - **Responsibility**: Core general logic in src/session/ai_batch.rs
 - **Imports**: use anyhow :: Result , use std :: collections :: HashMap , use std :: sync :: Arc , use tokio :: task :: JoinHandle , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , DictionaryService , LookupLimits } , use crate :: miner :: CandidateSentence 
 - **Types & Enums**:
@@ -697,7 +698,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn collect_ai_results (prep : AiBatchPreparation , candidates : & [CandidateSentence] , cfg : & AppConfig , db : & Database , ai_start : std :: time :: Instant ,) -> HashMap < usize , ai :: AiAnalysisResult >
   ```
 
-### `src/session/card_actions.rs` (Role: general, Lines: 185)
+### `src/session/card_actions.rs` (Role: general, Lines: 190)
 - **Responsibility**: Core general logic in src/session/card_actions.rs
 - **Imports**: use anyhow :: Result , use std :: path :: Path , use std :: sync :: Arc , use crate :: ai :: AiAnalysisResult , use crate :: config :: AppConfig , use crate :: db :: { Database , SaveMinedCardParams } , use crate :: dict :: { self , DictionaryService , LookupLimits , LookupResult } , use crate :: media :: MediaExtractor , use crate :: miner :: CandidateSentence , use crate :: ui :: card_dashboard :: { DashboardAction , DashboardParams } , use crate :: ui :: TerminalUi 
 - **Types & Enums**:
@@ -718,15 +719,15 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn preload_batch_media (candidates_to_process : & [CandidateSentence] , cfg : & AppConfig , db : & mut Database , http_client : & Arc < reqwest :: Client > ,)
   ```
 
-### `src/session/mining.rs` (Role: general, Lines: 335)
+### `src/session/mining.rs` (Role: general, Lines: 350)
 - **Responsibility**: Core general logic in src/session/mining.rs
 - **Imports**: use anyhow :: Result , use console :: style , use std :: sync :: Arc , use super :: ai_batch :: { collect_ai_results , prepare_ai_batch } , use super :: card_actions :: { handle_card_interaction , CardActionContext , CardActionResult } , use super :: media_preload :: preload_batch_media , use crate :: ai , use crate :: anki , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , DictionaryService , LookupLimits } , use crate :: miner :: CandidateSentence , use crate :: ui :: TerminalUi 
 - **Public Functions & Signatures**:
   ```rust
-  async fn run_mining_loop (all_candidates : Vec < CandidateSentence > , cfg : & AppConfig , db : & mut Database , http_client : reqwest :: Client ,) -> Result < () >
+  async fn run_mining_loop (all_candidates : Vec < CandidateSentence > , cfg : & AppConfig , db : & mut Database , http_client : reqwest :: Client ,) -> Result < usize >
   ```
 
-### `src/session.rs` (Role: general, Lines: 349)
+### `src/session.rs` (Role: general, Lines: 350)
 - **Responsibility**: Core general logic in src/session.rs
 - **Imports**: use anyhow :: Result , use console :: style , use std :: collections :: { HashMap , HashSet } , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: miner :: { CandidateSentence , MiningEngine } , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use crate :: ui :: { SessionMode , TerminalUi } 
 - **Types & Enums**:
@@ -790,7 +791,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn render_edit_reading_modal (f : & mut Frame < '_ > , area : Rect , buffer : & str)
   ```
 
-### `src/ui/card_dashboard/panes.rs` (Role: tui, Lines: 390)
+### `src/ui/card_dashboard/panes.rs` (Role: tui, Lines: 403)
 - **Responsibility**: Core tui logic in src/ui/card_dashboard/panes.rs
 - **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , Borders , Paragraph } , Frame , } , use super :: render :: DashboardRenderContext , use super :: theme :: Theme , use crate :: miner :: CandidateSentence , use crate :: ui :: helpers :: format_timestamp 
 - **Public Functions & Signatures**:
@@ -813,7 +814,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn render_dashboard (f : & mut Frame < '_ > , ctx : & DashboardRenderContext < '_ >)
   ```
 
-### `src/ui/card_dashboard/tests.rs` (Role: tui, Lines: 327)
+### `src/ui/card_dashboard/tests.rs` (Role: tui, Lines: 328)
 - **Responsibility**: Core tui logic in src/ui/card_dashboard/tests.rs
 - **Imports**: use super :: * , use crate :: srt :: SubtitleSentence , use std :: path :: PathBuf 
 
@@ -866,7 +867,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn render_word_inspector (frame : & mut Frame < '_ > , area : Rect , ctx : & RenderExplorerContext < '_ >)
   ```
 
-### `src/ui/explorer/model.rs` (Role: tui, Lines: 223)
+### `src/ui/explorer/model.rs` (Role: tui, Lines: 225)
 - **Responsibility**: Core tui logic in src/ui/explorer/model.rs
 - **Imports**: use std :: collections :: HashSet , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence 
 - **Types & Enums**:
@@ -891,7 +892,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn build_explorer_sentences (sentences : & [SubtitleSentence] , tokenizer : & JapaneseTokenizer , known_words : & HashSet < String > , ignored_words : & HashSet < String > ,) -> Vec < ExplorerSentence >
   ```
 
-### `src/ui/explorer/render.rs` (Role: tui, Lines: 388)
+### `src/ui/explorer/render.rs` (Role: tui, Lines: 387)
 - **Responsibility**: Core tui logic in src/ui/explorer/render.rs
 - **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Color , Modifier , Style as TuiStyle } , text :: { Line , Span } , widgets :: { Block , Borders , List , ListItem , Paragraph } , Frame , } , use std :: time :: Instant , use super :: model :: { ExplorerSentence , SentenceStats , SortOrder , Tier , TierFilter } , use crate :: dict :: LookupResult , use crate :: ui :: format_timestamp 
 - **Types & Enums**:
@@ -957,7 +958,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn print_banner ()
   ```
 
-### `src/ui/inspector.rs` (Role: tui, Lines: 347)
+### `src/ui/inspector.rs` (Role: tui, Lines: 379)
 - **Responsibility**: Core tui logic in src/ui/inspector.rs
 - **Imports**: use anyhow :: Result , use crossterm :: { event :: { self , Event , KeyCode , KeyEventKind } , execute , terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen } , } , use ratatui :: { backend :: CrosstermBackend , layout :: { Constraint , Direction , Layout , Position } , style :: { Color , Modifier , Style as TuiStyle } , text :: { Line , Span } , widgets :: { Block , Borders , List , ListItem , Paragraph } , Terminal , } , use std :: io , use std :: path :: Path , use std :: time :: { Duration , Instant } , use crate :: ui :: format_timestamp , use crate :: ui :: helpers :: visual_width 
 - **Types & Enums**:
@@ -1010,7 +1011,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn build_result (self) -> Vec < PathBuf >
   ```
 
-### `src/ui/picker.rs` (Role: tui, Lines: 274)
+### `src/ui/picker.rs` (Role: tui, Lines: 271)
 - **Responsibility**: Core tui logic in src/ui/picker.rs
 - **Imports**: use anyhow :: Result , use indicatif :: { ProgressBar , ProgressStyle } , use inquire :: Text , use std :: path :: { Path , PathBuf } , use walkdir :: WalkDir , pub use selector :: run_file_selector , pub use state :: { SelectableFile , SubtitleStatus } , use super :: helpers :: natural_cmp 
 - **Public Functions & Signatures**:

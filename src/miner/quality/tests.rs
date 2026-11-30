@@ -240,6 +240,7 @@ fn test_before_vs_after_comparison() {
                 let cand = crate::miner::CandidateSentence {
                     sentence: sub.clone(),
                     target_word: target_word.clone(),
+                    target_surface: t.surface.clone(),
                     target_reading,
                     known_context_words: known_context.clone(),
                     unknown_context_words: vec![target_word.clone()],

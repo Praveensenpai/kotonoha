@@ -27,18 +27,45 @@ pub fn words_with_readings(
         .collect()
 }
 
+pub(crate) fn strip_lang_suffix(stem: &str) -> &str {
+    stem.trim_end_matches(".ja")
+        .trim_end_matches(".jp")
+        .trim_end_matches(".ja-JP")
+        .trim_end_matches(".japanese")
+}
+
+fn bounded_prefix_match(longer: &str, shorter: &str) -> bool {
+    if shorter.is_empty() {
+        return false;
+    }
+    let Some(rest) = longer.strip_prefix(shorter) else {
+        return false;
+    };
+    !rest.chars().next().is_some_and(|c| c.is_ascii_digit())
+}
+
+pub(crate) fn stems_match(
+    candidate_stem: &str,
+    candidate_clean: &str,
+    target_stem: &str,
+    target_clean: &str,
+) -> bool {
+    candidate_stem == target_stem
+        || candidate_clean == target_stem
+        || candidate_clean == target_clean
+        || bounded_prefix_match(candidate_stem, target_clean)
+        || bounded_prefix_match(target_clean, candidate_clean)
+}
+
 /// Find a matching Japanese subtitle file for a given video path, if one exists in the same directory.
 pub fn find_paired_subtitle_for_video(vid_path: &Path) -> Option<PathBuf> {
     let parent = vid_path.parent().unwrap_or_else(|| Path::new("."));
     let stem = vid_path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-    let clean_stem = stem
-        .trim_end_matches(".ja")
-        .trim_end_matches(".jp")
-        .trim_end_matches(".ja-JP")
-        .trim_end_matches(".japanese")
-        .trim_end_matches(".en");
+    let clean_stem = strip_lang_suffix(stem);
 
     let entries = std::fs::read_dir(parent).ok()?;
+    let mut fallback: Option<PathBuf> = None;
+
     for entry in entries.flatten() {
         let p = entry.path();
         let p_ext = p
@@ -48,23 +75,22 @@ pub fn find_paired_subtitle_for_video(vid_path: &Path) -> Option<PathBuf> {
             .to_lowercase();
         if matches!(p_ext.as_str(), "srt" | "ass" | "vtt") {
             let p_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-            let p_clean = p_stem
-                .trim_end_matches(".ja")
-                .trim_end_matches(".jp")
-                .trim_end_matches(".ja-JP")
-                .trim_end_matches(".japanese")
-                .trim_end_matches(".en");
-            if p_stem == stem
-                || p_clean == stem
-                || p_clean == clean_stem
-                || p_stem.starts_with(clean_stem)
-                || clean_stem.starts_with(p_clean)
-            {
-                return Some(p);
+            if p_stem.ends_with(".en") || p_stem.ends_with(".eng") {
+                continue;
+            }
+            let p_clean = strip_lang_suffix(p_stem);
+            if stems_match(p_stem, p_clean, stem, clean_stem) {
+                let is_ja_tagged = p_clean != p_stem || p_stem == stem;
+                if is_ja_tagged {
+                    return Some(p);
+                }
+                if fallback.is_none() {
+                    fallback = Some(p);
+                }
             }
         }
     }
-    None
+    fallback
 }
 
 /// Find paired subtitle and audio/video file for normal playback/mining.
@@ -100,12 +126,7 @@ pub fn find_paired_media(input_path: &Path) -> Result<(PathBuf, PathBuf)> {
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("");
-    let clean_stem = stem
-        .trim_end_matches(".ja")
-        .trim_end_matches(".jp")
-        .trim_end_matches(".ja-JP")
-        .trim_end_matches(".japanese")
-        .trim_end_matches(".en");
+    let clean_stem = strip_lang_suffix(stem);
 
     if is_sub {
         let sub_path = input_path.to_path_buf();
@@ -125,11 +146,7 @@ pub fn find_paired_media(input_path: &Path) -> Result<(PathBuf, PathBuf)> {
                     let p = entry.path();
                     if crate::bundle::is_bundle_file(&p) {
                         let p_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                        if p_stem == stem
-                            || p_stem == clean_stem
-                            || stem.starts_with(p_stem)
-                            || p_stem.starts_with(clean_stem)
-                        {
+                        if stems_match(p_stem, strip_lang_suffix(p_stem), stem, clean_stem) {
                             let unpacked = crate::bundle::unpack_bundle(&p)?;
                             return Ok((sub_path, unpacked.audio_path));
                         }
@@ -144,11 +161,7 @@ pub fn find_paired_media(input_path: &Path) -> Result<(PathBuf, PathBuf)> {
                         "mkv" | "mp4" | "webm" | "avi" | "opus" | "mp3" | "m4a"
                     ) {
                         let p_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                        if p_stem == stem
-                            || p_stem == clean_stem
-                            || stem.starts_with(p_stem)
-                            || p_stem.starts_with(clean_stem)
-                        {
+                        if stems_match(p_stem, strip_lang_suffix(p_stem), stem, clean_stem) {
                             return Ok((sub_path, p));
                         }
                     }
@@ -188,12 +201,7 @@ pub fn find_paired_media_for_bundling(input_path: &Path) -> Result<(PathBuf, Pat
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("");
-    let clean_stem = stem
-        .trim_end_matches(".ja")
-        .trim_end_matches(".jp")
-        .trim_end_matches(".ja-JP")
-        .trim_end_matches(".japanese")
-        .trim_end_matches(".en");
+    let clean_stem = strip_lang_suffix(stem);
 
     if is_sub {
         let sub_path = input_path.to_path_buf();
@@ -207,11 +215,7 @@ pub fn find_paired_media_for_bundling(input_path: &Path) -> Result<(PathBuf, Pat
                     .to_lowercase();
                 if matches!(p_ext.as_str(), "mkv" | "mp4" | "webm" | "avi") {
                     let p_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                    if p_stem == stem
-                        || p_stem == clean_stem
-                        || stem.starts_with(p_stem)
-                        || p_stem.starts_with(clean_stem)
-                    {
+                    if stems_match(p_stem, strip_lang_suffix(p_stem), stem, clean_stem) {
                         return Ok((sub_path, p));
                     }
                 }
@@ -234,5 +238,32 @@ pub fn find_paired_media_for_bundling(input_path: &Path) -> Result<(PathBuf, Pat
             "Unsupported file format for bundling: {}",
             input_path.display()
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_stems_match_avoids_episode_number_prefix_collision() {
+        assert!(!stems_match(
+            "Anime - 10",
+            "Anime - 10",
+            "Anime - 1",
+            "Anime - 1"
+        ));
+        assert!(stems_match(
+            "Anime - 01.ja",
+            "Anime - 01",
+            "Anime - 01",
+            "Anime - 01"
+        ));
+        assert!(stems_match(
+            "Anime - 01 (1080p)",
+            "Anime - 01 (1080p)",
+            "Anime - 01",
+            "Anime - 01"
+        ));
     }
 }

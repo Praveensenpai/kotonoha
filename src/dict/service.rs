@@ -176,8 +176,8 @@ impl DictionaryService {
         _client: &reqwest::Client,
         word: &str,
         exact_only: bool,
-        _max_senses: usize,
-        _max_glosses: usize,
+        max_senses: usize,
+        max_glosses: usize,
     ) -> Result<LookupResult> {
         let cfg = crate::config::AppConfig::load().ok();
         if let Some(c) = cfg {
@@ -185,7 +185,12 @@ impl DictionaryService {
                 let offline = db.query_offline_terms(word, exact_only).await;
                 let _ = db.close().await;
                 if let Ok(offline) = offline {
-                    if let Some(first) = offline.into_iter().next() {
+                    if let Some(mut first) = offline.into_iter().next() {
+                        first.definition = super::context::truncate_definition(
+                            &first.definition,
+                            max_senses,
+                            max_glosses,
+                        );
                         return Ok(first);
                     }
                 }

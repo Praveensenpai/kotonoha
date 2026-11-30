@@ -16,6 +16,15 @@ impl MediaExtractor {
                 .and_then(|p| p.file_name())
                 .and_then(|s| s.to_str())
             {
+                if parent.len() > 9 {
+                    let split = parent.len() - 9;
+                    if let Some(rest) = parent.get(split..) {
+                        if rest.starts_with('_') && rest[1..].chars().all(|c| c.is_ascii_hexdigit())
+                        {
+                            return parent[..split].to_string();
+                        }
+                    }
+                }
                 return parent.to_string();
             }
         }
@@ -43,11 +52,7 @@ impl MediaExtractor {
                 }
             })
             .collect();
-        let trimmed_source = if clean_source.len() > 30 {
-            &clean_source[..30]
-        } else {
-            &clean_source
-        };
+        let trimmed_source: String = clean_source.chars().take(30).collect();
         format!("{}_{}_{}_{}", target_word, trimmed_source, index, start_ms)
     }
 
@@ -62,7 +67,7 @@ impl MediaExtractor {
         }
 
         let start_sec = (start_ms as f64 / 1000.0 - 0.25).max(0.0);
-        let duration_sec = ((end_ms - start_ms) as f64 / 1000.0 + 0.5).max(0.5);
+        let duration_sec = ((end_ms.saturating_sub(start_ms)) as f64 / 1000.0 + 0.5).max(0.5);
 
         let is_opus = video_path
             .extension()

@@ -13,6 +13,7 @@ use std::collections::HashSet;
 pub struct CandidateSentence {
     pub sentence: SubtitleSentence,
     pub target_word: String,
+    pub target_surface: String,
     pub target_reading: String,
     pub known_context_words: Vec<String>,
     pub unknown_context_words: Vec<String>,
@@ -24,6 +25,15 @@ pub struct CandidateSentence {
     pub before_context: Vec<String>,
     pub after_context: Vec<String>,
     pub series_title: Option<String>,
+}
+
+fn compute_density_tier(known_context_count: usize) -> usize {
+    match known_context_count {
+        0 => 4,
+        1 => 3,
+        2 | 3 => 2,
+        _ => 1,
+    }
 }
 
 fn is_better_candidate(candidate: &CandidateSentence, existing: &CandidateSentence) -> bool {
@@ -69,18 +79,14 @@ impl MiningEngine {
 
                 if unknown_words.len() == 1 {
                     let target_word = unknown_words[0].clone();
+                    let target_surface = crate::nlp::find_surface_for_lemma(&tokens, &target_word)
+                        .unwrap_or_else(|| target_word.clone());
                     let target_reading = readings
                         .get(&target_word)
                         .cloned()
                         .unwrap_or_else(|| target_word.clone());
                     let episode_freq = episode_word_freq.get(&target_word).copied().unwrap_or(1);
-                    let density_tier = match known_context.len() + 1 {
-                        2 => 1,
-                        3 => 2,
-                        4 => 3,
-                        1 => 4,
-                        n => n,
-                    };
+                    let density_tier = compute_density_tier(known_context.len());
                     let quality_score = QualityScorer::score(&sub.text, &target_word, &tokens);
 
                     let (before_context, after_context) = extract_dialogue_context(
@@ -98,9 +104,10 @@ impl MiningEngine {
                     let candidate = CandidateSentence {
                         sentence: sub.clone(),
                         target_word: target_word.clone(),
+                        target_surface,
                         target_reading,
                         known_context_words: known_context,
-                        unknown_context_words: unknown_words,
+                        unknown_context_words: Vec::new(),
                         ignored_context_words: ignored_context,
                         episode_freq,
                         density_tier,
@@ -225,24 +232,25 @@ impl MiningEngine {
     pub fn build_candidate(p: BuildCandidateParams<'_>) -> CandidateSentence {
         let (unknown_words, known_context, ignored_context, readings) =
             Self::classify_tokens(p.tokens, p.known_words, p.ignored_words);
+        let target_surface = crate::nlp::find_surface_for_lemma(p.tokens, p.target_word)
+            .unwrap_or_else(|| p.target_word.to_string());
         let target_reading = readings
             .get(p.target_word)
             .cloned()
             .unwrap_or_else(|| p.target_word.to_string());
-        let density_tier = match known_context.len() + 1 {
-            2 => 1,
-            3 => 2,
-            4 => 3,
-            1 => 4,
-            n => n,
-        };
+        let density_tier = compute_density_tier(known_context.len());
         let quality_score = QualityScorer::score(&p.sentence.text, p.target_word, p.tokens);
+        let other_unknowns: Vec<String> = unknown_words
+            .into_iter()
+            .filter(|w| w != p.target_word)
+            .collect();
         CandidateSentence {
             sentence: p.sentence.clone(),
             target_word: p.target_word.to_string(),
+            target_surface,
             target_reading,
             known_context_words: known_context,
-            unknown_context_words: unknown_words,
+            unknown_context_words: other_unknowns,
             ignored_context_words: ignored_context,
             episode_freq: 1,
             density_tier,

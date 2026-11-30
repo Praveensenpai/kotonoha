@@ -267,11 +267,11 @@ fn run_inspector(
             } else if audio_error {
                 "Audio player could not be started. Install mpv or ffplay.".to_string()
             } else if video_path.is_some() {
-                "Select a line, then press Ctrl+P to play it.".to_string()
+                "Select a line, then press Space, Tab, or Ctrl+P to play it.".to_string()
             } else {
                 "Subtitle browsing is available; audio needs a matching video file.".to_string()
             };
-            let help = "↑↓ navigate   Ctrl+P/Tab play audio   type to search   Backspace clear   Enter/Esc exit";
+            let help = "↑↓ navigate   Space/Tab/Ctrl+P play audio   type to search   Backspace clear   Enter/Esc exit";
             frame.render_widget(
                 Paragraph::new(vec![
                     Line::styled(footer, TuiStyle::default().fg(Color::White)),
@@ -304,27 +304,29 @@ fn run_inspector(
                     selected += 1;
                 }
             }
-            KeyCode::Tab | KeyCode::Char('p')
-                if key.modifiers.contains(event::KeyModifiers::CONTROL) =>
-            {
-                if let Some(video) = video_path {
-                    if !visible.is_empty() {
-                        if let Some(mut child) = audio_child.take() {
-                            let _ = child.kill();
-                        }
-                        let row_index = visible[selected];
-                        let sentence = rows[row_index].0;
-                        audio_child = crate::media::MediaExtractor::play_subtitle_segment(
-                            video,
-                            sentence.start_ms,
-                            sentence.end_ms,
-                        );
-                        playing_row = audio_child.as_ref().map(|_| row_index);
-                        audio_error = audio_child.is_none();
-                        loading_until =
-                            playing_row.map(|_| Instant::now() + Duration::from_millis(500));
-                    }
-                }
+            KeyCode::Tab | KeyCode::Char(' ') => {
+                play_inspector_row(
+                    video_path,
+                    &visible,
+                    selected,
+                    rows,
+                    &mut audio_child,
+                    &mut playing_row,
+                    &mut audio_error,
+                    &mut loading_until,
+                );
+            }
+            KeyCode::Char('p') if key.modifiers.contains(event::KeyModifiers::CONTROL) => {
+                play_inspector_row(
+                    video_path,
+                    &visible,
+                    selected,
+                    rows,
+                    &mut audio_child,
+                    &mut playing_row,
+                    &mut audio_error,
+                    &mut loading_until,
+                );
             }
             KeyCode::Enter => break,
             KeyCode::Esc if filter.is_empty() => break,
@@ -344,4 +346,34 @@ fn run_inspector(
         let _ = child.kill();
     }
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn play_inspector_row(
+    video_path: Option<&Path>,
+    visible: &[usize],
+    selected: usize,
+    rows: &[(&crate::srt::SubtitleSentence, Line<'static>)],
+    audio_child: &mut Option<std::process::Child>,
+    playing_row: &mut Option<usize>,
+    audio_error: &mut bool,
+    loading_until: &mut Option<Instant>,
+) {
+    if let Some(video) = video_path {
+        if !visible.is_empty() {
+            if let Some(mut child) = audio_child.take() {
+                let _ = child.kill();
+            }
+            let row_index = visible[selected];
+            let sentence = rows[row_index].0;
+            *audio_child = crate::media::MediaExtractor::play_subtitle_segment(
+                video,
+                sentence.start_ms,
+                sentence.end_ms,
+            );
+            *playing_row = audio_child.as_ref().map(|_| row_index);
+            *audio_error = audio_child.is_none();
+            *loading_until = playing_row.map(|_| Instant::now() + Duration::from_millis(500));
+        }
+    }
 }

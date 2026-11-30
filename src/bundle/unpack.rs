@@ -72,12 +72,16 @@ pub fn unpack_bundle(koto_path: &Path) -> Result<UnpackedBundle> {
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("bundle");
+    let canonical = koto_path
+        .canonicalize()
+        .unwrap_or_else(|_| koto_path.to_path_buf());
+    let path_hash = format!("{:x}", md5::compute(canonical.to_string_lossy().as_bytes()));
 
     let koto_mtime = std::fs::metadata(koto_path)
         .and_then(|m| m.modified())
         .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
 
-    let cache_dir = get_bundles_cache_dir().join(stem);
+    let cache_dir = get_bundles_cache_dir().join(format!("{}_{}", stem, &path_hash[..8]));
     let manifest_path = cache_dir.join("manifest.json");
 
     let needs_unpack = if manifest_path.exists() {

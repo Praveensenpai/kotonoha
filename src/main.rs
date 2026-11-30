@@ -92,6 +92,18 @@ async fn clean_cache_if_needed(cfg: &AppConfig, db: &Database) {
     }
 }
 
+fn strip_bundle_cache_hash(dir_name: &str) -> &str {
+    if dir_name.len() > 9 {
+        let split = dir_name.len() - 9;
+        if let Some(rest) = dir_name.get(split..) {
+            if rest.starts_with('_') && rest[1..].chars().all(|c| c.is_ascii_hexdigit()) {
+                return &dir_name[..split];
+            }
+        }
+    }
+    dir_name
+}
+
 fn media_display_name(path: &Path) -> String {
     let cache_dir = crate::bundle::get_bundles_cache_dir();
     if path.starts_with(&cache_dir) {
@@ -100,7 +112,7 @@ fn media_display_name(path: &Path) -> String {
             .and_then(|p| p.file_name())
             .and_then(|s| s.to_str())
         {
-            return format!("{}.koto", stem);
+            return format!("{}.koto", strip_bundle_cache_hash(stem));
         }
     }
 

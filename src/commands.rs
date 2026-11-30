@@ -71,6 +71,20 @@ pub async fn handle_cli_flag(arg: &str) -> Result<bool> {
             }
         }
     }
+    if arg == "bundle" && std::env::args().nth(2).as_deref() == Some("replace") {
+        let bundle_arg = std::env::args().nth(3);
+        let sub_arg = std::env::args().nth(4);
+        match (bundle_arg, sub_arg) {
+            (Some(b), Some(s)) => {
+                crate::bundle::replace_bundle_subtitle(&PathBuf::from(b), &PathBuf::from(s))
+                    .await?;
+                return Ok(true);
+            }
+            _ => {
+                anyhow::bail!("Usage: kotonoha bundle replace <bundle.koto> <new_sub.srt>");
+            }
+        }
+    }
     if arg == "--completions" || arg == "completions" {
         let shell = std::env::args()
             .nth(2)
@@ -255,41 +269,41 @@ pub async fn handle_cli_flag(arg: &str) -> Result<bool> {
         )
         .await;
 
-        let input_path = match std::env::args().nth(2) {
-            Some(p) if !p.starts_with('-') => PathBuf::from(p),
-            _ => TerminalUi::select_media_file()?,
+        let input_paths: Vec<PathBuf> = std::env::args()
+            .skip(2)
+            .filter(|a| !a.starts_with('-'))
+            .map(PathBuf::from)
+            .collect();
+        let input_paths = if input_paths.is_empty() {
+            TerminalUi::select_media_files()?
+        } else {
+            input_paths
         };
-        let (subtitle_path, video_path) = match find_paired_media(&input_path) {
-            Ok((sub, vid)) => (sub, Some(vid)),
-            Err(_) => {
-                let ext = input_path
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_lowercase();
-                let sub = if ext == "srt" || ext == "ass" {
-                    input_path
-                } else {
-                    let srt = input_path.with_extension("ja.srt");
-                    if srt.exists() {
-                        srt
-                    } else {
-                        input_path
+        let mut sentences = Vec::new();
+        for p in &input_paths {
+            let (sub_path, vid_path) = match find_paired_media(p) {
+                Ok((sub, vid)) => (sub, Some(vid)),
+                Err(_) => (p.clone(), None),
+            };
+            if let Ok(mut parsed) = parse_subtitle(&sub_path) {
+                if let Some(ref vid) = vid_path {
+                    for s in &mut parsed {
+                        s.video_path = Some(vid.clone());
                     }
-                };
-                (sub, None)
+                }
+                sentences.extend(parsed);
             }
-        };
-        let sentences = parse_subtitle(&subtitle_path)?;
+        }
         let tokenizer = JapaneseTokenizer::new()?;
         let mut known_words = db.get_known_words().await?;
         let mut ignored_words = db.get_ignored_words().await?;
+        let video_path = sentences.iter().find_map(|s| s.video_path.as_deref());
         let selected = TerminalUi::run_explorer(crate::ui::explorer::ExplorerParams {
             sentences: &sentences,
             tokenizer: &tokenizer,
             known_words: &mut known_words,
             ignored_words: &mut ignored_words,
-            video_path: video_path.as_deref(),
+            video_path,
             cfg: &cfg,
             db: &db,
             http_client: &http_client,

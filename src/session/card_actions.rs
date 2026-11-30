@@ -55,7 +55,7 @@ pub async fn handle_card_interaction(mut ctx: CardActionContext<'_>) -> Result<C
         );
     }
 
-    let all_candidates = DictionaryService::lookup_all_candidates_cached(
+    let mut all_candidates = DictionaryService::lookup_all_candidates_cached(
         ctx.http_client,
         Some(ctx.db),
         &ctx.cand.target_word,
@@ -66,6 +66,11 @@ pub async fn handle_card_interaction(mut ctx: CardActionContext<'_>) -> Result<C
     )
     .await
     .unwrap_or_default();
+    dict::sort_candidates_for_context(
+        &mut all_candidates,
+        &ctx.cand.target_word,
+        &ctx.cand.target_reading,
+    );
 
     let ai_suggestion: Option<String> = ctx.ai_analysis.and_then(|r| {
         if let Some(ref sug) = r.custom_definition_suggestion {

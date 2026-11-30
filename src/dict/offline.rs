@@ -243,7 +243,7 @@ pub fn extract_text_from_yomitan_json(v: &serde_json::Value, out: &mut Vec<Strin
         serde_json::Value::Object(obj) => {
             if let Some(data) = obj.get("data") {
                 if let Some(c) = data.get("content").and_then(|c| c.as_str()) {
-                    if c == "forms" {
+                    if c == "forms" || c == "notes" {
                         return;
                     }
                 }

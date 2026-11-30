@@ -56,7 +56,7 @@ async fn test_serif_lookup() {
     println!("LOOKUP RESULT: {:?}", res);
     assert!(
         res.definition.contains("speech")
-            || res.definition.contains("lines")
+            || res.definition.contains("line")
             || res.definition.contains("dialogue")
             || res.definition.contains("serif")
     );

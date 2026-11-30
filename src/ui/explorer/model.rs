@@ -20,6 +20,7 @@ pub struct UnknownWord {
 
 #[derive(Debug, Clone)]
 pub struct ExplorerSentence {
+    pub uid: usize,
     pub sentence: SubtitleSentence,
     pub tier: Tier,
     pub unknown_count: usize,
@@ -179,7 +180,7 @@ pub fn build_explorer_sentences(
 ) -> Vec<ExplorerSentence> {
     let mut explorer_list = Vec::with_capacity(sentences.len());
 
-    for s in sentences {
+    for (uid, s) in sentences.iter().enumerate() {
         let tokens = tokenizer.tokenize(&s.text).unwrap_or_default();
         let mut unknowns = Vec::new();
         let mut seen = HashSet::new();
@@ -210,6 +211,7 @@ pub fn build_explorer_sentences(
         };
 
         explorer_list.push(ExplorerSentence {
+            uid,
             sentence: s.clone(),
             tier,
             unknown_count,

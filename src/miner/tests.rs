@@ -234,3 +234,37 @@ fn test_extract_dialogue_context_with_temporal_cutoff_and_actor() {
     assert_eq!(after.len(), 1);
     assert_eq!(after[0], "直後の台詞。");
 }
+
+#[test]
+fn i1_candidate_tracks_surface_and_excludes_self_from_other_unknowns() {
+    let tokenizer = JapaneseTokenizer::new().unwrap();
+    let engine = MiningEngine::new(tokenizer);
+
+    let sentence = SubtitleSentence {
+        index: 1,
+        start_ms: 0,
+        end_ms: 1000,
+        text: "私が間違ってたぞ！".to_string(),
+        video_path: None,
+        actor: None,
+    };
+
+    let mut known = HashSet::new();
+    known.insert("私".to_string());
+    let ignored = HashSet::new();
+
+    let candidates = engine.find_candidates(&[sentence], &known, &ignored);
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].target_word, "間違う");
+    assert_eq!(candidates[0].target_surface, "間違っ");
+    assert!(candidates[0].unknown_context_words.is_empty());
+    assert_eq!(candidates[0].density_tier, 3);
+}
+
+#[test]
+fn density_tier_ranks_rich_context_better_than_isolated() {
+    assert_eq!(compute_density_tier(4), 1);
+    assert_eq!(compute_density_tier(2), 2);
+    assert_eq!(compute_density_tier(1), 3);
+    assert_eq!(compute_density_tier(0), 4);
+}

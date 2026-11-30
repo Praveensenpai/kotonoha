@@ -119,3 +119,11 @@ fn test_extract_clean_show_context() {
     let p5 = PathBuf::from("/subtitles/yuru_camp.srt");
     assert_eq!(extract_clean_show_context(&p5), "yuru camp");
 }
+
+#[test]
+fn test_card_media_stem_handles_long_japanese_filename() {
+    let p = Path::new("/anime/葬送のフリーレン_第01話_冒険の終わり.mkv");
+    let stem = MediaExtractor::card_media_stem("冒険", p, 12_345, 7);
+    assert!(stem.starts_with("冒険_"));
+    assert!(stem.ends_with("_7_12345"));
+}

@@ -149,7 +149,7 @@ impl Database {
         res: &crate::ai::AiAnalysisResult,
     ) -> Result<()> {
         let key = format!("{}:{}:{}", sentence, target_word, model);
-        let now = chrono::Utc::now().to_rfc3339();
+        let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
         let active = ai_analysis_cache::ActiveModel {
             cache_key: Set(key),
             english_natural: Set(res.english_natural.clone()),
@@ -193,7 +193,7 @@ impl Database {
             return Ok(res.rows_affected as usize);
         }
         let sql = format!(
-            "DELETE FROM ai_analysis_cache WHERE updated_at < datetime('now', '-{} minutes')",
+            "DELETE FROM ai_analysis_cache WHERE replace(substr(updated_at, 1, 19), 'T', ' ') < datetime('now', '-{} minutes')",
             ttl_minutes
         );
         let res = self.conn.execute_unprepared(&sql).await?;
@@ -254,20 +254,12 @@ impl Database {
 
         let exact_items = exact_query
             .order_by_desc(offline_terms::Column::Score)
-            .limit(10)
+            .limit(50)
             .all(&self.conn)
             .await?;
 
         if !exact_items.is_empty() || exact_only {
-            let mut results: Vec<crate::dict::LookupResult> = exact_items
-                .into_iter()
-                .map(|m| crate::dict::LookupResult {
-                    expression: m.expression,
-                    reading: m.reading,
-                    definition: m.definition,
-                    pitch_accent: m.pitch_accent,
-                })
-                .collect();
+            let mut results = group_offline_senses(exact_items);
 
             results.sort_by_key(|res| {
                 let is_exact_expr = res.expression == word;
@@ -296,20 +288,61 @@ impl Database {
 
         let fallback_items = fallback_query
             .order_by_desc(offline_terms::Column::Score)
-            .limit(10)
+            .limit(50)
             .all(&self.conn)
             .await?;
 
-        let results: Vec<crate::dict::LookupResult> = fallback_items
-            .into_iter()
-            .map(|m| crate::dict::LookupResult {
-                expression: m.expression,
-                reading: m.reading,
-                definition: m.definition,
-                pitch_accent: m.pitch_accent,
-            })
-            .collect();
-
-        Ok(results)
+        Ok(group_offline_senses(fallback_items))
     }
+}
+
+fn strip_sense_prefix(def: &str) -> &str {
+    let trimmed = def.trim();
+    if let Some(pos) = trimmed.find(". ") {
+        if trimmed[..pos].chars().all(|c| c.is_ascii_digit()) {
+            return trimmed[pos + 2..].trim();
+        }
+    }
+    trimmed
+}
+
+fn group_offline_senses(items: Vec<offline_terms::Model>) -> Vec<crate::dict::LookupResult> {
+    let mut grouped: Vec<((String, String), Vec<String>, String)> = Vec::new();
+    let mut index_map: std::collections::HashMap<(String, String), usize> =
+        std::collections::HashMap::new();
+
+    for m in items {
+        let key = (m.expression.clone(), m.reading.clone());
+        let sense_body = strip_sense_prefix(&m.definition).to_string();
+        if let Some(&idx) = index_map.get(&key) {
+            if !grouped[idx].1.contains(&sense_body) {
+                grouped[idx].1.push(sense_body);
+            }
+            if grouped[idx].2 == "LH" && m.pitch_accent != "LH" {
+                grouped[idx].2 = m.pitch_accent;
+            }
+        } else {
+            let idx = grouped.len();
+            index_map.insert(key.clone(), idx);
+            grouped.push((key, vec![sense_body], m.pitch_accent));
+        }
+    }
+
+    grouped
+        .into_iter()
+        .map(|((expression, reading), senses, pitch_accent)| {
+            let definition = senses
+                .into_iter()
+                .enumerate()
+                .map(|(i, body)| format!("{}. {}", i + 1, body))
+                .collect::<Vec<_>>()
+                .join("\n│                 ");
+            crate::dict::LookupResult {
+                expression,
+                reading,
+                definition,
+                pitch_accent,
+            }
+        })
+        .collect()
 }

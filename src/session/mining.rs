@@ -18,7 +18,7 @@ pub async fn run_mining_loop(
     cfg: &AppConfig,
     db: &mut Database,
     http_client: reqwest::Client,
-) -> Result<()> {
+) -> Result<usize> {
     let batch_size = cfg.default_card_limit.max(1);
     let total_all_candidates = all_candidates.len();
     let batch_chunks: Vec<Vec<_>> = all_candidates
@@ -32,6 +32,7 @@ pub async fn run_mining_loop(
     let mut known_count = 0;
     let mut skipped_count = 0;
     let mut ignored_count = 0;
+    let mut reached_count = 0;
     let mut user_quit = false;
 
     for (batch_idx, candidates_to_process) in batch_chunks.into_iter().enumerate() {
@@ -97,11 +98,25 @@ pub async fn run_mining_loop(
             };
 
             match handle_card_interaction(ctx).await? {
-                CardActionResult::Mined => mined_count += 1,
-                CardActionResult::Known => known_count += 1,
-                CardActionResult::UnmarkedKnown => {}
-                CardActionResult::Ignored => ignored_count += 1,
-                CardActionResult::Skipped => skipped_count += 1,
+                CardActionResult::Mined => {
+                    mined_count += 1;
+                    reached_count += 1;
+                }
+                CardActionResult::Known => {
+                    known_count += 1;
+                    reached_count += 1;
+                }
+                CardActionResult::UnmarkedKnown => {
+                    reached_count += 1;
+                }
+                CardActionResult::Ignored => {
+                    ignored_count += 1;
+                    reached_count += 1;
+                }
+                CardActionResult::Skipped => {
+                    skipped_count += 1;
+                    reached_count += 1;
+                }
                 CardActionResult::Quit => {
                     user_quit = true;
                     break;
@@ -147,7 +162,7 @@ pub async fn run_mining_loop(
         }
     }
 
-    Ok(())
+    Ok(reached_count)
 }
 
 async fn resolve_dict_info(
@@ -317,15 +332,15 @@ async fn align_contextual_reading(
                     cfg.dict.max_definition_senses,
                     cfg.dict.max_glosses_per_sense,
                 );
+                let _ = db
+                    .cache_definition(
+                        &cand.target_word,
+                        &dict_info.reading,
+                        &dict_info.definition,
+                        &dict_info.pitch_accent,
+                    )
+                    .await;
             }
-            let _ = db
-                .cache_definition(
-                    &cand.target_word,
-                    &dict_info.reading,
-                    &dict_info.definition,
-                    &dict_info.pitch_accent,
-                )
-                .await;
         } else if dict_info.reading != cand.target_reading
             && dict_info.expression == cand.target_word
         {

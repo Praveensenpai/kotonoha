@@ -30,6 +30,13 @@ pub struct SpannedToken {
     pub end: usize,
 }
 
+pub fn find_surface_for_lemma(tokens: &[TokenInfo], lemma: &str) -> Option<String> {
+    tokens
+        .iter()
+        .find(|t| t.dictionary_form == lemma)
+        .map(|t| t.surface.clone())
+}
+
 pub fn kata_to_hira(s: &str) -> String {
     s.chars()
         .map(|c| {

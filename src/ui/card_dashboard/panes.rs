@@ -33,20 +33,28 @@ fn build_translation_lines(ctx: &DashboardRenderContext<'_>) -> Vec<Line<'static
     lines
 }
 
+fn density_tier_label(tier: usize) -> &'static str {
+    match tier {
+        1 => "Context: Rich",
+        2 => "Context: Good",
+        3 => "Context: Sparse",
+        _ => "Context: None",
+    }
+}
+
 fn build_sentence_meta_spans(ctx: &DashboardRenderContext<'_>) -> Vec<Span<'static>> {
+    let bold = Modifier::BOLD;
     let mut spans = vec![
         Span::styled(
             format!(" ★ {:.2} ", ctx.cand.quality_score),
-            Style::default()
-                .fg(Theme::YELLOW)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(Theme::YELLOW).add_modifier(bold),
         ),
         Span::styled(
             format!(" [Freq: {}] ", ctx.cand.episode_freq),
             Style::default().fg(Theme::CYAN),
         ),
         Span::styled(
-            format!(" [Tier: i+{}] ", ctx.cand.density_tier),
+            format!(" [{}] ", density_tier_label(ctx.cand.density_tier)),
             Style::default().fg(Theme::GREEN),
         ),
         Span::styled(
@@ -75,8 +83,13 @@ fn build_sentence_meta_spans(ctx: &DashboardRenderContext<'_>) -> Vec<Span<'stat
 }
 
 pub fn render_sentence_box(f: &mut Frame<'_>, area: Rect, ctx: &DashboardRenderContext<'_>) {
-    let highlighted_line =
-        build_highlighted_sentence(&ctx.cand.sentence.text, &ctx.cand.target_word);
+    let surf = &ctx.cand.target_surface;
+    let highlight = if !surf.is_empty() && ctx.cand.sentence.text.contains(surf.as_str()) {
+        surf
+    } else {
+        &ctx.cand.target_word
+    };
+    let highlighted_line = build_highlighted_sentence(&ctx.cand.sentence.text, highlight);
     let mut sentence_lines = vec![Line::from(""), highlighted_line];
     sentence_lines.extend(build_translation_lines(ctx));
     sentence_lines.push(Line::from(""));

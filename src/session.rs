@@ -237,7 +237,8 @@ pub fn collect_review_known_candidates(
                         .map(crate::media::extract_clean_show_context);
                     known_candidates.push(CandidateSentence {
                         sentence: sub.clone(),
-                        target_word,
+                        target_word: target_word.clone(),
+                        target_surface: target_word,
                         target_reading,
                         known_context_words: known_context,
                         unknown_context_words: Vec::new(),
@@ -343,7 +344,7 @@ pub async fn run_session(
         return Ok(());
     }
 
-    let res = mining::run_mining_loop(all_candidates, cfg, &mut db, http_client).await;
+    let _ = mining::run_mining_loop(all_candidates, cfg, &mut db, http_client).await?;
     db.close().await?;
-    res
+    Ok(())
 }

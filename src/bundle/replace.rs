@@ -152,9 +152,17 @@ pub async fn replace_bundle_subtitle(bundle_path: &Path, new_sub_path: &Path) ->
 
     // 8. Invalidate unpacked cache folder
     if let Some(stem) = bundle_path.file_stem().and_then(|s| s.to_str()) {
-        let cached_dir = get_bundles_cache_dir().join(stem);
-        if cached_dir.exists() {
-            let _ = std::fs::remove_dir_all(&cached_dir);
+        let canonical = bundle_path
+            .canonicalize()
+            .unwrap_or_else(|_| bundle_path.to_path_buf());
+        let path_hash = format!("{:x}", md5::compute(canonical.to_string_lossy().as_bytes()));
+        let hashed_dir = get_bundles_cache_dir().join(format!("{}_{}", stem, &path_hash[..8]));
+        if hashed_dir.exists() {
+            let _ = std::fs::remove_dir_all(&hashed_dir);
+        }
+        let legacy_dir = get_bundles_cache_dir().join(stem);
+        if legacy_dir.exists() {
+            let _ = std::fs::remove_dir_all(&legacy_dir);
         }
     }
 

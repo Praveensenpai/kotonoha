@@ -125,7 +125,7 @@ impl<'a> ExplorerController<'a> {
         let Some((s, _, target_word)) = self.current_sentence_and_word() else {
             return;
         };
-        let key = (s.sentence.index, target_word.clone());
+        let key = (s.uid, target_word.clone());
         if self.selected_cards.contains(&key) {
             self.selected_cards.remove(&key);
             self.set_status(format!(
@@ -154,12 +154,12 @@ impl<'a> ExplorerController<'a> {
         }
         let all_selected = s.unknowns.iter().all(|u| {
             self.selected_cards
-                .contains(&(s.sentence.index, u.dictionary_form.clone()))
+                .contains(&(s.uid, u.dictionary_form.clone()))
         });
         if all_selected {
             for u in &s.unknowns {
                 self.selected_cards
-                    .remove(&(s.sentence.index, u.dictionary_form.clone()));
+                    .remove(&(s.uid, u.dictionary_form.clone()));
             }
             self.set_status(format!(
                 "Deselected all words in line ({} selected)",
@@ -168,7 +168,7 @@ impl<'a> ExplorerController<'a> {
         } else {
             for u in &s.unknowns {
                 self.selected_cards
-                    .insert((s.sentence.index, u.dictionary_form.clone()));
+                    .insert((s.uid, u.dictionary_form.clone()));
             }
             self.set_status(format!(
                 "✔ Selected all {} words in line ({} total)",
@@ -245,7 +245,7 @@ impl<'a> ExplorerController<'a> {
             for u in &s.unknowns {
                 if self
                     .selected_cards
-                    .contains(&(s.sentence.index, u.dictionary_form.clone()))
+                    .contains(&(s.uid, u.dictionary_form.clone()))
                 {
                     candidates.push(crate::miner::MiningEngine::build_candidate(
                         crate::miner::BuildCandidateParams {
