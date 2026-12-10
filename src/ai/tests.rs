@@ -189,18 +189,25 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 async fn spawn_mock_gemini_server(
     responses: Vec<(&'static str, &'static str)>,
-) -> (String, tokio::task::JoinHandle<usize>) {
+) -> (String, tokio::task::JoinHandle<Vec<String>>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let base_url = format!("http://{}", addr);
 
     let handle = tokio::spawn(async move {
-        let mut count = 0;
+        let mut requested_paths = Vec::new();
         for (status_line, body) in responses {
             if let Ok((mut stream, _)) = listener.accept().await {
-                count += 1;
                 let mut buf = [0u8; 2048];
-                let _ = stream.read(&mut buf).await;
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let req_str = String::from_utf8_lossy(&buf[..n]);
+                let path = req_str
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("")
+                    .to_string();
+                requested_paths.push(path);
                 let resp = format!(
                     "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                     status_line,
@@ -211,10 +218,23 @@ async fn spawn_mock_gemini_server(
                 let _ = stream.shutdown().await;
             }
         }
-        count
+        requested_paths
     });
 
     (base_url, handle)
+}
+
+fn sample_test_card() -> super::CardBatchInput<'static> {
+    super::CardBatchInput {
+        card_index: 0,
+        sentence: "テスト",
+        target_word: "テスト",
+        target_reading: "てすと",
+        candidates: &[],
+        series_title: None,
+        before_context: &[],
+        after_context: &[],
+    }
 }
 
 #[tokio::test]
@@ -233,26 +253,15 @@ async fn test_gemini_retries_on_503_and_succeeds() {
         base_url: &base_url,
         api_key: "dummy_key",
         model: "gemini-3.5-flash-lite",
+        fallback_models: &[],
         retry_delays: &[0, 0],
     };
-    let cards = [super::CardBatchInput {
-        card_index: 0,
-        sentence: "テスト",
-        target_word: "テスト",
-        target_reading: "てすと",
-        candidates: &[],
-        series_title: None,
-        before_context: &[],
-        after_context: &[],
-    }];
+    let cards = [sample_test_card()];
 
     let res = super::GeminiAiService::analyze_batch_internal(&client, &opts, &cards).await;
     assert!(res.is_ok(), "Expected success after retry: {:?}", res);
-    let attempts = server_handle.await.unwrap();
-    assert_eq!(
-        attempts, 2,
-        "Server should have received 2 requests (1 failure + 1 retry)"
-    );
+    let paths = server_handle.await.unwrap();
+    assert_eq!(paths.len(), 2);
 }
 
 #[tokio::test]
@@ -267,22 +276,71 @@ async fn test_gemini_fast_fails_on_401_without_retrying() {
         base_url: &base_url,
         api_key: "invalid_key",
         model: "gemini-3.5-flash-lite",
+        fallback_models: &["gemini-3.8-flash".to_string()],
         retry_delays: &[0, 0, 0, 0, 0],
     };
-    let cards = [super::CardBatchInput {
-        card_index: 0,
-        sentence: "テスト",
-        target_word: "テスト",
-        target_reading: "てすと",
-        candidates: &[],
-        series_title: None,
-        before_context: &[],
-        after_context: &[],
-    }];
+    let cards = [sample_test_card()];
 
     let res = super::GeminiAiService::analyze_batch_internal(&client, &opts, &cards).await;
     assert!(res.is_err(), "Expected 401 error");
     let err_msg = res.unwrap_err().to_string();
     assert!(err_msg.contains("401"), "Error message should contain 401");
     server_handle.abort();
+}
+
+#[test]
+fn test_build_model_rotation_dedup_and_order() {
+    let fallbacks = vec![
+        "gemini-3.5-flash-lite".to_string(),
+        "gemini-3.8-flash".to_string(),
+        "gemini-4-hydrogen".to_string(),
+        "gemini-3.8-flash".to_string(),
+    ];
+    let rotated = super::build_model_rotation("gemini-3.5-flash-lite", &fallbacks);
+    assert_eq!(
+        rotated,
+        vec![
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
+            "gemini-4-hydrogen"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn test_gemini_rotates_models_on_503_429_and_404() {
+    let valid_json = r#"{"candidates":[{"content":{"parts":[{"text":"{\"results\":[{\"card_index\":0,\"recommended_candidate_index\":null,\"recommended_sense_index\":null,\"recommended_reading\":null,\"parsing_warning\":null,\"custom_definition_suggestion\":\"test\",\"explanation\":null,\"english_natural\":null,\"english_literal\":null}]}"}]}}]}"#;
+    let err = r#"{"error":{"code":503,"message":"Unavailable"}}"#;
+
+    let (base_url, server_handle) = spawn_mock_gemini_server(vec![
+        ("503 Service Unavailable", err),
+        ("429 Too Many Requests", err),
+        ("404 Not Found", err),
+        ("200 OK", valid_json),
+    ])
+    .await;
+
+    let client = reqwest::Client::new();
+    let fallbacks = vec![
+        "gemini-3.8-flash".to_string(),
+        "gemini-3.6-flash".to_string(),
+        "gemini-4-hydrogen".to_string(),
+    ];
+    let opts = super::GeminiRequestOptions {
+        base_url: &base_url,
+        api_key: "dummy_key",
+        model: "gemini-3.5-flash-lite",
+        fallback_models: &fallbacks,
+        retry_delays: &[0, 0, 0],
+    };
+    let cards = [sample_test_card()];
+
+    let res = super::GeminiAiService::analyze_batch_internal(&client, &opts, &cards).await;
+    assert!(res.is_ok(), "Expected success after rotation: {:?}", res);
+    let paths = server_handle.await.unwrap();
+    assert_eq!(paths.len(), 4);
+    assert!(paths[0].contains("gemini-3.5-flash-lite:generateContent"));
+    assert!(paths[1].contains("gemini-3.8-flash:generateContent"));
+    assert!(paths[2].contains("gemini-3.6-flash:generateContent"));
+    assert!(paths[3].contains("gemini-4-hydrogen:generateContent"));
 }

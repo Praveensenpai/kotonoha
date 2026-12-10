@@ -46,6 +46,8 @@ pub struct AiSettings {
     pub gemini_api_key: Option<String>,
     #[serde(default = "default_gemini_model")]
     pub gemini_model: String,
+    #[serde(default = "default_gemini_fallback_models")]
+    pub fallback_models: Vec<String>,
     #[serde(default = "default_ai_batch_size")]
     pub ai_batch_size: usize,
     #[serde(default = "default_ai_cache_ttl_minutes")]
@@ -56,7 +58,16 @@ fn default_enable_ai() -> bool {
     true
 }
 fn default_gemini_model() -> String {
-    std::env::var("GEMINI_MODEL").unwrap_or_else(|_| "gemini-3.1-flash-lite".to_string())
+    std::env::var("GEMINI_MODEL").unwrap_or_else(|_| "gemini-3.5-flash-lite".to_string())
+}
+pub fn default_gemini_fallback_models() -> Vec<String> {
+    vec![
+        "gemini-3.5-flash-lite".to_string(),
+        "gemini-3.8-flash".to_string(),
+        "gemini-3.6-flash".to_string(),
+        "gemini-4-hydrogen".to_string(),
+        "gemini-3.1-flash-lite".to_string(),
+    ]
 }
 fn default_ai_batch_size() -> usize {
     10
@@ -89,6 +100,7 @@ impl Default for AiSettings {
             enable_ai: default_enable_ai(),
             gemini_api_key: std::env::var("GEMINI_API_KEY").ok(),
             gemini_model: default_gemini_model(),
+            fallback_models: default_gemini_fallback_models(),
             ai_batch_size: default_ai_batch_size(),
             ai_cache_ttl_minutes: default_ai_cache_ttl_minutes(),
         }

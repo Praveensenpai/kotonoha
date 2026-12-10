@@ -88,6 +88,7 @@ impl UnifiedAiService {
                     client,
                     api_key,
                     &cfg.ai.gemini_model,
+                    &cfg.ai.fallback_models,
                     cards,
                 )
                 .await;
@@ -191,7 +192,104 @@ pub struct GeminiRequestOptions<'a> {
     pub base_url: &'a str,
     pub api_key: &'a str,
     pub model: &'a str,
+    pub fallback_models: &'a [String],
     pub retry_delays: &'a [u64],
+}
+
+enum AttemptFailure {
+    Retryable { reason: String, error: String },
+    Fatal(anyhow::Error),
+}
+
+/// Builds a deduplicated sequence of Gemini models starting with `primary`.
+pub fn build_model_rotation(primary: &str, fallbacks: &[String]) -> Vec<String> {
+    let mut models = Vec::new();
+    let trimmed_primary = primary.trim();
+    if !trimmed_primary.is_empty() {
+        models.push(trimmed_primary.to_string());
+    }
+    for candidate in fallbacks {
+        let trimmed = candidate.trim();
+        if !trimmed.is_empty() && !models.iter().any(|existing| existing == trimmed) {
+            models.push(trimmed.to_string());
+        }
+    }
+    if models.is_empty() {
+        models.push("gemini-3.5-flash-lite".to_string());
+    }
+    models
+}
+
+fn build_generate_url(base_url: &str, model: &str, api_key: &str) -> String {
+    format!(
+        "{}/v1beta/models/{}:generateContent?key={}",
+        base_url.trim_end_matches('/'),
+        urlencoding::encode(model),
+        urlencoding::encode(api_key)
+    )
+}
+
+async fn send_gemini_attempt(
+    client: &reqwest::Client,
+    url: &str,
+    payload: &serde_json::Value,
+    has_fallbacks: bool,
+) -> std::result::Result<Vec<AiAnalysisResult>, AttemptFailure> {
+    let resp = match client.post(url).json(payload).send().await {
+        Ok(r) => r,
+        Err(e) => {
+            return Err(AttemptFailure::Retryable {
+                reason: "Network error".to_string(),
+                error: e.to_string(),
+            });
+        }
+    };
+
+    if resp.status().is_success() {
+        let body: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| AttemptFailure::Fatal(e.into()))?;
+        return parse_gemini_response(body).map_err(AttemptFailure::Fatal);
+    }
+
+    let status = resp.status();
+    let err_text = resp.text().await.unwrap_or_default();
+    let is_rate_limit = status.as_u16() == 429;
+    let is_model_unavailable = status.as_u16() == 404 && has_fallbacks;
+    let error = if is_rate_limit {
+        "Gemini API rate limit exceeded (429 Too Many Requests)".to_string()
+    } else {
+        format!("Gemini API error ({status}): {err_text}")
+    };
+
+    if !is_rate_limit && !status.is_server_error() && !is_model_unavailable {
+        return Err(AttemptFailure::Fatal(anyhow::anyhow!("{error}")));
+    }
+
+    Err(AttemptFailure::Retryable {
+        reason: format!("{status}"),
+        error,
+    })
+}
+
+async fn wait_for_retry(
+    attempt: usize,
+    delays: &[u64],
+    current_model: &str,
+    next_model: &str,
+    reason: &str,
+) {
+    let Some(&delay) = delays.get(attempt - 1) else {
+        return;
+    };
+    eprintln!(
+        " ⚠️ Gemini API request failed on {current_model} ({reason}). Retrying with {next_model} in {delay}s (attempt {attempt}/{})...",
+        delays.len()
+    );
+    if delay > 0 {
+        tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+    }
 }
 
 impl GeminiAiService {
@@ -202,12 +300,14 @@ impl GeminiAiService {
         client: &reqwest::Client,
         api_key: &str,
         model: &str,
+        fallback_models: &[String],
         cards: &[CardBatchInput<'_>],
     ) -> Result<Vec<AiAnalysisResult>> {
         let opts = GeminiRequestOptions {
             base_url: Self::DEFAULT_BASE_URL,
             api_key,
             model,
+            fallback_models,
             retry_delays: Self::DEFAULT_RETRY_DELAYS,
         };
         Self::analyze_batch_internal(client, &opts, cards).await
@@ -222,13 +322,7 @@ impl GeminiAiService {
             return Ok(Vec::new());
         }
 
-        let url = format!(
-            "{}/v1beta/models/{}:generateContent?key={}",
-            opts.base_url.trim_end_matches('/'),
-            urlencoding::encode(opts.model),
-            urlencoding::encode(opts.api_key)
-        );
-
+        let models = build_model_rotation(opts.model, opts.fallback_models);
         let cards_summary = format_cards_summary(cards);
         let prompt = build_prompt(&cards_summary);
 
@@ -239,8 +333,7 @@ impl GeminiAiService {
                 }]
             }],
             "generationConfig": {
-                "response_mime_type": "application/json",
-                "temperature": 0.1
+                "response_mime_type": "application/json"
             }
         });
 
@@ -248,43 +341,26 @@ impl GeminiAiService {
         let mut last_error = String::new();
 
         for attempt in 1..=total_attempts {
-            let resp = client.post(&url).json(&payload).send().await;
-            let retry_reason = match resp {
-                Ok(response) if response.status().is_success() => {
-                    let body: serde_json::Value = response.json().await?;
-                    return parse_gemini_response(body);
-                }
-                Ok(response) => {
-                    let status = response.status();
-                    let err_text = response.text().await.unwrap_or_default();
-                    let is_rate_limit = status.as_u16() == 429;
-                    last_error = if is_rate_limit {
-                        "Gemini API rate limit exceeded (429 Too Many Requests)".to_string()
-                    } else {
-                        format!("Gemini API error ({status}): {err_text}")
-                    };
+            let current_model = &models[(attempt - 1) % models.len()];
+            let url = build_generate_url(opts.base_url, current_model, opts.api_key);
 
-                    if !is_rate_limit && !status.is_server_error() {
-                        anyhow::bail!("{last_error}");
-                    }
-                    format!("{status}")
-                }
-                Err(e) => {
-                    last_error = e.to_string();
-                    "Network error".to_string()
-                }
-            };
+            let (reason, error) =
+                match send_gemini_attempt(client, &url, &payload, models.len() > 1).await {
+                    Ok(results) => return Ok(results),
+                    Err(AttemptFailure::Fatal(err)) => return Err(err),
+                    Err(AttemptFailure::Retryable { reason, error }) => (reason, error),
+                };
 
-            if attempt <= opts.retry_delays.len() {
-                let delay = opts.retry_delays[attempt - 1];
-                eprintln!(
-                    " ⚠️ Gemini API request failed ({retry_reason}). Retrying in {delay}s (attempt {attempt}/{})...",
-                    opts.retry_delays.len()
-                );
-                if delay > 0 {
-                    tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
-                }
-            }
+            last_error = error;
+            let next_model = &models[attempt % models.len()];
+            wait_for_retry(
+                attempt,
+                opts.retry_delays,
+                current_model,
+                next_model,
+                &reason,
+            )
+            .await;
         }
 
         anyhow::bail!(last_error)

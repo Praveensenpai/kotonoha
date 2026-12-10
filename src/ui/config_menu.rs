@@ -50,6 +50,15 @@ pub fn show_config(cfg: &crate::config::AppConfig) {
         "  • Gemini Model:          {}",
         cyan.apply_to(&cfg.ai.gemini_model)
     );
+    let fallback_display = if cfg.ai.fallback_models.is_empty() {
+        "None".to_string()
+    } else {
+        cfg.ai.fallback_models.join(", ")
+    };
+    println!(
+        "  • Fallback Models:       {}",
+        dim.apply_to(fallback_display)
+    );
     let key_status = match cfg.ai.gemini_api_key.as_deref() {
         Some(k) if !k.trim().is_empty() && k != "YOUR_GEMINI_API_KEY_HERE" => {
             let mask_len = k.len().saturating_sub(6);
@@ -197,10 +206,11 @@ pub fn configure_interactive(cfg: &mut crate::config::AppConfig) -> Result<()> {
             }
         } else if choice.contains("Gemini Model") {
             let models = vec![
-                "gemini-3.1-flash-lite",
                 "gemini-3.5-flash-lite",
-                "gemini-2.5-flash",
-                "gemini-2.5-pro",
+                "gemini-3.8-flash",
+                "gemini-3.6-flash",
+                "gemini-4-hydrogen",
+                "gemini-3.1-flash-lite",
                 "✍ Enter custom model",
             ];
             let selected_model = Select::new("Select Gemini model:", models).prompt()?;

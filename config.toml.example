@@ -35,9 +35,16 @@ max_glosses_per_sense = 4
 [ai]
 enable_ai = true
 
-# AI Provider: Google Gemini
+# AI Provider: Google Gemini (free-tier primary + retry fallback rotation)
 gemini_api_key = "your_api_key_here"  # Or set GEMINI_API_KEY environment variable
-gemini_model = "gemini-3.1-flash-lite"
+gemini_model = "gemini-3.5-flash-lite"
+fallback_models = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-4-hydrogen",
+  "gemini-3.1-flash-lite",
+]
 
 ai_batch_size = 25
 ai_cache_ttl_minutes = 30

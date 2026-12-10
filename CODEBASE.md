@@ -15,11 +15,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 
 ## 3. Module & Interface Skeleton
 
-### `src/ai/tests.rs` (Role: general, Lines: 288)
+### `src/ai/tests.rs` (Role: general, Lines: 346)
 - **Responsibility**: Core general logic in src/ai/tests.rs
 - **Imports**: use super :: build_prompt , use tokio :: io :: { AsyncReadExt , AsyncWriteExt } 
 
-### `src/ai.rs` (Role: general, Lines: 295)
+### `src/ai.rs` (Role: general, Lines: 371)
 - **Responsibility**: Core general logic in src/ai.rs
 - **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } 
 - **Types & Enums**:
@@ -34,7 +34,8 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Public Functions & Signatures**:
   ```rust
   async fn analyze_batch (client : & reqwest :: Client , cfg : & crate :: config :: AppConfig , cards : & [CardBatchInput < '_ >] ,) -> Result < Vec < AiAnalysisResult > >
-  async fn analyze_batch (client : & reqwest :: Client , api_key : & str , model : & str , cards : & [CardBatchInput < '_ >] ,) -> Result < Vec < AiAnalysisResult > >
+  fn build_model_rotation (primary : & str , fallbacks : & [String]) -> Vec < String >
+  async fn analyze_batch (client : & reqwest :: Client , api_key : & str , model : & str , fallback_models : & [String] , cards : & [CardBatchInput < '_ >] ,) -> Result < Vec < AiAnalysisResult > >
   async fn analyze_batch_internal (client : & reqwest :: Client , opts : & GeminiRequestOptions < '_ > , cards : & [CardBatchInput < '_ >] ,) -> Result < Vec < AiAnalysisResult > >
   ```
 
@@ -229,7 +230,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn handle_cli_flag (arg : & str) -> Result < bool >
   ```
 
-### `src/config.rs` (Role: general, Lines: 287)
+### `src/config.rs` (Role: general, Lines: 299)
 - **Responsibility**: Core general logic in src/config.rs
 - **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , use std :: path :: PathBuf 
 - **Types & Enums**:
@@ -242,6 +243,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   ```
 - **Public Functions & Signatures**:
   ```rust
+  fn default_gemini_fallback_models () -> Vec < String >
   fn has_valid_api_key (& self) -> bool
   fn has_valid_gemini_key (& self) -> bool
   fn default_data_dir () -> PathBuf
@@ -839,7 +841,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn run_card_dashboard (mut p : DashboardParams < '_ >) -> Result < DashboardAction >
   ```
 
-### `src/ui/config_menu.rs` (Role: tui, Lines: 306)
+### `src/ui/config_menu.rs` (Role: tui, Lines: 316)
 - **Responsibility**: Core tui logic in src/ui/config_menu.rs
 - **Imports**: use anyhow :: Result , use console :: Style , use inquire :: { Select , Text } 
 - **Public Functions & Signatures**:
