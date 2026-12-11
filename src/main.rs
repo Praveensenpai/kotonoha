@@ -224,7 +224,10 @@ fn load_and_pair_inputs(input_paths: &[PathBuf]) -> Result<Vec<srt::SubtitleSent
 async fn main() -> Result<()> {
     let _ = crate::queue::ensure_mpv_companion_script_installed();
 
-    if let Some(arg) = std::env::args().nth(1) {
+    let first_arg = std::env::args().nth(1);
+    commands::update::maybe_auto_check_for_updates(first_arg.as_deref()).await;
+
+    if let Some(arg) = first_arg {
         if commands::handle_cli_flag(&arg).await? {
             return Ok(());
         }

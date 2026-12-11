@@ -1,6 +1,9 @@
+pub mod auto_check;
 mod installer;
 #[cfg(test)]
 mod tests;
+
+pub use auto_check::maybe_auto_check_for_updates;
 
 use anyhow::{bail, Context, Result};
 use console::style;
@@ -166,7 +169,7 @@ fn ensure_supported_platform() -> Result<()> {
     Ok(())
 }
 
-fn resolve_target_binary_path() -> Result<PathBuf> {
+pub(super) fn resolve_target_binary_path() -> Result<PathBuf> {
     let exe = std::env::current_exe().context("Failed to locate current kotonoha executable")?;
     let exe_str = exe.to_string_lossy();
     if exe_str.ends_with(" (deleted)") {
@@ -180,7 +183,10 @@ fn user_agent() -> String {
     format!("kotonoha/{}", CURRENT_VERSION)
 }
 
-async fn fetch_latest_release(client: &reqwest::Client, api_url: &str) -> Result<GitHubRelease> {
+pub(super) async fn fetch_latest_release(
+    client: &reqwest::Client,
+    api_url: &str,
+) -> Result<GitHubRelease> {
     let resp = client
         .get(api_url)
         .header(reqwest::header::USER_AGENT, user_agent())
@@ -286,6 +292,35 @@ fn build_update_report(
     })
 }
 
+pub(super) async fn install_release_into_target(
+    client: &reqwest::Client,
+    release: &GitHubRelease,
+    target_exe: &std::path::Path,
+    quiet: bool,
+) -> Result<Vec<String>> {
+    ensure_supported_platform()?;
+    let asset = select_release_asset(release)?;
+    if !quiet {
+        println!(
+            " 📥 Downloading {} ({})...",
+            style(&release.tag_name).green().bold(),
+            TARGET_ASSET_NAME
+        );
+    }
+
+    let archive_bytes = download_archive_bytes(
+        client,
+        &asset.browser_download_url,
+        &user_agent(),
+        asset.size,
+        quiet,
+    )
+    .await?;
+    let extracted = extract_release_archive(&archive_bytes)?;
+    install_binary_atomically(target_exe, &extracted.binary)?;
+    Ok(install_companion_files(&extracted))
+}
+
 async fn run_update_with_api(
     client: &reqwest::Client,
     api_url: &str,
@@ -301,33 +336,18 @@ async fn run_update_with_api(
 
     let release = fetch_latest_release(client, api_url).await?;
     let mut report = build_update_report(&release, &target_exe, opts.check_only)?;
+    auto_check::save_check_cache(
+        &auto_check::update_check_cache_path(),
+        auto_check::current_unix_secs(),
+        &report.latest_version,
+    );
 
     if opts.check_only || (!report.outdated && !opts.force) {
         emit_report(&report, &release, &[], opts.json)?;
         return Ok(());
     }
 
-    ensure_supported_platform()?;
-    let asset = select_release_asset(&release)?;
-    if !opts.json {
-        println!(
-            " 📥 Downloading {} ({})...",
-            style(&release.tag_name).green().bold(),
-            TARGET_ASSET_NAME
-        );
-    }
-
-    let archive_bytes = download_archive_bytes(
-        client,
-        &asset.browser_download_url,
-        &user_agent(),
-        asset.size,
-        opts.json,
-    )
-    .await?;
-    let extracted = extract_release_archive(&archive_bytes)?;
-    install_binary_atomically(&target_exe, &extracted.binary)?;
-    let companions = install_companion_files(&extracted);
+    let companions = install_release_into_target(client, &release, &target_exe, opts.json).await?;
     report.updated = true;
 
     emit_report(&report, &release, &companions, opts.json)

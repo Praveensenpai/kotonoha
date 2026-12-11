@@ -223,6 +223,23 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_queue_command (cfg : & AppConfig , db : & mut Database , http_client : reqwest :: Client ,) -> Result < () >
   ```
 
+### `src/commands/update/auto_check.rs` (Role: general, Lines: 169)
+- **Responsibility**: Core general logic in src/commands/update/auto_check.rs
+- **Imports**: use console :: style , use inquire :: Confirm , use serde :: { Deserialize , Serialize } , use std :: io :: IsTerminal , use std :: os :: unix :: process :: CommandExt , use std :: path :: { Path , PathBuf } , use std :: time :: { Duration , SystemTime , UNIX_EPOCH } , use super :: { fetch_latest_release , install_release_into_target , is_outdated , resolve_target_binary_path , CURRENT_VERSION , LATEST_RELEASE_API , } 
+- **Types & Enums**:
+  ```rust
+  pub struct UpdateCheckCache
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn update_check_cache_path () -> PathBuf
+  fn current_unix_secs () -> u64
+  fn should_skip_auto_update_check (first_arg : Option < & str >) -> bool
+  fn is_check_due (cache_path : & Path , now_unix : u64) -> bool
+  fn save_check_cache (cache_path : & Path , now_unix : u64 , latest_version : & str)
+  async fn maybe_auto_check_for_updates (first_arg : Option < & str >)
+  ```
+
 ### `src/commands/update/installer.rs` (Role: general, Lines: 156)
 - **Responsibility**: Core general logic in src/commands/update/installer.rs
 - **Imports**: use anyhow :: { bail , Context , Result } , use flate2 :: read :: GzDecoder , use indicatif :: { ProgressBar , ProgressStyle } , use std :: io :: { Cursor , Read , Write } , use std :: os :: unix :: fs :: PermissionsExt , use std :: path :: Path , use tar :: Archive 
@@ -238,13 +255,13 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn install_companion_files (extracted : & ExtractedArchive) -> Vec < String >
   ```
 
-### `src/commands/update/tests.rs` (Role: general, Lines: 147)
+### `src/commands/update/tests.rs` (Role: general, Lines: 184)
 - **Responsibility**: Core general logic in src/commands/update/tests.rs
 - **Imports**: use super :: installer :: { extract_release_archive , install_binary_atomically } , use super :: * , use flate2 :: write :: GzEncoder , use flate2 :: Compression , use std :: os :: unix :: fs :: PermissionsExt , use tar :: Builder 
 
-### `src/commands/update.rs` (Role: general, Lines: 346)
+### `src/commands/update.rs` (Role: general, Lines: 366)
 - **Responsibility**: Core general logic in src/commands/update.rs
-- **Imports**: use anyhow :: { bail , Context , Result } , use console :: style , use installer :: { download_archive_bytes , extract_release_archive , install_binary_atomically , install_companion_files , } , use serde :: { Deserialize , Serialize } , use std :: path :: PathBuf 
+- **Imports**: pub use auto_check :: maybe_auto_check_for_updates , use anyhow :: { bail , Context , Result } , use console :: style , use installer :: { download_archive_bytes , extract_release_archive , install_binary_atomically , install_companion_files , } , use serde :: { Deserialize , Serialize } , use std :: path :: PathBuf 
 - **Types & Enums**:
   ```rust
   pub struct UpdateOptions
@@ -524,7 +541,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub struct LookupResult
   ```
 
-### `src/main.rs` (Role: general, Lines: 324)
+### `src/main.rs` (Role: general, Lines: 327)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use anyhow :: Result , use config :: AppConfig , use console :: style , use db :: Database , use dict :: DictionaryService , use srt :: parse_subtitle , use std :: path :: { Path , PathBuf } , use ui :: TerminalUi 
 
@@ -1034,7 +1051,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn run_file_selector (title : impl Into < String > , items : Vec < SelectableFile > , multi : bool ,) -> Result < Vec < PathBuf > >
   ```
 
-### `src/ui/picker/state.rs` (Role: tui, Lines: 343)
+### `src/ui/picker/state.rs` (Role: tui, Lines: 354)
 - **Responsibility**: Core tui logic in src/ui/picker/state.rs
 - **Imports**: use crossterm :: event :: { KeyCode , KeyEvent , KeyModifiers } , use std :: collections :: HashSet , use std :: path :: PathBuf 
 - **Types & Enums**:
@@ -1047,6 +1064,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   ```
 - **Public Functions & Signatures**:
   ```rust
+  fn priority (self) -> u8
   fn next (self) -> Self
   fn label (self) -> & 'static str
   fn matches (self , item : & SelectableFile) -> bool
@@ -1059,7 +1077,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn build_result (self) -> Vec < PathBuf >
   ```
 
-### `src/ui/picker.rs` (Role: tui, Lines: 271)
+### `src/ui/picker.rs` (Role: tui, Lines: 299)
 - **Responsibility**: Core tui logic in src/ui/picker.rs
 - **Imports**: use anyhow :: Result , use indicatif :: { ProgressBar , ProgressStyle } , use inquire :: Text , use std :: path :: { Path , PathBuf } , use walkdir :: WalkDir , pub use selector :: run_file_selector , pub use state :: { SelectableFile , SubtitleStatus } , use super :: helpers :: natural_cmp 
 - **Public Functions & Signatures**:
@@ -1095,7 +1113,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn select_target_word (sentence_text : & str , words : & [(String , String , bool)] ,) -> Result < Option < String > >
   ```
 
-### `src/ui/tests.rs` (Role: tui, Lines: 149)
+### `src/ui/tests.rs` (Role: tui, Lines: 191)
 - **Responsibility**: Core tui logic in src/ui/tests.rs
 - **Imports**: use super :: helpers :: natural_cmp , use super :: picker :: is_hidden_or_ignored_entry , use super :: picker :: state :: SubtitleStatus , use walkdir :: WalkDir 
 

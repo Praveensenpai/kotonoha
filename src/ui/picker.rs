@@ -37,14 +37,36 @@ pub fn is_hidden_or_ignored_entry(entry: &walkdir::DirEntry) -> bool {
 }
 
 fn resolve_search_dirs(home: &Path) -> Vec<PathBuf> {
-    let mut search_dirs = vec![PathBuf::from(".")];
+    let mut search_dirs = Vec::new();
     for sub in &["Videos", "Downloads", "Anime"] {
         let dir = home.join(sub);
         if dir.exists() && !search_dirs.contains(&dir) {
             search_dirs.push(dir);
         }
     }
+    search_dirs.push(PathBuf::from("."));
     search_dirs
+}
+
+fn deduplicate_canonical_paths(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut seen = std::collections::HashSet::new();
+    let mut unique = Vec::with_capacity(paths.len());
+    for path in paths {
+        let canonical = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        if seen.insert(canonical) {
+            unique.push(path);
+        }
+    }
+    unique
+}
+
+pub(crate) fn sort_items_by_sub_priority(items: &mut [SelectableFile]) {
+    items.sort_by(|left, right| {
+        left.status
+            .priority()
+            .cmp(&right.status.priority())
+            .then_with(|| natural_cmp(&left.path.to_string_lossy(), &right.path.to_string_lossy()))
+    });
 }
 
 fn discover_central_bundles(allowed_exts: &[&str]) -> Vec<PathBuf> {
@@ -114,6 +136,7 @@ pub fn discover_media_files(allowed_exts: &[&str], spinner_msg: &str) -> Result<
     files.extend(discover_central_bundles(allowed_exts));
     pb.finish_and_clear();
 
+    let mut files = deduplicate_canonical_paths(files);
     files.sort_by(|left, right| natural_cmp(&left.to_string_lossy(), &right.to_string_lossy()));
     files.dedup();
 
@@ -131,7 +154,9 @@ pub fn select_media_file() -> Result<PathBuf> {
         return Ok(PathBuf::from(input));
     }
 
-    let items: Vec<SelectableFile> = files.into_iter().filter_map(classify_media_file).collect();
+    let mut items: Vec<SelectableFile> =
+        files.into_iter().filter_map(classify_media_file).collect();
+    sort_items_by_sub_priority(&mut items);
 
     let mut selected = run_file_selector("Select Subtitle or Anime Video File", items, false)?;
     if let Some(path) = selected.pop() {
@@ -152,7 +177,9 @@ pub fn select_media_files() -> Result<Vec<PathBuf>> {
         return Ok(vec![PathBuf::from(input)]);
     }
 
-    let items: Vec<SelectableFile> = files.into_iter().filter_map(classify_media_file).collect();
+    let mut items: Vec<SelectableFile> =
+        files.into_iter().filter_map(classify_media_file).collect();
+    sort_items_by_sub_priority(&mut items);
 
     run_file_selector("Select Subtitle, Video, or Bundle File(s)", items, true)
 }
@@ -168,10 +195,11 @@ pub fn select_bundle_source_files() -> Result<Vec<PathBuf>> {
         return Ok(vec![PathBuf::from(input)]);
     }
 
-    let items: Vec<SelectableFile> = files
+    let mut items: Vec<SelectableFile> = files
         .into_iter()
         .filter_map(classify_bundle_source_file)
         .collect();
+    sort_items_by_sub_priority(&mut items);
 
     run_file_selector(
         "📦 Select Video or Subtitle File(s) to Bundle into .koto",

@@ -145,3 +145,40 @@ fn extract_and_install_binary_atomically_works() {
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
+
+#[test]
+fn auto_check_respects_24_hour_throttle_and_skip_flags() {
+    use super::auto_check::{
+        is_check_due, save_check_cache, should_skip_auto_update_check, UPDATE_CHECK_INTERVAL_SECS,
+    };
+
+    assert!(should_skip_auto_update_check(Some("update")));
+    assert!(should_skip_auto_update_check(Some("--version")));
+    assert!(should_skip_auto_update_check(Some("--help")));
+    assert!(should_skip_auto_update_check(Some("--completions")));
+    assert!(!should_skip_auto_update_check(None));
+    assert!(!should_skip_auto_update_check(Some("--sync")));
+    assert!(!should_skip_auto_update_check(Some("episode.mkv")));
+
+    let temp_dir =
+        std::env::temp_dir().join(format!("kotonoha_autocheck_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp_dir);
+    let cache_path = temp_dir.join("update_check.json");
+
+    let base_time = 1_797_000_000;
+    assert!(is_check_due(&cache_path, base_time));
+
+    save_check_cache(&cache_path, base_time, "0.0.99");
+    assert!(!is_check_due(&cache_path, base_time));
+    assert!(!is_check_due(&cache_path, base_time + 3600));
+    assert!(!is_check_due(
+        &cache_path,
+        base_time + UPDATE_CHECK_INTERVAL_SECS - 1
+    ));
+    assert!(is_check_due(
+        &cache_path,
+        base_time + UPDATE_CHECK_INTERVAL_SECS
+    ));
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}

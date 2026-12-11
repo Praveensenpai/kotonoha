@@ -147,3 +147,45 @@ fn bundle_picker_omits_paired_video_keeps_subtitle() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn picker_sorts_subtitled_and_bundles_before_no_sub() {
+    use super::picker::sort_items_by_sub_priority;
+    use super::picker::state::SelectableFile;
+    use std::path::PathBuf;
+
+    let mut items = vec![
+        SelectableFile {
+            path: PathBuf::from("/a/Downloads/no_sub_first_alpha.mp4"),
+            status: SubtitleStatus::NoSub,
+        },
+        SelectableFile {
+            path: PathBuf::from("/z/Anime/episode_02.koto"),
+            status: SubtitleStatus::Bundle,
+        },
+        SelectableFile {
+            path: PathBuf::from("/z/Anime/episode_01.mkv"),
+            status: SubtitleStatus::HasSub,
+        },
+        SelectableFile {
+            path: PathBuf::from("/b/Anime/episode_10.mkv"),
+            status: SubtitleStatus::HasSub,
+        },
+    ];
+
+    sort_items_by_sub_priority(&mut items);
+
+    let ordered: Vec<(&str, SubtitleStatus)> = items
+        .iter()
+        .map(|i| (i.path.file_name().unwrap().to_str().unwrap(), i.status))
+        .collect();
+    assert_eq!(
+        ordered,
+        vec![
+            ("episode_10.mkv", SubtitleStatus::HasSub),
+            ("episode_01.mkv", SubtitleStatus::HasSub),
+            ("episode_02.koto", SubtitleStatus::Bundle),
+            ("no_sub_first_alpha.mp4", SubtitleStatus::NoSub),
+        ]
+    );
+}

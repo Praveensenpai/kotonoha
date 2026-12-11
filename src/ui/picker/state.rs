@@ -9,6 +9,17 @@ pub enum SubtitleStatus {
     NoSub,
 }
 
+impl SubtitleStatus {
+    /// Lower value sorts higher in the file picker (`HasSub` first, `NoSub` last).
+    pub fn priority(self) -> u8 {
+        match self {
+            Self::HasSub => 0,
+            Self::Bundle => 1,
+            Self::NoSub => 2,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SelectableFile {
     pub path: PathBuf,
