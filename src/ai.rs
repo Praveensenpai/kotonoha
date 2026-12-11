@@ -21,6 +21,12 @@ pub struct BatchAiAnalysisResponse {
     pub results: Vec<AiAnalysisResult>,
 }
 
+#[derive(Debug, Clone)]
+pub struct BatchAnalysisOutcome {
+    pub results: Vec<AiAnalysisResult>,
+    pub model_used: String,
+}
+
 pub struct CardBatchInput<'a> {
     pub card_index: usize,
     pub sentence: &'a str,
@@ -77,9 +83,12 @@ impl UnifiedAiService {
         client: &reqwest::Client,
         cfg: &crate::config::AppConfig,
         cards: &[CardBatchInput<'_>],
-    ) -> Result<Vec<AiAnalysisResult>> {
+    ) -> Result<BatchAnalysisOutcome> {
         if cards.is_empty() {
-            return Ok(Vec::new());
+            return Ok(BatchAnalysisOutcome {
+                results: Vec::new(),
+                model_used: cfg.ai.gemini_model.clone(),
+            });
         }
 
         if let Some(ref api_key) = cfg.ai.gemini_api_key {
@@ -302,7 +311,7 @@ impl GeminiAiService {
         model: &str,
         fallback_models: &[String],
         cards: &[CardBatchInput<'_>],
-    ) -> Result<Vec<AiAnalysisResult>> {
+    ) -> Result<BatchAnalysisOutcome> {
         let opts = GeminiRequestOptions {
             base_url: Self::DEFAULT_BASE_URL,
             api_key,
@@ -317,9 +326,12 @@ impl GeminiAiService {
         client: &reqwest::Client,
         opts: &GeminiRequestOptions<'_>,
         cards: &[CardBatchInput<'_>],
-    ) -> Result<Vec<AiAnalysisResult>> {
+    ) -> Result<BatchAnalysisOutcome> {
         if cards.is_empty() {
-            return Ok(Vec::new());
+            return Ok(BatchAnalysisOutcome {
+                results: Vec::new(),
+                model_used: opts.model.to_string(),
+            });
         }
 
         let models = build_model_rotation(opts.model, opts.fallback_models);
@@ -346,7 +358,12 @@ impl GeminiAiService {
 
             let (reason, error) =
                 match send_gemini_attempt(client, &url, &payload, models.len() > 1).await {
-                    Ok(results) => return Ok(results),
+                    Ok(results) => {
+                        return Ok(BatchAnalysisOutcome {
+                            results,
+                            model_used: current_model.clone(),
+                        })
+                    }
                     Err(AttemptFailure::Fatal(err)) => return Err(err),
                     Err(AttemptFailure::Retryable { reason, error }) => (reason, error),
                 };

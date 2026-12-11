@@ -11,7 +11,31 @@ use crate::miner::CandidateSentence;
 
 pub struct AiBatchPreparation {
     pub cached_results: Vec<ai::AiAnalysisResult>,
-    pub task_handle: Option<JoinHandle<Result<Vec<ai::AiAnalysisResult>>>>,
+    pub task_handle: Option<JoinHandle<Result<ai::BatchAnalysisOutcome>>>,
+}
+
+async fn lookup_cached_ai_for_candidate(
+    db: &Database,
+    cand: &CandidateSentence,
+    models: &[String],
+    card_index: usize,
+    ttl_minutes: usize,
+) -> Option<ai::AiAnalysisResult> {
+    for model in models {
+        if let Ok(Some(cached_res)) = db
+            .get_cached_ai_analysis(crate::db::GetCachedAiParams {
+                sentence: &cand.sentence.text,
+                target_word: &cand.target_word,
+                model,
+                card_index,
+                ttl_minutes,
+            })
+            .await
+        {
+            return Some(cached_res);
+        }
+    }
+    None
 }
 
 pub async fn prepare_ai_batch(
@@ -22,18 +46,18 @@ pub async fn prepare_ai_batch(
 ) -> AiBatchPreparation {
     let mut cached_results = Vec::new();
     let mut uncached_card_targets = Vec::new();
+    let cache_models = ai::build_model_rotation(&cfg.ai.gemini_model, &cfg.ai.fallback_models);
 
     if cfg.ai.enable_ai {
         for (idx, cand) in candidates_to_process.iter().enumerate() {
-            if let Ok(Some(cached_res)) = db
-                .get_cached_ai_analysis(crate::db::GetCachedAiParams {
-                    sentence: &cand.sentence.text,
-                    target_word: &cand.target_word,
-                    model: &cfg.ai.gemini_model,
-                    card_index: idx,
-                    ttl_minutes: cfg.ai.ai_cache_ttl_minutes,
-                })
-                .await
+            if let Some(cached_res) = lookup_cached_ai_for_candidate(
+                db,
+                cand,
+                &cache_models,
+                idx,
+                cfg.ai.ai_cache_ttl_minutes,
+            )
+            .await
             {
                 cached_results.push(cached_res);
             } else {
@@ -52,7 +76,7 @@ pub async fn prepare_ai_batch(
 
     let task_handle =
         if cfg.ai.enable_ai && cfg.ai.has_valid_api_key() && !uncached_card_targets.is_empty() {
-            let cfg_clone = cfg.clone();
+            let mut cfg_clone = cfg.clone();
             let client = Arc::clone(http_client);
             let db_clone = db.clone();
             let max_senses = cfg.dict.max_definition_senses;
@@ -63,6 +87,7 @@ pub async fn prepare_ai_batch(
             Some(tokio::spawn(async move {
                 let semaphore = Arc::new(tokio::sync::Semaphore::new(10));
                 let mut all_results = Vec::new();
+                let mut last_model_used = cfg_clone.ai.gemini_model.clone();
                 let ai_batch_size = cfg_ai_batch_size.max(1);
 
                 for chunk in card_targets.chunks(ai_batch_size) {
@@ -156,8 +181,10 @@ pub async fn prepare_ai_batch(
                         .collect();
 
                     match ai::UnifiedAiService::analyze_batch(&client, &cfg_clone, &inputs).await {
-                        Ok(mut chunk_res) => {
-                            all_results.append(&mut chunk_res);
+                        Ok(mut outcome) => {
+                            cfg_clone.ai.promote_model(&outcome.model_used);
+                            last_model_used = outcome.model_used;
+                            all_results.append(&mut outcome.results);
                         }
                         Err(e) => {
                             eprintln!(" ⚠️ AI batch analysis error: {e}");
@@ -165,7 +192,10 @@ pub async fn prepare_ai_batch(
                     }
                 }
 
-                Ok::<Vec<ai::AiAnalysisResult>, anyhow::Error>(all_results)
+                Ok::<ai::BatchAnalysisOutcome, anyhow::Error>(ai::BatchAnalysisOutcome {
+                    results: all_results,
+                    model_used: last_model_used,
+                })
             }))
         } else {
             None
@@ -177,10 +207,24 @@ pub async fn prepare_ai_batch(
     }
 }
 
+fn record_winning_model(cfg: &mut AppConfig, model_used: &str) {
+    if !cfg.ai.promote_model(model_used) {
+        return;
+    }
+    if let Err(e) = AppConfig::persist_ai_model_order(model_used) {
+        eprintln!(" ⚠️ Could not persist Gemini model preference: {e}");
+    } else {
+        println!(
+            " 🔀 Promoted {} as primary Gemini model for future runs.",
+            model_used
+        );
+    }
+}
+
 pub async fn collect_ai_results(
     prep: AiBatchPreparation,
     candidates: &[CandidateSentence],
-    cfg: &AppConfig,
+    cfg: &mut AppConfig,
     db: &Database,
     ai_start: std::time::Instant,
 ) -> HashMap<usize, ai::AiAnalysisResult> {
@@ -193,16 +237,22 @@ pub async fn collect_ai_results(
                 cfg.ai.gemini_model
             );
             match handle.await {
-                Ok(Ok(fresh_results)) => {
+                Ok(Ok(outcome)) => {
                     let elapsed = ai_start.elapsed().as_secs_f64();
+                    let fresh_results = outcome.results;
+                    let model_used = outcome.model_used;
                     println!(
-                        " ✔ AI analysis ready ({} from cache, {} fetched from API in {:.2}s).\n",
+                        " ✔ AI analysis ready ({} from cache, {} fetched from API via {} in {:.2}s).",
                         cached_count,
                         fresh_results.len(),
+                        model_used,
                         elapsed
                     );
 
-                    let model_tag = &cfg.ai.gemini_model;
+                    if !fresh_results.is_empty() {
+                        record_winning_model(cfg, &model_used);
+                    }
+                    println!();
 
                     for res in &fresh_results {
                         let Some(cand) = candidates.get(res.card_index) else {
@@ -212,7 +262,7 @@ pub async fn collect_ai_results(
                             .cache_ai_analysis(
                                 &cand.sentence.text,
                                 &cand.target_word,
-                                model_tag,
+                                &model_used,
                                 res,
                             )
                             .await;

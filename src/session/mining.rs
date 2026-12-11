@@ -27,6 +27,7 @@ pub async fn run_mining_loop(
         .collect();
     let total_batches = batch_chunks.len();
 
+    let mut active_cfg = cfg.clone();
     let http_client = Arc::new(http_client);
     let mut mined_count = 0;
     let mut known_count = 0;
@@ -52,16 +53,25 @@ pub async fn run_mining_loop(
         }
 
         let ai_start = std::time::Instant::now();
-        let _ = db.clean_expired_ai_cache(cfg.ai.ai_cache_ttl_minutes).await;
+        let _ = db
+            .clean_expired_ai_cache(active_cfg.ai.ai_cache_ttl_minutes)
+            .await;
 
-        let ai_prep = prepare_ai_batch(&candidates_to_process, cfg, db, &http_client).await;
+        let ai_prep = prepare_ai_batch(&candidates_to_process, &active_cfg, db, &http_client).await;
 
         if !candidates_to_process.is_empty() {
-            preload_batch_media(&candidates_to_process, cfg, db, &http_client).await;
+            preload_batch_media(&candidates_to_process, &active_cfg, db, &http_client).await;
         }
 
-        let ai_results_map =
-            collect_ai_results(ai_prep, &candidates_to_process, cfg, db, ai_start).await;
+        let ai_results_map = collect_ai_results(
+            ai_prep,
+            &candidates_to_process,
+            &mut active_cfg,
+            db,
+            ai_start,
+        )
+        .await;
+        let cfg = &active_cfg;
 
         let total_cards = candidates_to_process.len();
 
@@ -148,9 +158,9 @@ pub async fn run_mining_loop(
 
     let unsynced = db.get_unsynced_mined_cards().await?;
     if !unsynced.is_empty() {
-        if anki::anki_connected(&cfg.anki.connect_url).await {
+        if anki::anki_connected(&active_cfg.anki.connect_url).await {
             println!(" 🔄 Auto-syncing mined cards to Anki...");
-            if let Err(e) = anki::sync_to_anki(cfg, db).await {
+            if let Err(e) = anki::sync_to_anki(&active_cfg, db).await {
                 eprintln!(" ❌ Auto-sync error: {e}");
             }
         } else {

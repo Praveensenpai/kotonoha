@@ -92,6 +92,34 @@ impl AiSettings {
             None => false,
         }
     }
+
+    /// Promotes `winning_model` to primary and moves it to the front of `fallback_models`.
+    pub fn promote_model(&mut self, winning_model: &str) -> bool {
+        let winner = winning_model.trim();
+        if winner.is_empty() {
+            return false;
+        }
+
+        let mut reordered = vec![winner.to_string()];
+        let prev_primary = self.gemini_model.trim();
+        if !prev_primary.is_empty() && prev_primary != winner {
+            reordered.push(prev_primary.to_string());
+        }
+        for model in &self.fallback_models {
+            let trimmed = model.trim();
+            if !trimmed.is_empty() && !reordered.iter().any(|existing| existing == trimmed) {
+                reordered.push(trimmed.to_string());
+            }
+        }
+
+        if self.gemini_model == winner && self.fallback_models == reordered {
+            return false;
+        }
+
+        self.gemini_model = winner.to_string();
+        self.fallback_models = reordered;
+        true
+    }
 }
 
 impl Default for AiSettings {
@@ -288,12 +316,48 @@ impl AppConfig {
     }
 
     pub fn save(&self) -> Result<()> {
-        let config_dir = default_config_dir();
-        std::fs::create_dir_all(&config_dir)?;
+        self.save_to_dir(&default_config_dir())
+    }
+
+    fn save_to_dir(&self, config_dir: &std::path::Path) -> Result<()> {
+        std::fs::create_dir_all(config_dir)?;
         let config_file = config_dir.join("config.toml");
 
         let content = toml::to_string_pretty(self)?;
         std::fs::write(&config_file, content)?;
         Ok(())
     }
+
+    /// Persists `winning_model` as the first Gemini model in `config.toml` without writing env API keys.
+    pub fn persist_ai_model_order(winning_model: &str) -> Result<bool> {
+        Self::persist_ai_model_order_in_dir(&default_config_dir(), winning_model)
+    }
+
+    fn persist_ai_model_order_in_dir(
+        config_dir: &std::path::Path,
+        winning_model: &str,
+    ) -> Result<bool> {
+        let config_file = config_dir.join("config.toml");
+        let mut cfg = if config_file.exists() {
+            let content = std::fs::read_to_string(&config_file)?;
+            toml::from_str::<AppConfig>(&content).unwrap_or_default()
+        } else {
+            AppConfig {
+                ai: AiSettings {
+                    gemini_api_key: None,
+                    ..AiSettings::default()
+                },
+                ..AppConfig::default()
+            }
+        };
+
+        if !cfg.ai.promote_model(winning_model) {
+            return Ok(false);
+        }
+        cfg.save_to_dir(config_dir)?;
+        Ok(true)
+    }
 }
+
+#[cfg(test)]
+mod tests;

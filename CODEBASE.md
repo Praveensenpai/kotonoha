@@ -15,17 +15,18 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 
 ## 3. Module & Interface Skeleton
 
-### `src/ai/tests.rs` (Role: general, Lines: 346)
+### `src/ai/tests.rs` (Role: general, Lines: 348)
 - **Responsibility**: Core general logic in src/ai/tests.rs
 - **Imports**: use super :: build_prompt , use tokio :: io :: { AsyncReadExt , AsyncWriteExt } 
 
-### `src/ai.rs` (Role: general, Lines: 371)
+### `src/ai.rs` (Role: general, Lines: 388)
 - **Responsibility**: Core general logic in src/ai.rs
 - **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } 
 - **Types & Enums**:
   ```rust
   pub struct AiAnalysisResult
   pub struct BatchAiAnalysisResponse
+  pub struct BatchAnalysisOutcome
   pub struct CardBatchInput
   pub struct GeminiAiService
   pub struct UnifiedAiService
@@ -33,10 +34,10 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   ```
 - **Public Functions & Signatures**:
   ```rust
-  async fn analyze_batch (client : & reqwest :: Client , cfg : & crate :: config :: AppConfig , cards : & [CardBatchInput < '_ >] ,) -> Result < Vec < AiAnalysisResult > >
+  async fn analyze_batch (client : & reqwest :: Client , cfg : & crate :: config :: AppConfig , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
   fn build_model_rotation (primary : & str , fallbacks : & [String]) -> Vec < String >
-  async fn analyze_batch (client : & reqwest :: Client , api_key : & str , model : & str , fallback_models : & [String] , cards : & [CardBatchInput < '_ >] ,) -> Result < Vec < AiAnalysisResult > >
-  async fn analyze_batch_internal (client : & reqwest :: Client , opts : & GeminiRequestOptions < '_ > , cards : & [CardBatchInput < '_ >] ,) -> Result < Vec < AiAnalysisResult > >
+  async fn analyze_batch (client : & reqwest :: Client , api_key : & str , model : & str , fallback_models : & [String] , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
+  async fn analyze_batch_internal (client : & reqwest :: Client , opts : & GeminiRequestOptions < '_ > , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
   ```
 
 ### `src/anki/client.rs` (Role: cli, Lines: 368)
@@ -191,7 +192,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn is_bundle_dir (path : & Path) -> bool
   ```
 
-### `src/commands/backfill.rs` (Role: general, Lines: 119)
+### `src/commands/backfill.rs` (Role: general, Lines: 130)
 - **Responsibility**: Core general logic in src/commands/backfill.rs
 - **Imports**: use anyhow :: Result , use console :: style , use crate :: ai :: { CardBatchInput , UnifiedAiService } , use crate :: config :: AppConfig , use crate :: db :: cards :: MinedCard , use crate :: db :: Database , use crate :: dict :: LookupResult 
 - **Public Functions & Signatures**:
@@ -269,7 +270,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn handle_cli_flag (arg : & str) -> Result < bool >
   ```
 
-### `src/config.rs` (Role: general, Lines: 299)
+### `src/config/tests.rs` (Role: general, Lines: 51)
+- **Responsibility**: Core general logic in src/config/tests.rs
+- **Imports**: use super :: * 
+
+### `src/config.rs` (Role: general, Lines: 363)
 - **Responsibility**: Core general logic in src/config.rs
 - **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , use std :: path :: PathBuf 
 - **Types & Enums**:
@@ -285,10 +290,12 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn default_gemini_fallback_models () -> Vec < String >
   fn has_valid_api_key (& self) -> bool
   fn has_valid_gemini_key (& self) -> bool
+  fn promote_model (& mut self , winning_model : & str) -> bool
   fn default_data_dir () -> PathBuf
   fn default_config_dir () -> PathBuf
   fn load () -> Result < Self >
   fn save (& self) -> Result < () >
+  fn persist_ai_model_order (winning_model : & str) -> Result < bool >
   ```
 
 ### `src/db/bundles.rs` (Role: general, Lines: 115)
@@ -726,7 +733,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn remove_entries (path : & Path , indices_to_remove : & [usize]) -> Result < () >
   ```
 
-### `src/session/ai_batch.rs` (Role: general, Lines: 256)
+### `src/session/ai_batch.rs` (Role: general, Lines: 306)
 - **Responsibility**: Core general logic in src/session/ai_batch.rs
 - **Imports**: use anyhow :: Result , use std :: collections :: HashMap , use std :: sync :: Arc , use tokio :: task :: JoinHandle , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , DictionaryService , LookupLimits } , use crate :: miner :: CandidateSentence 
 - **Types & Enums**:
@@ -736,7 +743,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Public Functions & Signatures**:
   ```rust
   async fn prepare_ai_batch (candidates_to_process : & [CandidateSentence] , cfg : & AppConfig , db : & Database , http_client : & Arc < reqwest :: Client > ,) -> AiBatchPreparation
-  async fn collect_ai_results (prep : AiBatchPreparation , candidates : & [CandidateSentence] , cfg : & AppConfig , db : & Database , ai_start : std :: time :: Instant ,) -> HashMap < usize , ai :: AiAnalysisResult >
+  async fn collect_ai_results (prep : AiBatchPreparation , candidates : & [CandidateSentence] , cfg : & mut AppConfig , db : & Database , ai_start : std :: time :: Instant ,) -> HashMap < usize , ai :: AiAnalysisResult >
   ```
 
 ### `src/session/card_actions.rs` (Role: general, Lines: 190)
@@ -760,7 +767,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn preload_batch_media (candidates_to_process : & [CandidateSentence] , cfg : & AppConfig , db : & mut Database , http_client : & Arc < reqwest :: Client > ,)
   ```
 
-### `src/session/mining.rs` (Role: general, Lines: 350)
+### `src/session/mining.rs` (Role: general, Lines: 360)
 - **Responsibility**: Core general logic in src/session/mining.rs
 - **Imports**: use anyhow :: Result , use console :: style , use std :: sync :: Arc , use super :: ai_batch :: { collect_ai_results , prepare_ai_batch } , use super :: card_actions :: { handle_card_interaction , CardActionContext , CardActionResult } , use super :: media_preload :: preload_batch_media , use crate :: ai , use crate :: anki , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , DictionaryService , LookupLimits } , use crate :: miner :: CandidateSentence , use crate :: ui :: TerminalUi 
 - **Public Functions & Signatures**:

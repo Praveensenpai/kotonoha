@@ -30,7 +30,7 @@ fn build_batch_inputs<'a>(
 
 async fn translate_chunk(
     client: &reqwest::Client,
-    cfg: &AppConfig,
+    cfg: &mut AppConfig,
     db: &Database,
     chunk: &[MinedCard],
 ) -> Result<usize> {
@@ -38,10 +38,20 @@ async fn translate_chunk(
     let empty_ctx: Vec<String> = Vec::new();
     let batch_inputs = build_batch_inputs(chunk, &empty_lookup, &empty_ctx);
 
-    let results = UnifiedAiService::analyze_batch(client, cfg, &batch_inputs).await?;
+    let outcome = UnifiedAiService::analyze_batch(client, cfg, &batch_inputs).await?;
+    if !outcome.results.is_empty() && cfg.ai.promote_model(&outcome.model_used) {
+        if let Err(e) = AppConfig::persist_ai_model_order(&outcome.model_used) {
+            eprintln!(" ⚠️ Could not persist Gemini model preference: {e}");
+        } else {
+            println!(
+                " 🔀 Promoted {} as primary Gemini model for future runs.",
+                outcome.model_used
+            );
+        }
+    }
     let mut updated = 0;
 
-    for res in results {
+    for res in outcome.results {
         let Some(card) = chunk.get(res.card_index) else {
             continue;
         };
@@ -80,7 +90,8 @@ pub async fn run_backfill_translations_command(cfg: &AppConfig, db: &Database) -
     );
 
     let client = reqwest::Client::new();
-    let batch_size = cfg.ai.ai_batch_size.max(1);
+    let mut active_cfg = cfg.clone();
+    let batch_size = active_cfg.ai.ai_batch_size.max(1);
     let chunks: Vec<_> = missing.chunks(batch_size).collect();
     let total_chunks = chunks.len();
     let mut total_backfilled = 0;
@@ -95,7 +106,7 @@ pub async fn run_backfill_translations_command(cfg: &AppConfig, db: &Database) -
             );
         }
 
-        match translate_chunk(&client, cfg, db, chunk).await {
+        match translate_chunk(&client, &mut active_cfg, db, chunk).await {
             Ok(count) => total_backfilled += count,
             Err(e) => eprintln!(" ⚠️ Batch {}/{} failed: {e}", chunk_idx + 1, total_chunks),
         }

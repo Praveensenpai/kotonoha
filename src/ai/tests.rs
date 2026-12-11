@@ -260,6 +260,7 @@ async fn test_gemini_retries_on_503_and_succeeds() {
 
     let res = super::GeminiAiService::analyze_batch_internal(&client, &opts, &cards).await;
     assert!(res.is_ok(), "Expected success after retry: {:?}", res);
+    assert_eq!(res.unwrap().model_used, "gemini-3.5-flash-lite");
     let paths = server_handle.await.unwrap();
     assert_eq!(paths.len(), 2);
 }
@@ -337,6 +338,7 @@ async fn test_gemini_rotates_models_on_503_429_and_404() {
 
     let res = super::GeminiAiService::analyze_batch_internal(&client, &opts, &cards).await;
     assert!(res.is_ok(), "Expected success after rotation: {:?}", res);
+    assert_eq!(res.unwrap().model_used, "gemini-4-hydrogen");
     let paths = server_handle.await.unwrap();
     assert_eq!(paths.len(), 4);
     assert!(paths[0].contains("gemini-3.5-flash-lite:generateContent"));
