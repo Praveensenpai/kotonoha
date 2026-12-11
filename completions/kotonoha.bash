@@ -23,14 +23,15 @@ _kotonoha_completions() {
         --manage-ignored
         --sync
         --queue
+        --update
         --force
         --version
         --help
         --completions
     "
 
-    local short_opts="-b -B -C -c -S -i -e -k -m -I -s -q -f -v -h"
-    local subcommands="bundle bundles queue"
+    local short_opts="-b -B -C -c -S -i -e -k -m -I -s -q -u -f -v -h"
+    local subcommands="bundle bundles queue update"
 
     case "${prev}" in
         --bundle|-b|bundle|--inspect|-i|--explore|-e)
@@ -43,6 +44,13 @@ _kotonoha_completions() {
             ;;
         --completions)
             COMPREPLY=($(compgen -W "bash zsh fish" -- "${cur}"))
+            return 0
+            ;;
+        update|--update|-u)
+            if [[ "${cur}" == -* ]]; then
+                COMPREPLY=($(compgen -W "--check --dry-run --force -f --json --help -h" -- "${cur}"))
+                return 0
+            fi
             return 0
             ;;
         --config|-c|--show-config|-S|--manage-known|-k|--manage-mined|-m|--manage-ignored|-I|--sync|-s|--queue|-q|queue|--clean-bundled|-C|--bundles|-B|bundles|--version|-v|-V)

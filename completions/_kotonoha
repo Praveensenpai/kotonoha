@@ -14,6 +14,7 @@ _kotonoha() {
         '(-I --manage-ignored)'{-I,--manage-ignored}'[View & remove words from the ignore list]'
         '(-s --sync)'{-s,--sync}'[Push locally mined cards to Anki]'
         '(-q --queue)'{-q,--queue}'[Review & mine queued mpv moments (Shift+Q in mpv)]'
+        '(-u --update)'{-u,--update}'[Check for and install the latest release]'
         '(-f --force)'{-f,--force}'[Force re-bundling or overwriting]'
         '(-v -V --version)'{-v,-V,--version}'[Print version information]'
         '(-h --help)'{-h,--help}'[Show help information]'

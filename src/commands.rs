@@ -1,6 +1,7 @@
 mod backfill;
 mod pairing;
 pub mod queue;
+pub mod update;
 pub use backfill::*;
 pub use pairing::*;
 
@@ -21,40 +22,38 @@ pub async fn handle_cli_flag(arg: &str) -> Result<bool> {
         println!("kotonoha {}", env!("CARGO_PKG_VERSION"));
         return Ok(true);
     }
+    if arg == "update" || arg == "--update" || arg == "-u" {
+        let extra_args: Vec<String> = std::env::args().skip(2).collect();
+        update::run_update_command(&extra_args).await?;
+        return Ok(true);
+    }
     if arg == "--help" || arg == "-h" || arg == "--h" {
         println!(
-            "🌸 kotonoha {} — Japanese i+1 Sentence Miner",
+            "🌸 kotonoha {} — Japanese i+1 Sentence Miner\n\n\
+            USAGE:\n  \
+              kotonoha                           Launch interactive TUI file picker\n  \
+              kotonoha <MEDIA_FILE>              Parse specific subtitle/video/koto file\n  \
+              kotonoha --bundle         | -b     Pre-save video into lightweight .koto package (~18MB)\n  \
+              kotonoha --bundles        | -B     View, inspect and manage saved .koto bundles\n  \
+              kotonoha --clean-bundled  | -C     Select & remove original source files of bundled media\n  \
+              kotonoha --config         | -c     Interactive TUI configuration manager\n  \
+              kotonoha --show-config    | -S     Display active configuration settings\n  \
+              kotonoha --inspect [FILE] | -i     Inspect sentences (Space plays selected audio; ★=i+1)\n  \
+              kotonoha --explore [FILE] | -e     Explore sentences sorted by difficulty (i+0 → i+n)\n  \
+              kotonoha --manage-known   | -k     View & remove words from the known database\n  \
+              kotonoha --manage-mined   | -m     View & remove words from the mined list\n  \
+              kotonoha --manage-ignored | -I     View & remove words from the ignore list\n  \
+              kotonoha --backfill-translations | -T Generate missing translations for mined cards\n  \
+              kotonoha --sync           | -s     Push locally mined cards to Anki\n  \
+              kotonoha --queue          | -q     Review & mine queued mpv moments (Shift+Q in mpv)\n  \
+              kotonoha --completions [SHELL]     Generate shell completions (bash, zsh, fish)\n  \
+              kotonoha --replace-sub <KOTO> <SRT> Hot-swap subtitle inside an existing .koto bundle\n  \
+              kotonoha update           | -u     Check for and install the latest release\n  \
+              kotonoha --version        | -v     Print version information\n  \
+              kotonoha --help           | -h     Show help information\n  \
+              Flags:   --force          | -f     Force re-bundling or overwriting",
             env!("CARGO_PKG_VERSION")
         );
-        println!("\nUSAGE:");
-        println!("  kotonoha                           Launch interactive TUI file picker");
-        println!("  kotonoha <MEDIA_FILE>              Parse specific subtitle/video/koto file");
-        println!("  kotonoha --bundle         | -b     Pre-save video into lightweight .koto package (~18MB)");
-        println!(
-            "  kotonoha --bundles        | -B     View, inspect and manage saved .koto bundles"
-        );
-        println!("  kotonoha --clean-bundled  | -C     Select & remove original source files of bundled media");
-        println!("  kotonoha --config         | -c     Interactive TUI configuration manager");
-        println!("  kotonoha --show-config    | -S     Display active configuration settings");
-        println!("  kotonoha --inspect [FILE] | -i     Inspect sentences (Space plays selected audio; ★=i+1)");
-        println!("  kotonoha --explore [FILE] | -e     Explore sentences sorted by difficulty (i+0 → i+n)");
-        println!(
-            "  kotonoha --manage-known   | -k     View & remove words from the known database"
-        );
-        println!("  kotonoha --manage-mined   | -m     View & remove words from the mined list");
-        println!("  kotonoha --manage-ignored | -I     View & remove words from the ignore list");
-        println!(
-            "  kotonoha --backfill-translations | -T Generate missing translations for mined cards"
-        );
-        println!("  kotonoha --sync           | -s     Push locally mined cards to Anki");
-        println!("  kotonoha --queue          | -q     Review & mine queued mpv moments (Shift+Q in mpv)");
-        println!(
-            "  kotonoha --completions [SHELL]     Generate shell completions (bash, zsh, fish)"
-        );
-        println!("  kotonoha --replace-sub <KOTO> <SRT> Hot-swap subtitle inside an existing .koto bundle");
-        println!("  kotonoha --version        | -v     Print version information");
-        println!("  kotonoha --help           | -h     Show help information");
-        println!("  Flags:   --force          | -f     Force re-bundling or overwriting");
         return Ok(true);
     }
     if arg == "--replace-sub" {

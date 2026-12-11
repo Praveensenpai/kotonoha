@@ -228,6 +228,7 @@ kotonoha --queue
 | `--manage-ignored`| `-I` | View and edit ignored words list |
 | `--sync` | `-s` | Push pending cards to Anki via AnkiConnect |
 | `--queue` | `-q` | Review & mine queued moments saved from mpv (`Shift+Q`) |
+| `update` / `--update` | `-u` | Check latest GitHub release and self-update (`--check`, `--force`, `--json`) |
 | `--completions [SHELL]` | | Output shell completions (`bash`, `zsh`, `fish`) |
 | `--force` | `-f` | Force overwrite or re-encoding |
 | `--version` | `-v` | Display version information |

@@ -1368,6 +1368,7 @@ dependencies = [
  "console",
  "crossterm 0.25.0",
  "dirs",
+ "flate2",
  "futures",
  "indicatif",
  "inquire",

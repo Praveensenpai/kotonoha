@@ -222,7 +222,46 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_queue_command (cfg : & AppConfig , db : & mut Database , http_client : reqwest :: Client ,) -> Result < () >
   ```
 
-### `src/commands.rs` (Role: general, Lines: 393)
+### `src/commands/update/installer.rs` (Role: general, Lines: 156)
+- **Responsibility**: Core general logic in src/commands/update/installer.rs
+- **Imports**: use anyhow :: { bail , Context , Result } , use flate2 :: read :: GzDecoder , use indicatif :: { ProgressBar , ProgressStyle } , use std :: io :: { Cursor , Read , Write } , use std :: os :: unix :: fs :: PermissionsExt , use std :: path :: Path , use tar :: Archive 
+- **Types & Enums**:
+  ```rust
+  pub struct ExtractedArchive
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  async fn download_archive_bytes (client : & reqwest :: Client , url : & str , user_agent : & str , expected_size : u64 , quiet : bool ,) -> Result < Vec < u8 > >
+  fn extract_release_archive (archive_bytes : & [u8]) -> Result < ExtractedArchive >
+  fn install_binary_atomically (target_exe : & Path , binary_bytes : & [u8]) -> Result < () >
+  fn install_companion_files (extracted : & ExtractedArchive) -> Vec < String >
+  ```
+
+### `src/commands/update/tests.rs` (Role: general, Lines: 147)
+- **Responsibility**: Core general logic in src/commands/update/tests.rs
+- **Imports**: use super :: installer :: { extract_release_archive , install_binary_atomically } , use super :: * , use flate2 :: write :: GzEncoder , use flate2 :: Compression , use std :: os :: unix :: fs :: PermissionsExt , use tar :: Builder 
+
+### `src/commands/update.rs` (Role: general, Lines: 346)
+- **Responsibility**: Core general logic in src/commands/update.rs
+- **Imports**: use anyhow :: { bail , Context , Result } , use console :: style , use installer :: { download_archive_bytes , extract_release_archive , install_binary_atomically , install_companion_files , } , use serde :: { Deserialize , Serialize } , use std :: path :: PathBuf 
+- **Types & Enums**:
+  ```rust
+  pub struct UpdateOptions
+  pub struct SemVer
+  pub struct GitHubAsset
+  pub struct GitHubRelease
+  pub struct UpdateReport
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn parse_update_args (args : & [String]) -> Result < UpdateOptions >
+  fn parse_semver (raw : & str) -> Result < SemVer >
+  fn is_outdated (current : & str , latest : & str) -> Result < bool >
+  fn select_release_asset (release : & GitHubRelease) -> Result < & GitHubAsset >
+  async fn run_update_command (args : & [String]) -> Result < () >
+  ```
+
+### `src/commands.rs` (Role: general, Lines: 392)
 - **Responsibility**: Core general logic in src/commands.rs
 - **Imports**: pub use backfill :: * , pub use pairing :: * , use anyhow :: Result , use console :: style , use std :: path :: PathBuf , use crate :: anki , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: parse_subtitle , use crate :: ui :: TerminalUi 
 - **Public Functions & Signatures**:
