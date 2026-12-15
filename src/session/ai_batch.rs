@@ -6,12 +6,17 @@ use tokio::task::JoinHandle;
 use crate::ai;
 use crate::config::AppConfig;
 use crate::db::Database;
-use crate::dict::{self, DictionaryService, LookupLimits};
 use crate::miner::CandidateSentence;
+
+mod worker;
+
+use worker::{spawn_ai_batch_task, AiTaskParams};
 
 pub struct AiBatchPreparation {
     pub cached_results: Vec<ai::AiAnalysisResult>,
     pub task_handle: Option<JoinHandle<Result<ai::BatchAnalysisOutcome>>>,
+    pub prefetched: bool,
+    pub started_at: std::time::Instant,
 }
 
 async fn lookup_cached_ai_for_candidate(
@@ -43,6 +48,25 @@ pub async fn prepare_ai_batch(
     cfg: &AppConfig,
     db: &Database,
     http_client: &Arc<reqwest::Client>,
+) -> AiBatchPreparation {
+    prepare_ai_batch_with_mode(candidates_to_process, cfg, db, http_client, false).await
+}
+
+pub async fn prepare_ai_batch_background(
+    candidates_to_process: &[CandidateSentence],
+    cfg: &AppConfig,
+    db: &Database,
+    http_client: &Arc<reqwest::Client>,
+) -> AiBatchPreparation {
+    prepare_ai_batch_with_mode(candidates_to_process, cfg, db, http_client, true).await
+}
+
+async fn prepare_ai_batch_with_mode(
+    candidates_to_process: &[CandidateSentence],
+    cfg: &AppConfig,
+    db: &Database,
+    http_client: &Arc<reqwest::Client>,
+    quiet: bool,
 ) -> AiBatchPreparation {
     let mut cached_results = Vec::new();
     let mut uncached_card_targets = Vec::new();
@@ -76,126 +100,12 @@ pub async fn prepare_ai_batch(
 
     let task_handle =
         if cfg.ai.enable_ai && cfg.ai.has_valid_api_key() && !uncached_card_targets.is_empty() {
-            let mut cfg_clone = cfg.clone();
-            let client = Arc::clone(http_client);
-            let db_clone = db.clone();
-            let max_senses = cfg.dict.max_definition_senses;
-            let max_glosses = cfg.dict.max_glosses_per_sense;
-            let card_targets = uncached_card_targets;
-            let cfg_ai_batch_size = cfg.ai.ai_batch_size;
-
-            Some(tokio::spawn(async move {
-                let semaphore = Arc::new(tokio::sync::Semaphore::new(10));
-                let mut all_results = Vec::new();
-                let mut last_model_used = cfg_clone.ai.gemini_model.clone();
-                let ai_batch_size = cfg_ai_batch_size.max(1);
-
-                for chunk in card_targets.chunks(ai_batch_size) {
-                    let mut lookup_futures = Vec::new();
-
-                    for (
-                        idx,
-                        sentence_text,
-                        target_word,
-                        target_reading,
-                        series_title,
-                        before_ctx,
-                        after_ctx,
-                    ) in chunk
-                    {
-                        let sem = Arc::clone(&semaphore);
-                        let client = Arc::clone(&client);
-                        let db_for_cand = db_clone.clone();
-                        let target = target_word.clone();
-                        let reading = target_reading.clone();
-                        let sentence = sentence_text.clone();
-                        let series = series_title.clone();
-                        let before = before_ctx.clone();
-                        let after = after_ctx.clone();
-                        let idx = *idx;
-
-                        lookup_futures.push(tokio::spawn(async move {
-                            let target_for_lookup = target.clone();
-                            let mut candidates = match tokio::time::timeout(
-                                std::time::Duration::from_secs(4),
-                                async move {
-                                    let _permit = sem.acquire().await;
-                                    DictionaryService::lookup_all_candidates_cached(
-                                        &client,
-                                        Some(&db_for_cand),
-                                        &target_for_lookup,
-                                        LookupLimits {
-                                            max_senses,
-                                            max_glosses,
-                                        },
-                                    )
-                                    .await
-                                },
-                            )
-                            .await
-                            {
-                                Ok(Ok(res)) => res,
-                                _ => Vec::new(),
-                            };
-
-                            dict::sort_candidates_for_context(&mut candidates, &target, &reading);
-
-                            (
-                                idx, sentence, target, reading, candidates, series, before, after,
-                            )
-                        }));
-                    }
-
-                    let mut batch_inputs_owned = Vec::new();
-                    for fut in lookup_futures {
-                        if let Ok(item) = fut.await {
-                            batch_inputs_owned.push(item);
-                        }
-                    }
-
-                    let inputs: Vec<ai::CardBatchInput<'_>> = batch_inputs_owned
-                        .iter()
-                        .map(
-                            |(
-                                idx,
-                                sentence,
-                                target_word,
-                                target_reading,
-                                candidates,
-                                series_title,
-                                before_context,
-                                after_context,
-                            )| {
-                                ai::CardBatchInput {
-                                    card_index: *idx,
-                                    sentence: sentence.as_str(),
-                                    target_word: target_word.as_str(),
-                                    target_reading: target_reading.as_str(),
-                                    candidates: candidates.as_slice(),
-                                    series_title: series_title.as_deref(),
-                                    before_context: before_context.as_slice(),
-                                    after_context: after_context.as_slice(),
-                                }
-                            },
-                        )
-                        .collect();
-
-                    match ai::UnifiedAiService::analyze_batch(&client, &cfg_clone, &inputs).await {
-                        Ok(mut outcome) => {
-                            cfg_clone.ai.promote_model(&outcome.model_used);
-                            last_model_used = outcome.model_used;
-                            all_results.append(&mut outcome.results);
-                        }
-                        Err(e) => {
-                            eprintln!(" ⚠️ AI batch analysis error: {e}");
-                        }
-                    }
-                }
-
-                Ok::<ai::BatchAnalysisOutcome, anyhow::Error>(ai::BatchAnalysisOutcome {
-                    results: all_results,
-                    model_used: last_model_used,
-                })
+            Some(spawn_ai_batch_task(AiTaskParams {
+                cfg: cfg.clone(),
+                client: Arc::clone(http_client),
+                db: db.clone(),
+                card_targets: uncached_card_targets,
+                quiet,
             }))
         } else {
             None
@@ -204,6 +114,8 @@ pub async fn prepare_ai_batch(
     AiBatchPreparation {
         cached_results,
         task_handle,
+        prefetched: quiet,
+        started_at: std::time::Instant::now(),
     }
 }
 
@@ -221,86 +133,160 @@ fn record_winning_model(cfg: &mut AppConfig, model_used: &str) {
     }
 }
 
+async fn cache_fresh_ai_results(
+    candidates: &[CandidateSentence],
+    fresh_results: &[ai::AiAnalysisResult],
+    model_used: &str,
+    db: &Database,
+) {
+    for res in fresh_results {
+        let Some(cand) = candidates.get(res.card_index) else {
+            continue;
+        };
+        let _ = db
+            .cache_ai_analysis(&cand.sentence.text, &cand.target_word, model_used, res)
+            .await;
+    }
+}
+
+fn index_results(results: Vec<ai::AiAnalysisResult>) -> HashMap<usize, ai::AiAnalysisResult> {
+    results.into_iter().map(|r| (r.card_index, r)).collect()
+}
+
+pub async fn finalize_or_abort_prefetched(
+    prep: AiBatchPreparation,
+    candidates: &[CandidateSentence],
+    cfg: &mut AppConfig,
+    db: &Database,
+) {
+    let Some(handle) = prep.task_handle else {
+        return;
+    };
+    if !handle.is_finished() {
+        handle.abort();
+        return;
+    }
+    if let Ok(Ok(outcome)) = handle.await {
+        if !outcome.results.is_empty() {
+            record_winning_model(cfg, &outcome.model_used);
+            cache_fresh_ai_results(candidates, &outcome.results, &outcome.model_used, db).await;
+        }
+    }
+}
+
+struct OutcomePrintArgs<'a> {
+    cached_count: usize,
+    prefetched: bool,
+    elapsed: f64,
+    candidates: &'a [CandidateSentence],
+}
+
+async fn apply_completed_outcome(
+    outcome: ai::BatchAnalysisOutcome,
+    cached_results: Vec<ai::AiAnalysisResult>,
+    args: OutcomePrintArgs<'_>,
+    cfg: &mut AppConfig,
+    db: &Database,
+) -> HashMap<usize, ai::AiAnalysisResult> {
+    for warning in &outcome.warnings {
+        eprintln!("{warning}");
+    }
+    let fresh_results = outcome.results;
+    let model_used = outcome.model_used;
+    let mode_label = if args.prefetched {
+        "prefetched in background: "
+    } else {
+        ""
+    };
+    println!(
+        " ✔ [4/4] AI analysis ready ({}{} from cache, {} fetched from API via {} in {:.2}s).",
+        mode_label,
+        args.cached_count,
+        fresh_results.len(),
+        model_used,
+        args.elapsed
+    );
+
+    if !fresh_results.is_empty() {
+        record_winning_model(cfg, &model_used);
+    }
+    println!();
+
+    cache_fresh_ai_results(args.candidates, &fresh_results, &model_used, db).await;
+
+    let mut merged = cached_results;
+    merged.extend(fresh_results);
+    index_results(merged)
+}
+
+fn print_ai_wait_banner(prep: &AiBatchPreparation, finished: bool, model: &str) {
+    if prep.prefetched && finished {
+        return;
+    }
+    let suffix = if prep.prefetched {
+        ", prefetched in background"
+    } else {
+        ""
+    };
+    println!(" 🤖 [4/4] AI Context Analysis (Gemini ({model}){suffix}) ...");
+}
+
 pub async fn collect_ai_results(
     prep: AiBatchPreparation,
     candidates: &[CandidateSentence],
     cfg: &mut AppConfig,
     db: &Database,
-    ai_start: std::time::Instant,
 ) -> HashMap<usize, ai::AiAnalysisResult> {
     let cached_count = prep.cached_results.len();
-
-    match prep.task_handle {
-        Some(handle) => {
+    let Some(task_handle) = prep.task_handle else {
+        if cached_count > 0 {
+            let elapsed = prep.started_at.elapsed().as_secs_f64();
             println!(
-                " 🤖 [4/4] AI Context Analysis (Gemini ({})) ...",
-                cfg.ai.gemini_model
+                " ✔ Gemini AI analysis ready (all {} card(s) loaded from cache in {:.2}s).\n",
+                cached_count, elapsed
             );
-            match handle.await {
-                Ok(Ok(outcome)) => {
-                    let elapsed = ai_start.elapsed().as_secs_f64();
-                    let fresh_results = outcome.results;
-                    let model_used = outcome.model_used;
-                    println!(
-                        " ✔ AI analysis ready ({} from cache, {} fetched from API via {} in {:.2}s).",
-                        cached_count,
-                        fresh_results.len(),
-                        model_used,
-                        elapsed
-                    );
-
-                    if !fresh_results.is_empty() {
-                        record_winning_model(cfg, &model_used);
-                    }
-                    println!();
-
-                    for res in &fresh_results {
-                        let Some(cand) = candidates.get(res.card_index) else {
-                            continue;
-                        };
-                        let _ = db
-                            .cache_ai_analysis(
-                                &cand.sentence.text,
-                                &cand.target_word,
-                                &model_used,
-                                res,
-                            )
-                            .await;
-                    }
-
-                    let mut merged = prep.cached_results;
-                    merged.extend(fresh_results);
-                    merged.into_iter().map(|r| (r.card_index, r)).collect()
-                }
-                Ok(Err(e)) => {
-                    let elapsed = ai_start.elapsed().as_secs_f64();
-                    eprintln!(" ⚠️ AI batch analysis failed after {:.2}s: {e}\n", elapsed);
-                    prep.cached_results
-                        .into_iter()
-                        .map(|r| (r.card_index, r))
-                        .collect()
-                }
-                Err(e) => {
-                    eprintln!(" ⚠️ AI task join error: {e}\n");
-                    prep.cached_results
-                        .into_iter()
-                        .map(|r| (r.card_index, r))
-                        .collect()
-                }
-            }
         }
-        None => {
-            if cached_count > 0 {
-                let elapsed = ai_start.elapsed().as_secs_f64();
-                println!(
-                    " ✔ Gemini AI analysis ready (all {} card(s) loaded from cache in {:.2}s).\n",
-                    cached_count, elapsed
-                );
-            }
-            prep.cached_results
-                .into_iter()
-                .map(|r| (r.card_index, r))
-                .collect()
+        return index_results(prep.cached_results);
+    };
+
+    let wait_start = std::time::Instant::now();
+    print_ai_wait_banner(
+        &AiBatchPreparation {
+            cached_results: Vec::new(),
+            task_handle: None,
+            prefetched: prep.prefetched,
+            started_at: prep.started_at,
+        },
+        task_handle.is_finished(),
+        &cfg.ai.gemini_model,
+    );
+
+    match task_handle.await {
+        Ok(Ok(outcome)) => {
+            let elapsed = if prep.prefetched {
+                wait_start.elapsed().as_secs_f64()
+            } else {
+                prep.started_at.elapsed().as_secs_f64()
+            };
+            let args = OutcomePrintArgs {
+                cached_count,
+                prefetched: prep.prefetched,
+                elapsed,
+                candidates,
+            };
+            apply_completed_outcome(outcome, prep.cached_results, args, cfg, db).await
+        }
+        Ok(Err(e)) => {
+            let elapsed = prep.started_at.elapsed().as_secs_f64();
+            eprintln!(" ⚠️ AI batch analysis failed after {:.2}s: {e}\n", elapsed);
+            index_results(prep.cached_results)
+        }
+        Err(e) => {
+            eprintln!(" ⚠️ AI task join error: {e}\n");
+            index_results(prep.cached_results)
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

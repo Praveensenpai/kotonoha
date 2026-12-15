@@ -2,16 +2,204 @@ use anyhow::Result;
 use console::style;
 use std::sync::Arc;
 
-use super::ai_batch::{collect_ai_results, prepare_ai_batch};
+use super::ai_batch::{
+    collect_ai_results, finalize_or_abort_prefetched, prepare_ai_batch,
+    prepare_ai_batch_background, AiBatchPreparation,
+};
 use super::card_actions::{handle_card_interaction, CardActionContext, CardActionResult};
 use super::media_preload::preload_batch_media;
 use crate::ai;
 use crate::anki;
 use crate::config::AppConfig;
 use crate::db::Database;
-use crate::dict::{self, DictionaryService, LookupLimits};
 use crate::miner::CandidateSentence;
 use crate::ui::TerminalUi;
+
+mod dict_resolve;
+
+use dict_resolve::{align_contextual_reading, apply_ai_gloss_or_candidate, resolve_dict_info};
+
+#[derive(Default)]
+struct MiningStats {
+    mined: usize,
+    known: usize,
+    skipped: usize,
+    ignored: usize,
+    reached: usize,
+}
+
+async fn take_or_prepare_batch_ai(
+    prefetched: &mut Option<(usize, AiBatchPreparation)>,
+    batch_chunks: &[Vec<CandidateSentence>],
+    batch_idx: usize,
+    ctx: &mut (&mut AppConfig, &mut Database, &Arc<reqwest::Client>),
+) -> AiBatchPreparation {
+    match prefetched.take() {
+        Some((idx, prep)) if idx == batch_idx => prep,
+        Some((idx, prep)) => {
+            finalize_or_abort_prefetched(prep, &batch_chunks[idx], ctx.0, ctx.1).await;
+            prepare_ai_batch(&batch_chunks[batch_idx], ctx.0, ctx.1, ctx.2).await
+        }
+        None => prepare_ai_batch(&batch_chunks[batch_idx], ctx.0, ctx.1, ctx.2).await,
+    }
+}
+
+impl MiningStats {
+    fn record_action(&mut self, action: CardActionResult) -> bool {
+        match action {
+            CardActionResult::Mined => {
+                self.mined += 1;
+                self.reached += 1;
+            }
+            CardActionResult::Known => {
+                self.known += 1;
+                self.reached += 1;
+            }
+            CardActionResult::UnmarkedKnown => self.reached += 1,
+            CardActionResult::Ignored => {
+                self.ignored += 1;
+                self.reached += 1;
+            }
+            CardActionResult::Skipped => {
+                self.skipped += 1;
+                self.reached += 1;
+            }
+            CardActionResult::Quit => return true,
+        }
+        false
+    }
+}
+
+async fn mine_batch_cards(
+    candidates: &[CandidateSentence],
+    ai_results_map: &std::collections::HashMap<usize, ai::AiAnalysisResult>,
+    stats: &mut MiningStats,
+    ctx_deps: &mut (&AppConfig, &mut Database, &Arc<reqwest::Client>),
+) -> Result<bool> {
+    let total_cards = candidates.len();
+    let (cfg, db, http_client) = ctx_deps;
+
+    for (idx, cand) in candidates.iter().enumerate() {
+        let mut dict_info = resolve_dict_info(cand, cfg, db, http_client).await?;
+        let ai_analysis = ai_results_map.get(&idx);
+
+        apply_ai_gloss_or_candidate(ai_analysis, &mut dict_info, cand, cfg, db, http_client).await;
+        align_contextual_reading(cand, &mut dict_info, cfg, db, http_client).await;
+
+        let is_ai_selected = ai_analysis.is_some_and(|r| {
+            r.custom_definition_suggestion.is_some()
+                || r.recommended_candidate_index.is_some()
+                || r.recommended_sense_index.is_some()
+        });
+
+        let action = handle_card_interaction(CardActionContext {
+            card_idx: idx,
+            total_cards,
+            mined_count: stats.mined,
+            known_count: stats.known,
+            skipped_count: stats.skipped,
+            ignored_count: stats.ignored,
+            cand,
+            dict_info: &mut dict_info,
+            ai_analysis,
+            is_ai_selected,
+            video_path: &cand.video_path,
+            cfg,
+            db,
+            http_client,
+        })
+        .await?;
+        if stats.record_action(action) {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
+}
+
+async fn auto_sync_unsynced_cards(cfg: &AppConfig, db: &Database) -> Result<()> {
+    let unsynced = db.get_unsynced_mined_cards().await?;
+    if unsynced.is_empty() {
+        return Ok(());
+    }
+    if anki::anki_connected(&cfg.anki.connect_url).await {
+        println!(" 🔄 Auto-syncing mined cards to Anki...");
+        if let Err(e) = anki::sync_to_anki(cfg, db).await {
+            eprintln!(" ❌ Auto-sync error: {e}");
+        }
+    } else {
+        println!(
+            " ⚠ Anki is not connected — {} card(s) saved locally in database.\n   Run {} once Anki is open to push them.",
+            unsynced.len(),
+            style("kotonoha --sync").cyan()
+        );
+    }
+    Ok(())
+}
+
+async fn prepare_current_batch_ai_map(
+    prefetched: &mut Option<(usize, AiBatchPreparation)>,
+    batch_chunks: &[Vec<CandidateSentence>],
+    batch_idx: usize,
+    deps: &mut (&mut AppConfig, &mut Database, &Arc<reqwest::Client>),
+) -> std::collections::HashMap<usize, ai::AiAnalysisResult> {
+    let candidates = &batch_chunks[batch_idx];
+    let _ = deps
+        .1
+        .clean_expired_ai_cache(deps.0.ai.ai_cache_ttl_minutes)
+        .await;
+
+    let ai_prep = take_or_prepare_batch_ai(prefetched, batch_chunks, batch_idx, deps).await;
+    if !candidates.is_empty() {
+        preload_batch_media(candidates, deps.0, deps.1, deps.2).await;
+    }
+    collect_ai_results(ai_prep, candidates, deps.0, deps.1).await
+}
+
+fn print_batch_banner(batch_idx: usize, total_batches: usize, count: usize, remaining: usize) {
+    if total_batches <= 1 {
+        return;
+    }
+    println!(
+        "\n 📦 Processing Batch {}/{} ({} candidates in batch, {} lines remaining)...",
+        batch_idx + 1,
+        total_batches,
+        count,
+        remaining
+    );
+}
+
+fn should_continue_after_batch(
+    batch_idx: usize,
+    total_batches: usize,
+    remaining_lines: usize,
+) -> Result<bool> {
+    if batch_idx + 1 >= total_batches {
+        return Ok(true);
+    }
+    if TerminalUi::ask_next_batch(batch_idx + 2, total_batches, remaining_lines)? {
+        return Ok(true);
+    }
+    println!(
+        " 🚪 Finishing mining session after Batch {}/{}.",
+        batch_idx + 1,
+        total_batches
+    );
+    Ok(false)
+}
+
+async fn prefetch_next_batch_ai(
+    batch_chunks: &[Vec<CandidateSentence>],
+    batch_idx: usize,
+    cfg: &AppConfig,
+    db: &Database,
+    http_client: &Arc<reqwest::Client>,
+) -> Option<(usize, AiBatchPreparation)> {
+    let next_idx = batch_idx + 1;
+    let next_batch = batch_chunks.get(next_idx)?;
+    let prep = prepare_ai_batch_background(next_batch, cfg, db, http_client).await;
+    Some((next_idx, prep))
+}
 
 pub async fn run_mining_loop(
     all_candidates: Vec<CandidateSentence>,
@@ -29,332 +217,45 @@ pub async fn run_mining_loop(
 
     let mut active_cfg = cfg.clone();
     let http_client = Arc::new(http_client);
-    let mut mined_count = 0;
-    let mut known_count = 0;
-    let mut skipped_count = 0;
-    let mut ignored_count = 0;
-    let mut reached_count = 0;
-    let mut user_quit = false;
+    let mut stats = MiningStats::default();
+    let mut prefetched_next: Option<(usize, AiBatchPreparation)> = None;
 
-    for (batch_idx, candidates_to_process) in batch_chunks.into_iter().enumerate() {
-        if user_quit {
-            break;
-        }
+    for batch_idx in 0..total_batches {
+        let candidates = &batch_chunks[batch_idx];
+        let remaining = total_all_candidates.saturating_sub((batch_idx + 1) * batch_size);
+        print_batch_banner(batch_idx, total_batches, candidates.len(), remaining);
 
-        let remaining_lines = total_all_candidates.saturating_sub((batch_idx + 1) * batch_size);
-        if total_batches > 1 {
-            println!(
-                "\n 📦 Processing Batch {}/{} ({} candidates in batch, {} lines remaining)...",
-                batch_idx + 1,
-                total_batches,
-                candidates_to_process.len(),
-                remaining_lines
-            );
-        }
-
-        let ai_start = std::time::Instant::now();
-        let _ = db
-            .clean_expired_ai_cache(active_cfg.ai.ai_cache_ttl_minutes)
-            .await;
-
-        let ai_prep = prepare_ai_batch(&candidates_to_process, &active_cfg, db, &http_client).await;
-
-        if !candidates_to_process.is_empty() {
-            preload_batch_media(&candidates_to_process, &active_cfg, db, &http_client).await;
-        }
-
-        let ai_results_map = collect_ai_results(
-            ai_prep,
-            &candidates_to_process,
-            &mut active_cfg,
-            db,
-            ai_start,
+        let ai_results_map = prepare_current_batch_ai_map(
+            &mut prefetched_next,
+            &batch_chunks,
+            batch_idx,
+            &mut (&mut active_cfg, db, &http_client),
         )
         .await;
-        let cfg = &active_cfg;
 
-        let total_cards = candidates_to_process.len();
+        prefetched_next =
+            prefetch_next_batch_ai(&batch_chunks, batch_idx, &active_cfg, db, &http_client).await;
 
-        for (idx, cand) in candidates_to_process.iter().enumerate() {
-            let mut dict_info = resolve_dict_info(cand, cfg, db, &http_client).await?;
-            let ai_analysis = ai_results_map.get(&idx);
-
-            apply_ai_gloss_or_candidate(ai_analysis, &mut dict_info, cand, cfg, db, &http_client)
-                .await;
-
-            align_contextual_reading(cand, &mut dict_info, cfg, db, &http_client).await;
-
-            let is_ai_selected = ai_analysis.is_some_and(|r| {
-                r.custom_definition_suggestion.is_some()
-                    || r.recommended_candidate_index.is_some()
-                    || r.recommended_sense_index.is_some()
-            });
-
-            let ctx = CardActionContext {
-                card_idx: idx,
-                total_cards,
-                mined_count,
-                known_count,
-                skipped_count,
-                ignored_count,
-                cand,
-                dict_info: &mut dict_info,
-                ai_analysis,
-                is_ai_selected,
-                video_path: &cand.video_path,
-                cfg,
-                db,
-                http_client: &http_client,
-            };
-
-            match handle_card_interaction(ctx).await? {
-                CardActionResult::Mined => {
-                    mined_count += 1;
-                    reached_count += 1;
-                }
-                CardActionResult::Known => {
-                    known_count += 1;
-                    reached_count += 1;
-                }
-                CardActionResult::UnmarkedKnown => {
-                    reached_count += 1;
-                }
-                CardActionResult::Ignored => {
-                    ignored_count += 1;
-                    reached_count += 1;
-                }
-                CardActionResult::Skipped => {
-                    skipped_count += 1;
-                    reached_count += 1;
-                }
-                CardActionResult::Quit => {
-                    user_quit = true;
-                    break;
-                }
-            }
-        }
-
-        if user_quit {
+        let user_quit = mine_batch_cards(
+            candidates,
+            &ai_results_map,
+            &mut stats,
+            &mut (&active_cfg, db, &http_client),
+        )
+        .await?;
+        if user_quit || !should_continue_after_batch(batch_idx, total_batches, remaining)? {
             break;
         }
+    }
 
-        if batch_idx + 1 < total_batches {
-            let next_batch_num = batch_idx + 2;
-            if !TerminalUi::ask_next_batch(next_batch_num, total_batches, remaining_lines)? {
-                println!(
-                    " 🚪 Finishing mining session after Batch {}/{}.",
-                    batch_idx + 1,
-                    total_batches
-                );
-                break;
-            }
-        }
+    if let Some((idx, prep)) = prefetched_next.take() {
+        finalize_or_abort_prefetched(prep, &batch_chunks[idx], &mut active_cfg, db).await;
     }
 
     println!(
         "\n🎉 Mining session finished! Mined {} cards.\n",
-        mined_count
+        stats.mined
     );
-
-    let unsynced = db.get_unsynced_mined_cards().await?;
-    if !unsynced.is_empty() {
-        if anki::anki_connected(&active_cfg.anki.connect_url).await {
-            println!(" 🔄 Auto-syncing mined cards to Anki...");
-            if let Err(e) = anki::sync_to_anki(&active_cfg, db).await {
-                eprintln!(" ❌ Auto-sync error: {e}");
-            }
-        } else {
-            println!(
-                " ⚠ Anki is not connected — {} card(s) saved locally in database.\n   Run {} once Anki is open to push them.",
-                unsynced.len(),
-                style("kotonoha --sync").cyan()
-            );
-        }
-    }
-
-    Ok(reached_count)
-}
-
-async fn resolve_dict_info(
-    cand: &CandidateSentence,
-    cfg: &AppConfig,
-    db: &mut Database,
-    http_client: &Arc<reqwest::Client>,
-) -> Result<dict::LookupResult> {
-    const RAW_SENSE_LIMIT: usize = 12;
-    let context_hint = dict::context_hint(&cand.sentence.text, &cand.target_word);
-    let cached = db.get_cached_definition(&cand.target_word).await?;
-    let needs_context_refresh = context_hint.is_some_and(|hint| {
-        cached
-            .as_ref()
-            .is_some_and(|res| !dict::has_contextual_sense(&res.1, hint))
-    });
-    let (reading, raw_definition, pitch_accent) = match (cached, needs_context_refresh) {
-        (Some(res), false) => res,
-        (_, true) | (None, false) => {
-            let mut cands = DictionaryService::lookup_all_candidates_cached(
-                http_client,
-                Some(db),
-                &cand.target_word,
-                LookupLimits {
-                    max_senses: cfg.dict.max_definition_senses.max(RAW_SENSE_LIMIT),
-                    max_glosses: cfg.dict.max_glosses_per_sense,
-                },
-            )
-            .await
-            .unwrap_or_default();
-
-            dict::sort_candidates_for_context(&mut cands, &cand.target_word, &cand.target_reading);
-
-            if let Some(first) = cands.into_iter().next() {
-                if !dict::is_placeholder_definition(&first.definition)
-                    && first.definition != "No dictionary definition found"
-                {
-                    db.cache_definition(
-                        &cand.target_word,
-                        &first.reading,
-                        &first.definition,
-                        &first.pitch_accent,
-                    )
-                    .await?;
-                }
-                (first.reading, first.definition, first.pitch_accent)
-            } else {
-                let res = DictionaryService::lookup_with_limits(
-                    http_client,
-                    &cand.target_word,
-                    cfg.dict.max_definition_senses.max(RAW_SENSE_LIMIT),
-                    cfg.dict.max_glosses_per_sense,
-                )
-                .await?;
-                if !dict::is_placeholder_definition(&res.definition)
-                    && res.definition != "No dictionary definition found"
-                {
-                    db.cache_definition(
-                        &res.expression,
-                        &res.reading,
-                        &res.definition,
-                        &res.pitch_accent,
-                    )
-                    .await?;
-                }
-                (res.reading, res.definition, res.pitch_accent)
-            }
-        }
-    };
-
-    Ok(dict::LookupResult {
-        expression: cand.target_word.clone(),
-        reading,
-        definition: dict::format_contextual_definition(
-            &raw_definition,
-            context_hint,
-            cfg.dict.max_definition_senses,
-            cfg.dict.max_glosses_per_sense,
-        ),
-        pitch_accent,
-    })
-}
-
-async fn apply_ai_gloss_or_candidate(
-    ai_analysis: Option<&ai::AiAnalysisResult>,
-    dict_info: &mut dict::LookupResult,
-    cand: &CandidateSentence,
-    cfg: &AppConfig,
-    db: &Database,
-    http_client: &Arc<reqwest::Client>,
-) {
-    if let Some(res) = ai_analysis {
-        if let Some(ref custom_sug) = res.custom_definition_suggestion {
-            dict_info.definition = format!("1. [AI Suggestion] {}", custom_sug);
-        } else if let Some(cand_idx) = res.recommended_candidate_index {
-            let mut candidates = DictionaryService::lookup_all_candidates_cached(
-                http_client,
-                Some(db),
-                &cand.target_word,
-                LookupLimits {
-                    max_senses: cfg.dict.max_definition_senses,
-                    max_glosses: cfg.dict.max_glosses_per_sense,
-                },
-            )
-            .await
-            .unwrap_or_default();
-
-            dict::sort_candidates_for_context(
-                &mut candidates,
-                &cand.target_word,
-                &cand.target_reading,
-            );
-
-            if let Some(rec_cand) = candidates.get(cand_idx) {
-                let mut rec_def = rec_cand.definition.clone();
-                if let Some(sense_idx) = res.recommended_sense_index {
-                    let senses = dict::parse_senses(&rec_def);
-                    if let Some(s) = senses.get(sense_idx) {
-                        rec_def = s.clone();
-                    }
-                }
-                *dict_info = rec_cand.clone();
-                dict_info.definition = rec_def;
-            }
-        }
-
-        if let Some(ref rec_reading) = res.recommended_reading {
-            if !rec_reading.trim().is_empty() {
-                dict_info.reading = rec_reading.trim().to_string();
-            }
-        }
-    }
-}
-
-async fn align_contextual_reading(
-    cand: &CandidateSentence,
-    dict_info: &mut dict::LookupResult,
-    cfg: &AppConfig,
-    db: &mut Database,
-    http_client: &Arc<reqwest::Client>,
-) {
-    let context_hint = dict::context_hint(&cand.sentence.text, &cand.target_word);
-    if !cand.target_reading.is_empty() {
-        let mut all_cands = DictionaryService::lookup_all_candidates_cached(
-            http_client,
-            Some(db),
-            &cand.target_word,
-            LookupLimits {
-                max_senses: cfg.dict.max_definition_senses,
-                max_glosses: cfg.dict.max_glosses_per_sense,
-            },
-        )
-        .await
-        .unwrap_or_default();
-
-        dict::sort_candidates_for_context(&mut all_cands, &cand.target_word, &cand.target_reading);
-
-        if let Some(matched_cand) = all_cands.iter().find(|c| c.reading == cand.target_reading) {
-            let current_def = dict_info.definition.clone();
-            *dict_info = matched_cand.clone();
-            if current_def.starts_with("1. [AI Suggestion]") {
-                dict_info.definition = current_def;
-            } else {
-                dict_info.definition = dict::format_contextual_definition(
-                    &dict_info.definition,
-                    context_hint,
-                    cfg.dict.max_definition_senses,
-                    cfg.dict.max_glosses_per_sense,
-                );
-                let _ = db
-                    .cache_definition(
-                        &cand.target_word,
-                        &dict_info.reading,
-                        &dict_info.definition,
-                        &dict_info.pitch_accent,
-                    )
-                    .await;
-            }
-        } else if dict_info.reading != cand.target_reading
-            && dict_info.expression == cand.target_word
-        {
-            dict_info.reading = cand.target_reading.clone();
-        }
-    }
+    auto_sync_unsynced_cards(&active_cfg, db).await?;
+    Ok(stats.reached)
 }

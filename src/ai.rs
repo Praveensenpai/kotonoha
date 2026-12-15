@@ -1,6 +1,12 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+mod prompt;
+
+#[cfg(test)]
+use prompt::build_prompt;
+use prompt::{build_gemini_payload, clean_json_text};
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AiAnalysisResult {
     pub card_index: usize,
@@ -25,6 +31,7 @@ pub struct BatchAiAnalysisResponse {
 pub struct BatchAnalysisOutcome {
     pub results: Vec<AiAnalysisResult>,
     pub model_used: String,
+    pub warnings: Vec<String>,
 }
 
 pub struct CardBatchInput<'a> {
@@ -40,42 +47,6 @@ pub struct CardBatchInput<'a> {
 
 pub struct GeminiAiService;
 
-fn build_prompt(cards_summary: &str) -> String {
-    format!(
-        r#"You are an expert Japanese linguist and lexicographer.
-Analyze ALL Japanese cards in this batch. Match each target word in its sentence and conversational dialogue context (using the show/episode context and surrounding preceding/following lines when available) against its dictionary candidates:
-
-Cards Batch:
-{cards_summary}
-
-For EACH card index:
-1. Check if the target word has any tokenizer/segmentation misparse in the sentence. If so, provide a short `parsing_warning`. Otherwise null.
-2. Always provide a concise, custom English `custom_definition_suggestion` for the target word's meaning in THIS sentence context. Leverage the surrounding conversation and show theme to resolve ambiguity, figurative usage, and domain nuances. It must be a short gloss, not a sentence translation. For example, for `私のせいですか？`, return exactly `fault; blame; cause of a bad result`.
-3. Set `recommended_candidate_index` and `recommended_sense_index` to null when the custom gloss is the best display definition. Use candidate/sense indexes only when the dictionary entry itself is already an ideal contextual definition and no custom gloss is needed.
-4. Provide `recommended_reading` as the contextual hiragana reading for the target word in this sentence (e.g. for `先に出た`, return `さき`). If identical or unknown, return null.
-5. Provide TWO distinct English translations for the full target sentence in context:
-   - `english_natural`: Fluent, natural, idiomatic English translation capturing conversational tone and intent.
-   - `english_literal`: Direct, faithful English translation tracking Japanese phrasing, word order, and grammatical nuance closely.
-
-Return ONLY a valid JSON object matching this exact schema:
-{{
-  "results": [
-    {{
-      "card_index": number,
-      "recommended_candidate_index": number or null,
-      "recommended_sense_index": number or null,
-      "recommended_reading": string or null,
-      "parsing_warning": string or null,
-      "custom_definition_suggestion": string or null,
-      "explanation": string or null,
-      "english_natural": string or null,
-      "english_literal": string or null
-    }}
-  ]
-}}"#
-    )
-}
-
 pub struct UnifiedAiService;
 
 impl UnifiedAiService {
@@ -84,94 +55,47 @@ impl UnifiedAiService {
         cfg: &crate::config::AppConfig,
         cards: &[CardBatchInput<'_>],
     ) -> Result<BatchAnalysisOutcome> {
+        Self::analyze_batch_with_mode(client, cfg, cards, false).await
+    }
+
+    pub async fn analyze_batch_quiet(
+        client: &reqwest::Client,
+        cfg: &crate::config::AppConfig,
+        cards: &[CardBatchInput<'_>],
+    ) -> Result<BatchAnalysisOutcome> {
+        Self::analyze_batch_with_mode(client, cfg, cards, true).await
+    }
+
+    async fn analyze_batch_with_mode(
+        client: &reqwest::Client,
+        cfg: &crate::config::AppConfig,
+        cards: &[CardBatchInput<'_>],
+        buffer_warnings: bool,
+    ) -> Result<BatchAnalysisOutcome> {
         if cards.is_empty() {
             return Ok(BatchAnalysisOutcome {
                 results: Vec::new(),
                 model_used: cfg.ai.gemini_model.clone(),
+                warnings: Vec::new(),
             });
         }
 
         if let Some(ref api_key) = cfg.ai.gemini_api_key {
             if cfg.ai.has_valid_gemini_key() {
-                return GeminiAiService::analyze_batch(
-                    client,
+                let opts = GeminiRequestOptions {
+                    base_url: GeminiAiService::DEFAULT_BASE_URL,
                     api_key,
-                    &cfg.ai.gemini_model,
-                    &cfg.ai.fallback_models,
-                    cards,
-                )
-                .await;
+                    model: &cfg.ai.gemini_model,
+                    fallback_models: &cfg.ai.fallback_models,
+                    retry_delays: GeminiAiService::DEFAULT_RETRY_DELAYS,
+                    buffer_warnings,
+                };
+                return GeminiAiService::analyze_batch_internal(client, &opts, cards).await;
             }
         }
 
         anyhow::bail!("No AI provider available (Gemini API key not configured or invalid)")
     }
-}
-
-fn clean_json_text(raw: &str) -> String {
-    let mut s = raw.trim();
-    if s.starts_with("```json") {
-        s = &s[7..];
-    } else if s.starts_with("```") {
-        s = &s[3..];
-    }
-    if s.ends_with("```") {
-        s = &s[..s.len() - 3];
-    }
-    s.trim().to_string()
-}
-
-fn format_cards_summary(cards: &[CardBatchInput<'_>]) -> String {
-    cards
-        .iter()
-        .map(|c| {
-            let candidates_str = c
-                .candidates
-                .iter()
-                .enumerate()
-                .map(|(idx, cand)| {
-                    format!(
-                        "  Candidate #{}: Expression: {}, Reading: {}\n  Definitions:\n  {}",
-                        idx + 1,
-                        cand.expression,
-                        cand.reading,
-                        cand.definition.replace('\n', "\n  ")
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n\n");
-
-            let reading_str = if c.target_reading.is_empty() {
-                String::new()
-            } else {
-                format!("\nTarget Reading in Sentence: \"{}\"", c.target_reading)
-            };
-
-            let show_str = match c.series_title {
-                Some(title) if !title.is_empty() => {
-                    format!("Show / Episode: \"{}\"\n", title)
-                }
-                _ => String::new(),
-            };
-
-            let mut dialogue_lines = Vec::new();
-            for (b_idx, prev) in c.before_context.iter().enumerate() {
-                let rel_num = c.before_context.len() - b_idx;
-                dialogue_lines.push(format!("    [Prev -{}]: {}", rel_num, prev));
-            }
-            dialogue_lines.push(format!("  >>> [TARGET SENTENCE]: {} <<<", c.sentence));
-            for (a_idx, next) in c.after_context.iter().enumerate() {
-                dialogue_lines.push(format!("    [Next +{}]: {}", a_idx + 1, next));
-            }
-            let dialogue_str = dialogue_lines.join("\n");
-
-            format!(
-                "Card Index #{}:\n{}Dialogue Context:\n{}\nTarget Word: \"{}\"{}\nCandidates:\n{}",
-                c.card_index, show_str, dialogue_str, c.target_word, reading_str, candidates_str
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n--------------------\n\n")
 }
 
 fn parse_gemini_response(body: serde_json::Value) -> Result<Vec<AiAnalysisResult>> {
@@ -203,6 +127,7 @@ pub struct GeminiRequestOptions<'a> {
     pub model: &'a str,
     pub fallback_models: &'a [String],
     pub retry_delays: &'a [u64],
+    pub buffer_warnings: bool,
 }
 
 enum AttemptFailure {
@@ -282,20 +207,31 @@ async fn send_gemini_attempt(
     })
 }
 
-async fn wait_for_retry(
+struct RetryLogContext<'a> {
     attempt: usize,
-    delays: &[u64],
-    current_model: &str,
-    next_model: &str,
-    reason: &str,
-) {
-    let Some(&delay) = delays.get(attempt - 1) else {
+    delays: &'a [u64],
+    current_model: &'a str,
+    next_model: &'a str,
+    reason: &'a str,
+}
+
+async fn wait_for_retry(ctx: RetryLogContext<'_>, buffered_warnings: Option<&mut Vec<String>>) {
+    let Some(&delay) = ctx.delays.get(ctx.attempt - 1) else {
         return;
     };
-    eprintln!(
-        " ⚠️ Gemini API request failed on {current_model} ({reason}). Retrying with {next_model} in {delay}s (attempt {attempt}/{})...",
-        delays.len()
+    let msg = format!(
+        " ⚠️ Gemini API request failed on {} ({}). Retrying with {} in {delay}s (attempt {}/{})...",
+        ctx.current_model,
+        ctx.reason,
+        ctx.next_model,
+        ctx.attempt,
+        ctx.delays.len()
     );
+    if let Some(warnings) = buffered_warnings {
+        warnings.push(msg);
+    } else {
+        eprintln!("{msg}");
+    }
     if delay > 0 {
         tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
     }
@@ -304,23 +240,6 @@ async fn wait_for_retry(
 impl GeminiAiService {
     pub const DEFAULT_RETRY_DELAYS: &'static [u64] = &[1, 2, 3, 4, 5];
     pub const DEFAULT_BASE_URL: &'static str = "https://generativelanguage.googleapis.com";
-
-    pub async fn analyze_batch(
-        client: &reqwest::Client,
-        api_key: &str,
-        model: &str,
-        fallback_models: &[String],
-        cards: &[CardBatchInput<'_>],
-    ) -> Result<BatchAnalysisOutcome> {
-        let opts = GeminiRequestOptions {
-            base_url: Self::DEFAULT_BASE_URL,
-            api_key,
-            model,
-            fallback_models,
-            retry_delays: Self::DEFAULT_RETRY_DELAYS,
-        };
-        Self::analyze_batch_internal(client, &opts, cards).await
-    }
 
     pub async fn analyze_batch_internal(
         client: &reqwest::Client,
@@ -331,26 +250,16 @@ impl GeminiAiService {
             return Ok(BatchAnalysisOutcome {
                 results: Vec::new(),
                 model_used: opts.model.to_string(),
+                warnings: Vec::new(),
             });
         }
 
         let models = build_model_rotation(opts.model, opts.fallback_models);
-        let cards_summary = format_cards_summary(cards);
-        let prompt = build_prompt(&cards_summary);
-
-        let payload = serde_json::json!({
-            "contents": [{
-                "parts": [{
-                    "text": prompt
-                }]
-            }],
-            "generationConfig": {
-                "response_mime_type": "application/json"
-            }
-        });
+        let payload = build_gemini_payload(cards);
 
         let total_attempts = opts.retry_delays.len() + 1;
         let mut last_error = String::new();
+        let mut warnings = Vec::new();
 
         for attempt in 1..=total_attempts {
             let current_model = &models[(attempt - 1) % models.len()];
@@ -362,6 +271,7 @@ impl GeminiAiService {
                         return Ok(BatchAnalysisOutcome {
                             results,
                             model_used: current_model.clone(),
+                            warnings,
                         })
                     }
                     Err(AttemptFailure::Fatal(err)) => return Err(err),
@@ -370,12 +280,16 @@ impl GeminiAiService {
 
             last_error = error;
             let next_model = &models[attempt % models.len()];
+            let buf = opts.buffer_warnings.then_some(&mut warnings);
             wait_for_retry(
-                attempt,
-                opts.retry_delays,
-                current_model,
-                next_model,
-                &reason,
+                RetryLogContext {
+                    attempt,
+                    delays: opts.retry_delays,
+                    current_model,
+                    next_model,
+                    reason: &reason,
+                },
+                buf,
             )
             .await;
         }

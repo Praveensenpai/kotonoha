@@ -255,6 +255,7 @@ async fn test_gemini_retries_on_503_and_succeeds() {
         model: "gemini-3.5-flash-lite",
         fallback_models: &[],
         retry_delays: &[0, 0],
+        buffer_warnings: false,
     };
     let cards = [sample_test_card()];
 
@@ -279,6 +280,7 @@ async fn test_gemini_fast_fails_on_401_without_retrying() {
         model: "gemini-3.5-flash-lite",
         fallback_models: &["gemini-3.8-flash".to_string()],
         retry_delays: &[0, 0, 0, 0, 0],
+        buffer_warnings: false,
     };
     let cards = [sample_test_card()];
 
@@ -333,16 +335,52 @@ async fn test_gemini_rotates_models_on_503_429_and_404() {
         model: "gemini-3.5-flash-lite",
         fallback_models: &fallbacks,
         retry_delays: &[0, 0, 0],
+        buffer_warnings: false,
     };
     let cards = [sample_test_card()];
 
     let res = super::GeminiAiService::analyze_batch_internal(&client, &opts, &cards).await;
     assert!(res.is_ok(), "Expected success after rotation: {:?}", res);
-    assert_eq!(res.unwrap().model_used, "gemini-4-hydrogen");
+    let outcome = res.unwrap();
+    assert_eq!(outcome.model_used, "gemini-4-hydrogen");
+    assert!(outcome.warnings.is_empty());
     let paths = server_handle.await.unwrap();
     assert_eq!(paths.len(), 4);
     assert!(paths[0].contains("gemini-3.5-flash-lite:generateContent"));
     assert!(paths[1].contains("gemini-3.8-flash:generateContent"));
     assert!(paths[2].contains("gemini-3.6-flash:generateContent"));
     assert!(paths[3].contains("gemini-4-hydrogen:generateContent"));
+}
+
+#[tokio::test]
+async fn test_gemini_buffers_retry_warnings_when_quiet() {
+    let valid_json = r#"{"candidates":[{"content":{"parts":[{"text":"{\"results\":[{\"card_index\":0,\"recommended_candidate_index\":null,\"recommended_sense_index\":null,\"recommended_reading\":null,\"parsing_warning\":null,\"custom_definition_suggestion\":\"test\",\"explanation\":null,\"english_natural\":null,\"english_literal\":null}]}"}]}}]}"#;
+    let err_503 = r#"{"error":{"code":503,"message":"Service Unavailable"}}"#;
+
+    let (base_url, server_handle) = spawn_mock_gemini_server(vec![
+        ("503 Service Unavailable", err_503),
+        ("200 OK", valid_json),
+    ])
+    .await;
+
+    let client = reqwest::Client::new();
+    let fallbacks = vec!["gemini-3.8-flash".to_string()];
+    let opts = super::GeminiRequestOptions {
+        base_url: &base_url,
+        api_key: "dummy_key",
+        model: "gemini-3.5-flash-lite",
+        fallback_models: &fallbacks,
+        retry_delays: &[0],
+        buffer_warnings: true,
+    };
+    let cards = [sample_test_card()];
+
+    let outcome = super::GeminiAiService::analyze_batch_internal(&client, &opts, &cards)
+        .await
+        .expect("expected success after retry");
+    assert_eq!(outcome.model_used, "gemini-3.8-flash");
+    assert_eq!(outcome.warnings.len(), 1);
+    assert!(outcome.warnings[0].contains("gemini-3.5-flash-lite"));
+    assert!(outcome.warnings[0].contains("gemini-3.8-flash"));
+    let _ = server_handle.await.unwrap();
 }
