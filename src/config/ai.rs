@@ -1,9 +1,32 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AiProvider {
+    #[default]
+    Cloudflare,
+    Groq,
+    Gemini,
+}
+
+impl AiProvider {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cloudflare => "cloudflare",
+            Self::Groq => "groq",
+            Self::Gemini => "gemini",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AiSettings {
     #[serde(default = "default_enable_ai")]
     pub enable_ai: bool,
+    #[serde(default)]
+    pub primary_provider: AiProvider,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloudflare_exhausted_utc_date: Option<String>,
     #[serde(default)]
     pub cloudflare_account_id: Option<String>,
     #[serde(default)]
@@ -24,6 +47,10 @@ pub struct AiSettings {
     pub ai_batch_size: usize,
     #[serde(default = "default_ai_cache_ttl_minutes")]
     pub ai_cache_ttl_minutes: usize,
+}
+
+pub fn current_utc_date() -> String {
+    chrono::Utc::now().format("%Y-%m-%d").to_string()
 }
 
 fn default_enable_ai() -> bool {
@@ -64,7 +91,7 @@ fn is_valid_key(key: Option<&str>, placeholders: &[&str]) -> bool {
 
 impl AiSettings {
     pub fn has_valid_api_key(&self) -> bool {
-        self.has_valid_cloudflare_key() || self.has_valid_groq_key() || self.has_valid_gemini_key()
+        !self.active_providers().is_empty()
     }
 
     pub fn has_valid_cloudflare_key(&self) -> bool {
@@ -77,6 +104,30 @@ impl AiSettings {
             &["YOUR_CLOUDFLARE_API_TOKEN", "your_cloudflare_api_token"],
         );
         valid_acct && valid_token
+    }
+
+    pub fn is_cloudflare_exhausted_on(&self, utc_date: &str) -> bool {
+        self.cloudflare_exhausted_utc_date.as_deref() == Some(utc_date)
+    }
+
+    pub fn is_cloudflare_exhausted_today(&self) -> bool {
+        self.is_cloudflare_exhausted_on(&current_utc_date())
+    }
+
+    pub fn is_cloudflare_ready(&self) -> bool {
+        self.has_valid_cloudflare_key() && !self.is_cloudflare_exhausted_today()
+    }
+
+    pub fn mark_cloudflare_exhausted_on(&mut self, utc_date: &str) -> bool {
+        if self.is_cloudflare_exhausted_on(utc_date) {
+            return false;
+        }
+        self.cloudflare_exhausted_utc_date = Some(utc_date.to_string());
+        true
+    }
+
+    pub fn mark_cloudflare_exhausted_today(&mut self) -> bool {
+        self.mark_cloudflare_exhausted_on(&current_utc_date())
     }
 
     pub fn has_valid_groq_key(&self) -> bool {
@@ -93,28 +144,50 @@ impl AiSettings {
         )
     }
 
-    pub fn primary_provider_label(&self) -> String {
-        if self.has_valid_cloudflare_key() {
-            format!("Cloudflare ({})", self.cloudflare_model)
-        } else if self.has_valid_groq_key() {
-            format!("Groq ({})", self.groq_model)
-        } else {
-            format!("Gemini ({})", self.gemini_model)
+    pub fn provider_dispatch_order(&self) -> [AiProvider; 3] {
+        match self.primary_provider {
+            AiProvider::Cloudflare => {
+                [AiProvider::Cloudflare, AiProvider::Groq, AiProvider::Gemini]
+            }
+            AiProvider::Groq => [AiProvider::Groq, AiProvider::Cloudflare, AiProvider::Gemini],
+            AiProvider::Gemini => [AiProvider::Gemini, AiProvider::Cloudflare, AiProvider::Groq],
         }
     }
 
+    pub fn active_providers(&self) -> Vec<AiProvider> {
+        self.provider_dispatch_order()
+            .into_iter()
+            .filter(|provider| match provider {
+                AiProvider::Cloudflare => self.is_cloudflare_ready(),
+                AiProvider::Groq => self.has_valid_groq_key(),
+                AiProvider::Gemini => self.has_valid_gemini_key(),
+            })
+            .collect()
+    }
+
+    pub fn provider_label(&self, provider: AiProvider) -> String {
+        match provider {
+            AiProvider::Cloudflare => format!("Cloudflare ({})", self.cloudflare_model),
+            AiProvider::Groq => format!("Groq ({})", self.groq_model),
+            AiProvider::Gemini => format!("Gemini ({})", self.gemini_model),
+        }
+    }
+
+    pub fn primary_provider_label(&self) -> String {
+        let active = self.active_providers();
+        let chosen = active.first().copied().unwrap_or(self.primary_provider);
+        self.provider_label(chosen)
+    }
+
     pub fn provider_chain_labels(&self) -> Vec<String> {
-        let mut chain = Vec::new();
-        if self.has_valid_cloudflare_key() {
-            chain.push(format!("Cloudflare {}", self.cloudflare_model));
-        }
-        if self.has_valid_groq_key() {
-            chain.push(format!("Groq {}", self.groq_model));
-        }
-        if self.has_valid_gemini_key() {
-            chain.push(format!("Gemini {}", self.gemini_model));
-        }
-        chain
+        self.active_providers()
+            .into_iter()
+            .map(|provider| match provider {
+                AiProvider::Cloudflare => format!("Cloudflare {}", self.cloudflare_model),
+                AiProvider::Groq => format!("Groq {}", self.groq_model),
+                AiProvider::Gemini => format!("Gemini {}", self.gemini_model),
+            })
+            .collect()
     }
 
     /// Promotes `winning_model` to primary and moves it to the front of `fallback_models`.
@@ -152,6 +225,8 @@ impl Default for AiSettings {
     fn default() -> Self {
         Self {
             enable_ai: default_enable_ai(),
+            primary_provider: AiProvider::default(),
+            cloudflare_exhausted_utc_date: None,
             cloudflare_account_id: std::env::var("CLOUDFLARE_ACCOUNT_ID").ok(),
             cloudflare_api_token: std::env::var("CLOUDFLARE_API_TOKEN").ok(),
             cloudflare_model: default_cloudflare_model(),

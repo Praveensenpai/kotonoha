@@ -190,3 +190,58 @@ async fn test_cloudflare_timeout_falls_back_without_double_retry() {
     stall_handle.abort();
     let _ = groq_handle.await;
 }
+
+#[tokio::test]
+async fn test_cloudflare_3036_sets_exhausted_flag_and_respects_groq_primary() {
+    let cf_3036 = r#"{"success":false,"errors":[{"code":3036,"message":"You have used up your daily free allocation of 10,000 neurons. Please upgrade to Cloudflare's Workers Paid plan if you would like to continue usage."}]}"#;
+    let (cf_url, cf_handle) = spawn_single_mock_server("429 Too Many Requests", cf_3036).await;
+    let groq_ok = r#"{"choices":[{"message":{"content":"{\"results\":[{\"card_index\":0,\"recommended_candidate_index\":null,\"recommended_sense_index\":null,\"recommended_reading\":null,\"parsing_warning\":null,\"custom_definition_suggestion\":\"from-groq\",\"explanation\":null,\"english_natural\":null,\"english_literal\":null}]}"}}]}"#;
+    let (groq_url, groq_handle) = spawn_single_mock_server("200 OK", groq_ok).await;
+
+    let mut cfg = AppConfig::default();
+    cfg.ai.primary_provider = crate::config::AiProvider::Cloudflare;
+    cfg.ai.cloudflare_account_id = Some("acct_123".to_string());
+    cfg.ai.cloudflare_api_token = Some("cf_tok_123".to_string());
+    cfg.ai.groq_api_key = Some("gsk_123".to_string());
+
+    let client = reqwest::Client::new();
+    let endpoints = DispatchEndpoints {
+        cloudflare_base_url: &cf_url,
+        groq_base_url: &groq_url,
+        gemini_base_url: "http://127.0.0.1:0",
+        cloudflare_retry_delays: &[1],
+        groq_retry_delays: &[],
+        gemini_retry_delays: &[],
+        request_timeout: Duration::from_secs(5),
+        buffer_warnings: true,
+    };
+    let cards = [sample_card()];
+    let outcome = UnifiedAiService::analyze_with_endpoints(&client, &cfg, &cards, &endpoints)
+        .await
+        .expect("groq fallback on 3036");
+    assert!(outcome.cloudflare_quota_exhausted);
+    assert_eq!(outcome.model_used, "qwen/qwen3.8-27b");
+    assert!(outcome.warnings[0].contains("until 00:00 UTC"));
+    let _ = cf_handle.await;
+    let _ = groq_handle.await;
+
+    let (groq_primary_url, groq_primary_handle) = spawn_single_mock_server("200 OK", groq_ok).await;
+    cfg.ai.primary_provider = crate::config::AiProvider::Groq;
+    let groq_primary_endpoints = DispatchEndpoints {
+        cloudflare_base_url: "http://127.0.0.1:0",
+        groq_base_url: &groq_primary_url,
+        gemini_base_url: "http://127.0.0.1:0",
+        cloudflare_retry_delays: &[],
+        groq_retry_delays: &[],
+        gemini_retry_delays: &[],
+        request_timeout: Duration::from_secs(5),
+        buffer_warnings: true,
+    };
+    let groq_outcome =
+        UnifiedAiService::analyze_with_endpoints(&client, &cfg, &cards, &groq_primary_endpoints)
+            .await
+            .expect("groq primary success");
+    assert!(!groq_outcome.cloudflare_quota_exhausted);
+    assert_eq!(groq_outcome.model_used, "qwen/qwen3.8-27b");
+    let _ = groq_primary_handle.await;
+}

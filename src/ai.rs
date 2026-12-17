@@ -36,11 +36,12 @@ pub struct BatchAiAnalysisResponse {
     pub results: Vec<AiAnalysisResult>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct BatchAnalysisOutcome {
     pub results: Vec<AiAnalysisResult>,
     pub model_used: String,
     pub warnings: Vec<String>,
+    pub cloudflare_quota_exhausted: bool,
 }
 
 pub struct CardBatchInput<'a> {
@@ -126,62 +127,85 @@ impl UnifiedAiService {
                 results: Vec::new(),
                 model_used: cfg.ai.primary_provider_label(),
                 warnings: Vec::new(),
+                cloudflare_quota_exhausted: false,
             });
         }
 
+        let providers = cfg.ai.active_providers();
+        if providers.is_empty() {
+            anyhow::bail!(
+                "No AI provider available (set CLOUDFLARE_API_TOKEN, GROQ_API_KEY, or GEMINI_API_KEY)"
+            );
+        }
+
         let mut fallback_warnings = Vec::new();
-        if let Some(mut outcome) =
-            try_cloudflare_provider(client, cfg, cards, endpoints, &mut fallback_warnings).await?
-        {
-            if !fallback_warnings.is_empty() {
-                fallback_warnings.extend(outcome.warnings);
-                outcome.warnings = fallback_warnings;
+        let mut cf_quota_exhausted = false;
+        for (idx, &provider) in providers.iter().enumerate() {
+            let next_provider = providers.get(idx + 1).copied();
+            match dispatch_provider(provider, client, cfg, cards, endpoints).await {
+                Ok(mut outcome) => {
+                    if !fallback_warnings.is_empty() {
+                        fallback_warnings.extend(outcome.warnings);
+                        outcome.warnings = fallback_warnings;
+                    }
+                    outcome.cloudflare_quota_exhausted |= cf_quota_exhausted;
+                    return Ok(outcome);
+                }
+                Err(e) => {
+                    let is_cf_quota = provider == crate::config::AiProvider::Cloudflare
+                        && e.to_string().contains(cloudflare::DAILY_QUOTA_SUMMARY);
+                    cf_quota_exhausted |= is_cf_quota;
+                    let Some(next) = next_provider else {
+                        return Err(e);
+                    };
+                    let suffix = if is_cf_quota { " until 00:00 UTC" } else { "" };
+                    let msg = format!(
+                        " ⚠️ {} skipped ({e}) — using {}{suffix}.",
+                        cfg.ai.provider_label(provider),
+                        cfg.ai.provider_label(next)
+                    );
+                    if endpoints.buffer_warnings {
+                        fallback_warnings.push(msg);
+                    } else {
+                        eprintln!("{msg}");
+                    }
+                }
             }
-            return Ok(outcome);
         }
 
-        if let Some(mut outcome) =
-            try_groq_provider(client, cfg, cards, endpoints, &mut fallback_warnings).await?
-        {
-            if !fallback_warnings.is_empty() {
-                fallback_warnings.extend(outcome.warnings);
-                outcome.warnings = fallback_warnings;
-            }
-            return Ok(outcome);
-        }
-
-        if let Some(mut outcome) = try_gemini_provider(client, cfg, cards, endpoints).await? {
-            if !fallback_warnings.is_empty() {
-                fallback_warnings.extend(outcome.warnings);
-                outcome.warnings = fallback_warnings;
-            }
-            return Ok(outcome);
-        }
-
-        anyhow::bail!(
-            "No AI provider available (set CLOUDFLARE_API_TOKEN, GROQ_API_KEY, or GEMINI_API_KEY)"
-        )
+        anyhow::bail!("No AI provider succeeded")
     }
 }
 
-async fn try_cloudflare_provider(
+async fn dispatch_provider(
+    provider: crate::config::AiProvider,
     client: &reqwest::Client,
     cfg: &crate::config::AppConfig,
     cards: &[CardBatchInput<'_>],
     endpoints: &DispatchEndpoints<'_>,
-    fallback_warnings: &mut Vec<String>,
-) -> Result<Option<BatchAnalysisOutcome>> {
-    if !cfg.ai.has_valid_cloudflare_key() {
-        return Ok(None);
+) -> Result<BatchAnalysisOutcome> {
+    match provider {
+        crate::config::AiProvider::Cloudflare => {
+            call_cloudflare(client, cfg, cards, endpoints).await
+        }
+        crate::config::AiProvider::Groq => call_groq(client, cfg, cards, endpoints).await,
+        crate::config::AiProvider::Gemini => call_gemini(client, cfg, cards, endpoints).await,
     }
+}
+
+async fn call_cloudflare(
+    client: &reqwest::Client,
+    cfg: &crate::config::AppConfig,
+    cards: &[CardBatchInput<'_>],
+    endpoints: &DispatchEndpoints<'_>,
+) -> Result<BatchAnalysisOutcome> {
     let (Some(acct_id), Some(token)) = (
         cfg.ai.cloudflare_account_id.as_ref(),
         cfg.ai.cloudflare_api_token.as_ref(),
     ) else {
-        return Ok(None);
+        anyhow::bail!("Cloudflare credentials missing");
     };
-
-    let cf_opts = CloudflareRequestOptions {
+    let opts = CloudflareRequestOptions {
         base_url: endpoints.cloudflare_base_url,
         account_id: acct_id,
         api_token: token,
@@ -190,44 +214,19 @@ async fn try_cloudflare_provider(
         request_timeout: endpoints.request_timeout,
         buffer_warnings: endpoints.buffer_warnings,
     };
-    match CloudflareAiService::analyze_batch_internal(client, &cf_opts, cards).await {
-        Ok(outcome) => Ok(Some(outcome)),
-        Err(e) if !cfg.ai.has_valid_groq_key() && !cfg.ai.has_valid_gemini_key() => Err(e),
-        Err(e) => {
-            let next_label = if cfg.ai.has_valid_groq_key() {
-                format!("Groq ({})", cfg.ai.groq_model)
-            } else {
-                format!("Gemini ({})", cfg.ai.gemini_model)
-            };
-            let msg = format!(
-                " ⚠️ Cloudflare ({}) skipped ({e}) — using {next_label}.",
-                cfg.ai.cloudflare_model
-            );
-            if endpoints.buffer_warnings {
-                fallback_warnings.push(msg);
-            } else {
-                eprintln!("{msg}");
-            }
-            Ok(None)
-        }
-    }
+    CloudflareAiService::analyze_batch_internal(client, &opts, cards).await
 }
 
-async fn try_groq_provider(
+async fn call_groq(
     client: &reqwest::Client,
     cfg: &crate::config::AppConfig,
     cards: &[CardBatchInput<'_>],
     endpoints: &DispatchEndpoints<'_>,
-    fallback_warnings: &mut Vec<String>,
-) -> Result<Option<BatchAnalysisOutcome>> {
+) -> Result<BatchAnalysisOutcome> {
     let Some(ref groq_key) = cfg.ai.groq_api_key else {
-        return Ok(None);
+        anyhow::bail!("Groq API key missing");
     };
-    if !cfg.ai.has_valid_groq_key() {
-        return Ok(None);
-    }
-
-    let groq_opts = GroqRequestOptions {
+    let opts = GroqRequestOptions {
         base_url: endpoints.groq_base_url,
         api_key: groq_key,
         model: &cfg.ai.groq_model,
@@ -235,37 +234,18 @@ async fn try_groq_provider(
         request_timeout: endpoints.request_timeout,
         buffer_warnings: endpoints.buffer_warnings,
     };
-    match GroqAiService::analyze_batch_internal(client, &groq_opts, cards).await {
-        Ok(outcome) => Ok(Some(outcome)),
-        Err(e) if !cfg.ai.has_valid_gemini_key() => Err(e),
-        Err(e) => {
-            let msg = format!(
-                " ⚠️ Groq ({}) skipped ({e}) — using Gemini ({}).",
-                cfg.ai.groq_model, cfg.ai.gemini_model
-            );
-            if endpoints.buffer_warnings {
-                fallback_warnings.push(msg);
-            } else {
-                eprintln!("{msg}");
-            }
-            Ok(None)
-        }
-    }
+    GroqAiService::analyze_batch_internal(client, &opts, cards).await
 }
 
-async fn try_gemini_provider(
+async fn call_gemini(
     client: &reqwest::Client,
     cfg: &crate::config::AppConfig,
     cards: &[CardBatchInput<'_>],
     endpoints: &DispatchEndpoints<'_>,
-) -> Result<Option<BatchAnalysisOutcome>> {
+) -> Result<BatchAnalysisOutcome> {
     let Some(ref api_key) = cfg.ai.gemini_api_key else {
-        return Ok(None);
+        anyhow::bail!("Gemini API key missing");
     };
-    if !cfg.ai.has_valid_gemini_key() {
-        return Ok(None);
-    }
-
     let opts = GeminiRequestOptions {
         base_url: endpoints.gemini_base_url,
         api_key,
@@ -277,8 +257,7 @@ async fn try_gemini_provider(
             .min(GeminiAiService::DEFAULT_REQUEST_TIMEOUT),
         buffer_warnings: endpoints.buffer_warnings,
     };
-    let outcome = GeminiAiService::analyze_batch_internal(client, &opts, cards).await?;
-    Ok(Some(outcome))
+    GeminiAiService::analyze_batch_internal(client, &opts, cards).await
 }
 
 pub(super) fn parse_analysis_results(text: &str) -> Result<Vec<AiAnalysisResult>> {
@@ -302,24 +281,30 @@ pub(super) fn parse_analysis_results(text: &str) -> Result<Vec<AiAnalysisResult>
 
 pub fn build_cache_model_order(ai_cfg: &crate::config::AiSettings) -> Vec<String> {
     let mut models = Vec::new();
-    if ai_cfg.has_valid_cloudflare_key() {
-        let cf = ai_cfg.cloudflare_model.trim();
-        if !cf.is_empty() {
-            models.push(cf.to_string());
-        }
-    }
-    if ai_cfg.has_valid_groq_key() {
-        let groq = ai_cfg.groq_model.trim();
-        if !groq.is_empty() && !models.iter().any(|existing| existing == groq) {
-            models.push(groq.to_string());
-        }
-    }
-    for model in build_model_rotation(&ai_cfg.gemini_model, &ai_cfg.fallback_models) {
-        if !models.iter().any(|existing| existing == &model) {
-            models.push(model);
+    for provider in ai_cfg.provider_dispatch_order() {
+        match provider {
+            crate::config::AiProvider::Cloudflare if ai_cfg.has_valid_cloudflare_key() => {
+                push_unique_model(&mut models, &ai_cfg.cloudflare_model);
+            }
+            crate::config::AiProvider::Groq if ai_cfg.has_valid_groq_key() => {
+                push_unique_model(&mut models, &ai_cfg.groq_model);
+            }
+            crate::config::AiProvider::Gemini => {
+                for m in build_model_rotation(&ai_cfg.gemini_model, &ai_cfg.fallback_models) {
+                    push_unique_model(&mut models, &m);
+                }
+            }
+            _ => {}
         }
     }
     models
+}
+
+fn push_unique_model(models: &mut Vec<String>, model: &str) {
+    let trimmed = model.trim();
+    if !trimmed.is_empty() && !models.iter().any(|existing| existing == trimmed) {
+        models.push(trimmed.to_string());
+    }
 }
 
 /// Builds a deduplicated sequence of Gemini models starting with `primary`.

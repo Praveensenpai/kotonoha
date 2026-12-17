@@ -34,6 +34,7 @@ impl CloudflareAiService {
                 results: Vec::new(),
                 model_used: opts.model.to_string(),
                 warnings: Vec::new(),
+                cloudflare_quota_exhausted: false,
             });
         }
 
@@ -62,6 +63,7 @@ impl CloudflareAiService {
                         results,
                         model_used: opts.model.to_string(),
                         warnings,
+                        cloudflare_quota_exhausted: false,
                     });
                 }
                 Err(AttemptFailure::Fatal(err)) => return Err(err),
@@ -131,6 +133,11 @@ async fn send_cloudflare_request(
 
     let status = resp.status();
     let err_text = resp.text().await.unwrap_or_default();
+    if is_daily_neuron_quota(status, &err_text) {
+        return Err(AttemptFailure::Fatal(anyhow::anyhow!(
+            "{DAILY_QUOTA_SUMMARY}"
+        )));
+    }
     let summary = summarize_cloudflare_error(status, &err_text);
     let is_rate_limit = status.as_u16() == 429;
     if !is_rate_limit && !status.is_server_error() {
@@ -143,6 +150,16 @@ async fn send_cloudflare_request(
     })
 }
 
+pub(super) const DAILY_QUOTA_SUMMARY: &str = "10K daily neuron quota reached (3036)";
+
+pub(super) fn is_daily_neuron_quota(status: reqwest::StatusCode, raw_body: &str) -> bool {
+    let lower = raw_body.to_ascii_lowercase();
+    (status.as_u16() == 429 || raw_body.contains("3036"))
+        && (raw_body.contains("3036")
+            || lower.contains("10,000 neurons")
+            || lower.contains("daily free allocation"))
+}
+
 fn parse_cloudflare_response(body: serde_json::Value) -> Result<Vec<AiAnalysisResult>> {
     let text = body["choices"][0]["message"]["content"]
         .as_str()
@@ -151,6 +168,9 @@ fn parse_cloudflare_response(body: serde_json::Value) -> Result<Vec<AiAnalysisRe
 }
 
 pub(super) fn summarize_cloudflare_error(status: reqwest::StatusCode, raw_body: &str) -> String {
+    if is_daily_neuron_quota(status, raw_body) {
+        return DAILY_QUOTA_SUMMARY.to_string();
+    }
     let parsed_msg = serde_json::from_str::<serde_json::Value>(raw_body)
         .ok()
         .and_then(|v| {

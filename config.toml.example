@@ -34,6 +34,7 @@ max_glosses_per_sense = 4
 # AI Context Disambiguation & Gloss Generation
 [ai]
 enable_ai = true
+primary_provider = "cloudflare"  # "cloudflare", "groq", or "gemini"
 
 # 1st Primary AI Provider: Cloudflare Workers AI (10K free neurons/day; falls back to Groq -> Gemini)
 cloudflare_account_id = "your_cloudflare_account_id"  # Or set CLOUDFLARE_ACCOUNT_ID env var

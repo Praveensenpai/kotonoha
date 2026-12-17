@@ -5,8 +5,8 @@ use inquire::{Select, Text};
 mod ai;
 
 use ai::{
-    edit_cloudflare_credentials, edit_cloudflare_model, edit_groq_model, print_ai_config,
-    short_key_preview,
+    edit_cloudflare_credentials, edit_cloudflare_model, edit_groq_model, edit_primary_provider,
+    print_ai_config, short_key_preview,
 };
 
 pub fn show_config(cfg: &crate::config::AppConfig) {
@@ -127,13 +127,17 @@ pub fn configure_interactive(cfg: &mut crate::config::AppConfig) -> Result<()> {
                 "💾  Max Cached Cards           [Current: {}]",
                 cfg.max_cached_cards
             ),
-            format!("☁️  Cloudflare Auth (1st)    [Current: {}]", cf_display),
+            format!(
+                "🎯  Primary AI Provider      [Current: {}]",
+                cfg.ai.primary_provider.as_str()
+            ),
+            format!("☁️  Cloudflare Auth          [Current: {}]", cf_display),
             format!(
                 "☁️  Cloudflare Model         [Current: {}]",
                 cfg.ai.cloudflare_model
             ),
             format!(
-                "🔑  Groq API Key (2nd)       [Current: {}]",
+                "🔑  Groq API Key             [Current: {}]",
                 groq_key_display
             ),
             format!(
@@ -203,6 +207,8 @@ pub fn configure_interactive(cfg: &mut crate::config::AppConfig) -> Result<()> {
                 cfg.max_cached_cards = num;
                 println!(" ✔ Max cached cards set to {}", cyan.apply_to(num));
             }
+        } else if choice.contains("Primary AI Provider") {
+            edit_primary_provider(cfg, &cyan)?;
         } else if choice.contains("Cloudflare Auth") {
             edit_cloudflare_credentials(cfg)?;
         } else if choice.contains("Cloudflare Model") {

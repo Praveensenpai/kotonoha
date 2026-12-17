@@ -104,6 +104,7 @@ async fn test_finalize_or_abort_prefetched_aborts_pending_task() {
             results: Vec::new(),
             model_used: "gemini-3.6-flash".to_string(),
             warnings: Vec::new(),
+            cloudflare_quota_exhausted: false,
         })
     });
 
@@ -138,6 +139,7 @@ async fn test_finalize_or_abort_prefetched_saves_finished_task_to_cache() {
             }],
             model_used: "gemini-3.6-flash".to_string(),
             warnings: Vec::new(),
+            cloudflare_quota_exhausted: false,
         })
     });
 

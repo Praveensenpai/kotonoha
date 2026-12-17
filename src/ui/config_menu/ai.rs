@@ -22,17 +22,26 @@ pub(super) fn short_key_preview(valid: bool, key: Option<&str>, prefix_len: usiz
 
 pub(super) fn print_ai_config(cfg: &AppConfig, cyan: &Style, yellow: &Style, dim: &Style) {
     println!(
-        "  • Cloudflare Model (1st): {}",
+        "  • Primary AI Provider:   {}",
+        cyan.apply_to(cfg.ai.primary_provider.as_str())
+    );
+    println!(
+        "  • Cloudflare Model:      {}",
         cyan.apply_to(&cfg.ai.cloudflare_model)
     );
     let cf_status = if cfg.ai.has_valid_cloudflare_key() {
-        mask_key(cfg.ai.cloudflare_api_token.as_deref())
+        let masked = mask_key(cfg.ai.cloudflare_api_token.as_deref());
+        if cfg.ai.is_cloudflare_exhausted_today() {
+            format!("{masked} [exhausted until 00:00 UTC]")
+        } else {
+            masked
+        }
     } else {
         "Not set".to_string()
     };
     println!("  • Cloudflare Auth:       {}", yellow.apply_to(cf_status));
     println!(
-        "  • Groq Model (2nd):      {}",
+        "  • Groq Model:            {}",
         cyan.apply_to(&cfg.ai.groq_model)
     );
     let groq_status = if cfg.ai.has_valid_groq_key() {
@@ -45,7 +54,7 @@ pub(super) fn print_ai_config(cfg: &AppConfig, cyan: &Style, yellow: &Style, dim
         yellow.apply_to(groq_status)
     );
     println!(
-        "  • Gemini Model (3rd):    {}",
+        "  • Gemini Model:          {}",
         cyan.apply_to(&cfg.ai.gemini_model)
     );
     let fallback_display = if cfg.ai.fallback_models.is_empty() {
@@ -66,6 +75,27 @@ pub(super) fn print_ai_config(cfg: &AppConfig, cyan: &Style, yellow: &Style, dim
         "  • Gemini Key:            {}",
         yellow.apply_to(gemini_status)
     );
+}
+
+pub(super) fn edit_primary_provider(cfg: &mut AppConfig, cyan: &Style) -> Result<()> {
+    let options = vec![
+        "cloudflare - Cloudflare Workers AI -> Groq -> Gemini",
+        "groq       - Groq -> Cloudflare Workers AI -> Gemini",
+        "gemini     - Gemini -> Cloudflare Workers AI -> Groq",
+    ];
+    let picked = Select::new("Select primary AI provider:", options).prompt()?;
+    cfg.ai.primary_provider = if picked.starts_with("groq") {
+        crate::config::AiProvider::Groq
+    } else if picked.starts_with("gemini") {
+        crate::config::AiProvider::Gemini
+    } else {
+        crate::config::AiProvider::Cloudflare
+    };
+    println!(
+        " ✔ Primary AI provider set to {}",
+        cyan.apply_to(cfg.ai.primary_provider.as_str())
+    );
+    Ok(())
 }
 
 pub(super) fn edit_cloudflare_credentials(cfg: &mut AppConfig) -> Result<()> {

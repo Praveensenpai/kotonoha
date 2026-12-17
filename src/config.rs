@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 mod ai;
 
-pub use ai::AiSettings;
+pub use ai::{current_utc_date, AiProvider, AiSettings};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnkiSettings {
@@ -249,16 +249,17 @@ impl AppConfig {
         Self::persist_ai_model_order_in_dir(&default_config_dir(), winning_model)
     }
 
-    fn persist_ai_model_order_in_dir(
-        config_dir: &std::path::Path,
-        winning_model: &str,
-    ) -> Result<bool> {
+    pub fn persist_cloudflare_exhausted_today() -> Result<bool> {
+        Self::persist_cloudflare_exhausted_in_dir(&default_config_dir(), &current_utc_date())
+    }
+
+    fn load_disk_config_without_env_keys(config_dir: &std::path::Path) -> Result<AppConfig> {
         let config_file = config_dir.join("config.toml");
-        let mut cfg = if config_file.exists() {
+        if config_file.exists() {
             let content = std::fs::read_to_string(&config_file)?;
-            toml::from_str::<AppConfig>(&content).unwrap_or_default()
+            Ok(toml::from_str::<AppConfig>(&content).unwrap_or_default())
         } else {
-            AppConfig {
+            Ok(AppConfig {
                 ai: AiSettings {
                     cloudflare_account_id: None,
                     cloudflare_api_token: None,
@@ -267,10 +268,28 @@ impl AppConfig {
                     ..AiSettings::default()
                 },
                 ..AppConfig::default()
-            }
-        };
+            })
+        }
+    }
 
+    fn persist_ai_model_order_in_dir(
+        config_dir: &std::path::Path,
+        winning_model: &str,
+    ) -> Result<bool> {
+        let mut cfg = Self::load_disk_config_without_env_keys(config_dir)?;
         if !cfg.ai.promote_model(winning_model) {
+            return Ok(false);
+        }
+        cfg.save_to_dir(config_dir)?;
+        Ok(true)
+    }
+
+    fn persist_cloudflare_exhausted_in_dir(
+        config_dir: &std::path::Path,
+        utc_date: &str,
+    ) -> Result<bool> {
+        let mut cfg = Self::load_disk_config_without_env_keys(config_dir)?;
+        if !cfg.ai.mark_cloudflare_exhausted_on(utc_date) {
             return Ok(false);
         }
         cfg.save_to_dir(config_dir)?;

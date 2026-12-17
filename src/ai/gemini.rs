@@ -169,6 +169,7 @@ impl GeminiAiService {
                 results: Vec::new(),
                 model_used: opts.model.to_string(),
                 warnings: Vec::new(),
+                cloudflare_quota_exhausted: false,
             });
         }
 
@@ -194,6 +195,7 @@ impl GeminiAiService {
                         results,
                         model_used: current_model.clone(),
                         warnings,
+                        cloudflare_quota_exhausted: false,
                     });
                 }
                 Err(AttemptFailure::Fatal(err)) => return Err(err),

@@ -38,6 +38,7 @@ impl GroqAiService {
                 results: Vec::new(),
                 model_used: opts.model.to_string(),
                 warnings: Vec::new(),
+                cloudflare_quota_exhausted: false,
             });
         }
 
@@ -73,6 +74,7 @@ impl GroqAiService {
             results: all_results,
             model_used: opts.model.to_string(),
             warnings,
+            cloudflare_quota_exhausted: false,
         })
     }
 }

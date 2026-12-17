@@ -125,6 +125,17 @@ async fn prepare_ai_batch_with_mode(
     }
 }
 
+fn record_provider_state(cfg: &mut AppConfig, outcome: &ai::BatchAnalysisOutcome) {
+    if outcome.cloudflare_quota_exhausted && cfg.ai.mark_cloudflare_exhausted_today() {
+        if let Err(e) = AppConfig::persist_cloudflare_exhausted_today() {
+            eprintln!(" ⚠️ Could not persist Cloudflare quota state: {e}");
+        }
+    }
+    if !outcome.results.is_empty() {
+        record_winning_model(cfg, &outcome.model_used);
+    }
+}
+
 fn record_winning_model(cfg: &mut AppConfig, model_used: &str) {
     if !cfg.ai.promote_model(model_used) {
         return;
@@ -173,8 +184,8 @@ pub async fn finalize_or_abort_prefetched(
         return;
     }
     if let Ok(Ok(outcome)) = handle.await {
+        record_provider_state(cfg, &outcome);
         if !outcome.results.is_empty() {
-            record_winning_model(cfg, &outcome.model_used);
             cache_fresh_ai_results(candidates, &outcome.results, &outcome.model_used, db).await;
         }
     }
@@ -197,6 +208,7 @@ async fn apply_completed_outcome(
     for warning in &outcome.warnings {
         eprintln!("{warning}");
     }
+    record_provider_state(cfg, &outcome);
     let fresh_results = outcome.results;
     let model_used = outcome.model_used;
     let mode_label = if args.prefetched {
@@ -213,9 +225,6 @@ async fn apply_completed_outcome(
         args.elapsed
     );
 
-    if !fresh_results.is_empty() {
-        record_winning_model(cfg, &model_used);
-    }
     println!();
 
     cache_fresh_ai_results(args.candidates, &fresh_results, &model_used, db).await;
