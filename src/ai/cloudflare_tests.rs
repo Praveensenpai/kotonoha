@@ -73,6 +73,7 @@ async fn test_three_tier_fallback_cloudflare_to_groq_to_gemini() {
     let (cf_url, cf_handle) = spawn_single_mock_server("200 OK", cf_ok).await;
 
     let mut cfg = AppConfig::default();
+    cfg.ai.primary_provider = crate::config::AiProvider::Cloudflare;
     cfg.ai.cloudflare_account_id = Some("acct_123".to_string());
     cfg.ai.cloudflare_api_token = Some("cf_tok_123".to_string());
     cfg.ai.cloudflare_model = "@cf/qwen/qwen3.8-27b".to_string();
@@ -162,6 +163,7 @@ async fn test_cloudflare_timeout_falls_back_without_double_retry() {
     let (groq_url, groq_handle) = spawn_single_mock_server("200 OK", groq_ok).await;
 
     let mut cfg = AppConfig::default();
+    cfg.ai.primary_provider = crate::config::AiProvider::Cloudflare;
     cfg.ai.cloudflare_account_id = Some("acct_123".to_string());
     cfg.ai.cloudflare_api_token = Some("cf_tok_123".to_string());
     cfg.ai.groq_api_key = Some("gsk_123".to_string());

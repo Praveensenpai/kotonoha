@@ -79,8 +79,8 @@ pub(super) fn print_ai_config(cfg: &AppConfig, cyan: &Style, yellow: &Style, dim
 
 pub(super) fn edit_primary_provider(cfg: &mut AppConfig, cyan: &Style) -> Result<()> {
     let options = vec![
-        "cloudflare - Cloudflare Workers AI -> Groq -> Gemini",
         "groq       - Groq -> Cloudflare Workers AI -> Gemini",
+        "cloudflare - Cloudflare Workers AI -> Groq -> Gemini",
         "gemini     - Gemini -> Cloudflare Workers AI -> Groq",
     ];
     let picked = Select::new("Select primary AI provider:", options).prompt()?;

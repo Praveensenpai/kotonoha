@@ -28,7 +28,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn analyze_batch_internal (client : & reqwest :: Client , opts : & CloudflareRequestOptions < '_ > , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
   ```
 
-### `src/ai/cloudflare_tests.rs` (Role: general, Lines: 247)
+### `src/ai/cloudflare_tests.rs` (Role: general, Lines: 249)
 - **Responsibility**: Core general logic in src/ai/cloudflare_tests.rs
 - **Imports**: use std :: time :: Duration , use tokio :: io :: { AsyncReadExt , AsyncWriteExt } , use super :: cloudflare :: summarize_cloudflare_error , use super :: prompt :: build_cloudflare_payload , use super :: { CardBatchInput , DispatchEndpoints , UnifiedAiService } , use crate :: config :: AppConfig 
 
