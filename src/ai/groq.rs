@@ -1,10 +1,10 @@
 use anyhow::Result;
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use super::prompt::build_groq_payload;
 use super::{
-    format_timeout, parse_analysis_results, AiAnalysisResult, AttemptFailure, BatchAnalysisOutcome,
-    CardBatchInput,
+    format_timeout, parse_analysis_results, AiAnalysisResult, BatchAnalysisOutcome, CardBatchInput,
 };
 
 pub struct GroqAiService;
@@ -16,6 +16,12 @@ pub struct GroqRequestOptions<'a> {
     pub retry_delays: &'a [u64],
     pub request_timeout: Duration,
     pub buffer_warnings: bool,
+}
+
+enum GroqAttemptFailure {
+    Retryable { reason: String, error: String },
+    PayloadTooLarge(String),
+    Fatal(anyhow::Error),
 }
 
 impl GroqAiService {
@@ -36,32 +42,59 @@ impl GroqAiService {
         }
 
         let url = format!("{}/chat/completions", opts.base_url.trim_end_matches('/'));
-        let payload = build_groq_payload(opts.model, cards);
-        let total_attempts = opts.retry_delays.len() + 1;
-        let mut last_error = String::new();
+        let mut all_results = Vec::new();
         let mut warnings = Vec::new();
+        let mut queue = VecDeque::from([cards]);
 
-        for attempt in 1..=total_attempts {
-            match send_groq_attempt(client, &url, opts.api_key, &payload, opts.request_timeout)
-                .await
-            {
-                Ok(results) => {
-                    return Ok(BatchAnalysisOutcome {
-                        results,
-                        model_used: opts.model.to_string(),
-                        warnings,
-                    });
+        while let Some(slice) = queue.pop_front() {
+            match analyze_groq_slice(client, &url, opts, slice, &mut warnings).await {
+                Ok(mut res) => all_results.append(&mut res),
+                Err(GroqAttemptFailure::PayloadTooLarge(msg)) if slice.len() > 1 => {
+                    let mid = slice.len() / 2;
+                    let (left, right) = slice.split_at(mid);
+                    queue.push_front(right);
+                    queue.push_front(left);
+                    if !opts.buffer_warnings {
+                        eprintln!(" ✂ Groq payload exceeded token limit ({msg}); splitting {} cards into {}+{}...", slice.len(), left.len(), right.len());
+                    }
                 }
-                Err(AttemptFailure::Fatal(err)) => return Err(err),
-                Err(AttemptFailure::Retryable { reason, error }) => {
-                    last_error = error;
-                    wait_groq_retry(opts, attempt, &reason, &mut warnings).await;
-                }
+                Err(GroqAttemptFailure::PayloadTooLarge(msg)) => anyhow::bail!(msg),
+                Err(GroqAttemptFailure::Retryable { error, .. }) => anyhow::bail!(error),
+                Err(GroqAttemptFailure::Fatal(err)) => return Err(err),
             }
         }
 
-        anyhow::bail!(last_error)
+        Ok(BatchAnalysisOutcome {
+            results: all_results,
+            model_used: opts.model.to_string(),
+            warnings,
+        })
     }
+}
+
+async fn analyze_groq_slice(
+    client: &reqwest::Client,
+    url: &str,
+    opts: &GroqRequestOptions<'_>,
+    cards: &[CardBatchInput<'_>],
+    warnings: &mut Vec<String>,
+) -> std::result::Result<Vec<AiAnalysisResult>, GroqAttemptFailure> {
+    let payload = build_groq_payload(opts.model, cards);
+    let total_attempts = opts.retry_delays.len() + 1;
+    let mut last_failure = GroqAttemptFailure::Fatal(anyhow::anyhow!("Groq request failed"));
+
+    for attempt in 1..=total_attempts {
+        match send_groq_attempt(client, url, opts.api_key, &payload, opts.request_timeout).await {
+            Ok(results) => return Ok(results),
+            Err(GroqAttemptFailure::Retryable { reason, error }) => {
+                wait_groq_retry(opts, attempt, &reason, warnings).await;
+                last_failure = GroqAttemptFailure::Retryable { reason, error };
+            }
+            Err(other) => return Err(other),
+        }
+    }
+
+    Err(last_failure)
 }
 
 async fn send_groq_attempt(
@@ -70,12 +103,12 @@ async fn send_groq_attempt(
     api_key: &str,
     payload: &serde_json::Value,
     timeout: Duration,
-) -> std::result::Result<Vec<AiAnalysisResult>, AttemptFailure> {
+) -> std::result::Result<Vec<AiAnalysisResult>, GroqAttemptFailure> {
     match tokio::time::timeout(timeout, send_groq_request(client, url, api_key, payload)).await {
         Ok(res) => res,
         Err(_) => {
             let label = format_timeout(timeout);
-            Err(AttemptFailure::Retryable {
+            Err(GroqAttemptFailure::Retryable {
                 reason: format!("Timeout after {label}"),
                 error: format!("Groq API request timed out after {label}"),
             })
@@ -88,7 +121,7 @@ async fn send_groq_request(
     url: &str,
     api_key: &str,
     payload: &serde_json::Value,
-) -> std::result::Result<Vec<AiAnalysisResult>, AttemptFailure> {
+) -> std::result::Result<Vec<AiAnalysisResult>, GroqAttemptFailure> {
     let resp = match client
         .post(url)
         .bearer_auth(api_key)
@@ -98,7 +131,7 @@ async fn send_groq_request(
     {
         Ok(r) => r,
         Err(e) => {
-            return Err(AttemptFailure::Retryable {
+            return Err(GroqAttemptFailure::Retryable {
                 reason: "Network error".to_string(),
                 error: e.to_string(),
             });
@@ -109,12 +142,23 @@ async fn send_groq_request(
         let body: serde_json::Value = resp
             .json()
             .await
-            .map_err(|e| AttemptFailure::Fatal(e.into()))?;
-        return parse_groq_response(body).map_err(AttemptFailure::Fatal);
+            .map_err(|e| GroqAttemptFailure::Fatal(e.into()))?;
+        return parse_groq_response(body).map_err(GroqAttemptFailure::Fatal);
     }
 
     let status = resp.status();
     let err_text = resp.text().await.unwrap_or_default();
+    if status.as_u16() == 413 {
+        return Err(GroqAttemptFailure::PayloadTooLarge(format!(
+            "Groq API error ({status}): {err_text}"
+        )));
+    }
+    if status.as_u16() == 429 && err_text.contains("rate_limit_exceeded") {
+        return Err(GroqAttemptFailure::Fatal(anyhow::anyhow!(
+            "Groq API token rate limit exceeded ({status}): {err_text}"
+        )));
+    }
+
     let is_rate_limit = status.as_u16() == 429;
     let error = if is_rate_limit {
         "Groq API rate limit exceeded (429 Too Many Requests)".to_string()
@@ -123,10 +167,10 @@ async fn send_groq_request(
     };
 
     if !is_rate_limit && !status.is_server_error() {
-        return Err(AttemptFailure::Fatal(anyhow::anyhow!("{error}")));
+        return Err(GroqAttemptFailure::Fatal(anyhow::anyhow!("{error}")));
     }
 
-    Err(AttemptFailure::Retryable {
+    Err(GroqAttemptFailure::Retryable {
         reason: format!("{status}"),
         error,
     })

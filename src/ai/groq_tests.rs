@@ -2,8 +2,11 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::prompt::{build_groq_payload, clean_json_text};
-use super::{CardBatchInput, DispatchEndpoints, UnifiedAiService};
+use super::{
+    CardBatchInput, DispatchEndpoints, GroqAiService, GroqRequestOptions, UnifiedAiService,
+};
 use crate::config::AppConfig;
+use crate::dict::LookupResult;
 
 fn sample_card() -> CardBatchInput<'static> {
     CardBatchInput {
@@ -130,4 +133,98 @@ async fn test_unified_ai_uses_groq_first_and_falls_back_to_gemini() {
         .any(|w| w.contains("Falling back to Gemini")));
     let _ = fail_groq_handle.await;
     let _ = gemini_handle.await;
+}
+
+#[test]
+fn test_build_groq_payload_caps_candidates_at_three() {
+    let candidates: Vec<LookupResult> = (1..=5)
+        .map(|i| LookupResult {
+            expression: format!("語{i}"),
+            reading: format!("ご{i}"),
+            definition: format!("meaning {i}"),
+            pitch_accent: String::new(),
+        })
+        .collect();
+    let card = CardBatchInput {
+        card_index: 0,
+        sentence: "テスト文",
+        target_word: "語1",
+        target_reading: "ご1",
+        candidates: &candidates,
+        series_title: None,
+        before_context: &[],
+        after_context: &[],
+    };
+    let payload = build_groq_payload("qwen/qwen3.8-27b", &[card]);
+    let prompt = payload["messages"][1]["content"]
+        .as_str()
+        .expect("prompt string");
+    assert!(prompt.contains("meaning 3"));
+    assert!(!prompt.contains("meaning 4"));
+    assert!(!prompt.contains("meaning 5"));
+}
+
+#[tokio::test]
+async fn test_groq_splits_413_payload_and_collects_all_cards() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let base_url = format!("http://{addr}");
+
+    let ok_0 = r#"{"choices":[{"message":{"content":"{\"results\":[{\"card_index\":0,\"recommended_candidate_index\":null,\"recommended_sense_index\":null,\"recommended_reading\":null,\"parsing_warning\":null,\"custom_definition_suggestion\":\"first\",\"explanation\":null,\"english_natural\":null,\"english_literal\":null}]}"}}]}"#;
+    let ok_1 = r#"{"choices":[{"message":{"content":"{\"results\":[{\"card_index\":1,\"recommended_candidate_index\":null,\"recommended_sense_index\":null,\"recommended_reading\":null,\"parsing_warning\":null,\"custom_definition_suggestion\":\"second\",\"explanation\":null,\"english_natural\":null,\"english_literal\":null}]}"}}]}"#;
+    let responses = [
+        (
+            "413 Payload Too Large",
+            r#"{"error":{"message":"Request too large"}}"#,
+        ),
+        ("200 OK", ok_0),
+        ("200 OK", ok_1),
+    ];
+
+    let server_handle = tokio::spawn(async move {
+        for (status, body) in responses {
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut buf = [0u8; 8192];
+            let _ = stream.read(&mut buf).await;
+            let resp = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(resp.as_bytes()).await;
+            let _ = stream.shutdown().await;
+        }
+    });
+
+    let cards = [
+        sample_card(),
+        CardBatchInput {
+            card_index: 1,
+            ..sample_card()
+        },
+    ];
+    let client = reqwest::Client::new();
+    let opts = GroqRequestOptions {
+        base_url: &base_url,
+        api_key: "gsk_test",
+        model: "qwen/qwen3.8-27b",
+        retry_delays: &[],
+        request_timeout: Duration::from_secs(5),
+        buffer_warnings: true,
+    };
+
+    let outcome = GroqAiService::analyze_batch_internal(&client, &opts, &cards)
+        .await
+        .expect("split 413 success");
+    assert_eq!(outcome.results.len(), 2);
+    assert_eq!(
+        outcome.results[0].custom_definition_suggestion.as_deref(),
+        Some("first")
+    );
+    assert_eq!(
+        outcome.results[1].custom_definition_suggestion.as_deref(),
+        Some("second")
+    );
+    server_handle.await.expect("server");
 }

@@ -52,8 +52,10 @@ pub(super) fn clean_json_text(raw: &str) -> String {
     s.trim().to_string()
 }
 
+const GROQ_MAX_CANDIDATES: usize = 3;
+
 pub(super) fn build_groq_payload(model: &str, cards: &[CardBatchInput<'_>]) -> serde_json::Value {
-    let cards_summary = format_cards_summary(cards);
+    let cards_summary = format_cards_summary_compact(cards, GROQ_MAX_CANDIDATES);
     let prompt = build_prompt(&cards_summary);
     let mut payload = serde_json::json!({
         "model": model,
@@ -97,6 +99,60 @@ fn format_cards_summary(cards: &[CardBatchInput<'_>]) -> String {
         .map(format_single_card)
         .collect::<Vec<_>>()
         .join("\n\n--------------------\n\n")
+}
+
+fn format_cards_summary_compact(cards: &[CardBatchInput<'_>], max_candidates: usize) -> String {
+    cards
+        .iter()
+        .map(|c| format_single_card_compact(c, max_candidates))
+        .collect::<Vec<_>>()
+        .join("\n---\n")
+}
+
+fn format_single_card_compact(c: &CardBatchInput<'_>, max_candidates: usize) -> String {
+    let candidates_str = c
+        .candidates
+        .iter()
+        .take(max_candidates)
+        .enumerate()
+        .map(|(idx, cand)| {
+            format!(
+                "  C{}: {} [{}]: {}",
+                idx + 1,
+                cand.expression,
+                cand.reading,
+                cand.definition.replace('\n', " | ")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let reading_str = if c.target_reading.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", c.target_reading)
+    };
+    let show_str = c
+        .series_title
+        .filter(|t| !t.is_empty())
+        .map(|t| format!("Show: \"{t}\"\n"))
+        .unwrap_or_default();
+
+    let mut dialogue = Vec::new();
+    for (idx, prev) in c.before_context.iter().enumerate() {
+        dialogue.push(format!("Prev-{}: {prev}", c.before_context.len() - idx));
+    }
+    dialogue.push(format!("Target: {}", c.sentence));
+    for (idx, next) in c.after_context.iter().enumerate() {
+        dialogue.push(format!("Next+{}: {next}", idx + 1));
+    }
+
+    format!(
+        "Card #{idx}\n{show_str}{ctx}\nWord: \"{word}\"{reading_str}\n{candidates_str}",
+        idx = c.card_index,
+        ctx = dialogue.join("\n"),
+        word = c.target_word
+    )
 }
 
 fn format_single_card(c: &CardBatchInput<'_>) -> String {
