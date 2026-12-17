@@ -34,10 +34,10 @@ pub fn extract_dialogue_context(
         if before.len() >= max_lines_before {
             break;
         }
-        if prev_start < s.end_ms || (prev_start - s.end_ms) > max_gap_ms {
+        if prev_start.saturating_sub(s.end_ms) > max_gap_ms {
             break;
         }
-        prev_start = s.start_ms;
+        prev_start = prev_start.min(s.start_ms);
         before.push(format_sentence(s));
     }
     before.reverse();
@@ -48,10 +48,10 @@ pub fn extract_dialogue_context(
         if after.len() >= max_lines_after {
             break;
         }
-        if s.start_ms < next_end || (s.start_ms - next_end) > max_gap_ms {
+        if s.start_ms.saturating_sub(next_end) > max_gap_ms {
             break;
         }
-        next_end = s.end_ms;
+        next_end = next_end.max(s.end_ms);
         after.push(format_sentence(s));
     }
 

@@ -21,6 +21,11 @@ static RE_ASS_LINE: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+#[cfg(test)]
+mod tests;
+
+const CONTIGUOUS_GAP_MS: u64 = 50;
+
 #[derive(Debug, Clone)]
 pub struct SubtitleSentence {
     pub index: usize,
@@ -29,6 +34,34 @@ pub struct SubtitleSentence {
     pub text: String,
     pub video_path: Option<std::path::PathBuf>,
     pub actor: Option<String>,
+}
+
+struct RawSrtCue {
+    index: usize,
+    start_ms: u64,
+    end_ms: u64,
+    joined_text: String,
+    lines: Vec<String>,
+}
+
+struct ActiveLine {
+    index: usize,
+    start_ms: u64,
+    end_ms: u64,
+    text: String,
+}
+
+impl ActiveLine {
+    fn into_sentence(self) -> SubtitleSentence {
+        SubtitleSentence {
+            index: self.index,
+            start_ms: self.start_ms,
+            end_ms: self.end_ms,
+            text: self.text,
+            video_path: None,
+            actor: None,
+        }
+    }
 }
 
 pub fn parse_subtitle(path: &Path) -> Result<Vec<SubtitleSentence>> {
@@ -74,7 +107,7 @@ fn parse_time_srt(s: &str) -> Option<u64> {
 }
 
 fn parse_srt(content: &str) -> Result<Vec<SubtitleSentence>> {
-    let mut result = Vec::new();
+    let mut raw_cues = Vec::new();
 
     for cap in RE_SRT.captures_iter(content) {
         let index: usize = cap[1].parse().unwrap_or(0);
@@ -82,24 +115,116 @@ fn parse_srt(content: &str) -> Result<Vec<SubtitleSentence>> {
         let end_str = &cap[3];
         let raw_text = &cap[4];
 
-        let text = clean_text(raw_text);
-        if text.is_empty() {
+        let joined_text = clean_text(raw_text);
+        if joined_text.is_empty() {
+            continue;
+        }
+
+        let lines: Vec<String> = raw_text
+            .lines()
+            .map(clean_text)
+            .filter(|l| !l.is_empty())
+            .collect();
+        if lines.is_empty() {
             continue;
         }
 
         if let (Some(start_ms), Some(end_ms)) = (parse_time_srt(start_str), parse_time_srt(end_str))
         {
-            result.push(SubtitleSentence {
+            raw_cues.push(RawSrtCue {
                 index,
                 start_ms,
                 end_ms,
-                text,
-                video_path: None,
-                actor: None,
+                joined_text,
+                lines,
             });
         }
     }
-    Ok(result)
+
+    Ok(coalesce_srt_cues(raw_cues))
+}
+
+fn cues_share_contiguous_line(prev: &RawSrtCue, curr: &RawSrtCue) -> bool {
+    if curr.start_ms > prev.end_ms.saturating_add(CONTIGUOUS_GAP_MS) {
+        return false;
+    }
+    prev.lines.iter().any(|line| curr.lines.contains(line))
+}
+
+fn coalesce_srt_cues(raw_cues: Vec<RawSrtCue>) -> Vec<SubtitleSentence> {
+    let mut result = Vec::with_capacity(raw_cues.len());
+    let mut i = 0;
+
+    while i < raw_cues.len() {
+        let mut end = i + 1;
+        while end < raw_cues.len() && cues_share_contiguous_line(&raw_cues[end - 1], &raw_cues[end])
+        {
+            end += 1;
+        }
+
+        let cluster = &raw_cues[i..end];
+        let has_multiline = cluster.iter().any(|c| c.lines.len() > 1);
+        if cluster.len() > 1 && has_multiline {
+            result.extend(coalesce_overlap_cluster(cluster));
+        } else {
+            result.extend(cluster.iter().map(cue_to_sentence));
+        }
+        i = end;
+    }
+
+    result
+}
+
+fn cue_to_sentence(cue: &RawSrtCue) -> SubtitleSentence {
+    SubtitleSentence {
+        index: cue.index,
+        start_ms: cue.start_ms,
+        end_ms: cue.end_ms,
+        text: cue.joined_text.clone(),
+        video_path: None,
+        actor: None,
+    }
+}
+
+fn coalesce_overlap_cluster(cluster: &[RawSrtCue]) -> Vec<SubtitleSentence> {
+    let mut active: Vec<ActiveLine> = Vec::new();
+    let mut finished: Vec<SubtitleSentence> = Vec::new();
+
+    for cue in cluster {
+        flush_ended_lines(&mut active, &cue.lines, &mut finished);
+        for line in &cue.lines {
+            if let Some(entry) = active.iter_mut().find(|a| a.text == *line) {
+                entry.end_ms = entry.end_ms.max(cue.end_ms);
+            } else {
+                active.push(ActiveLine {
+                    index: cue.index,
+                    start_ms: cue.start_ms,
+                    end_ms: cue.end_ms,
+                    text: line.clone(),
+                });
+            }
+        }
+    }
+
+    finished.extend(active.into_iter().map(ActiveLine::into_sentence));
+
+    finished.sort_by_key(|s| (s.start_ms, s.end_ms, s.index));
+    finished
+}
+
+fn flush_ended_lines(
+    active: &mut Vec<ActiveLine>,
+    current_lines: &[String],
+    finished: &mut Vec<SubtitleSentence>,
+) {
+    let mut idx = 0;
+    while idx < active.len() {
+        if current_lines.contains(&active[idx].text) {
+            idx += 1;
+            continue;
+        }
+        finished.push(active.remove(idx).into_sentence());
+    }
 }
 
 fn parse_ass(content: &str) -> Result<Vec<SubtitleSentence>> {

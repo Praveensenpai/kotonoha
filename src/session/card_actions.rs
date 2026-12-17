@@ -46,14 +46,12 @@ pub async fn handle_card_interaction(mut ctx: CardActionContext<'_>) -> Result<C
     );
     let audio_path = ctx.cfg.media_dir.join(format!("{}.opus", media_stem));
 
-    if !audio_path.exists() && !ctx.video_path.as_os_str().is_empty() {
-        let _ = MediaExtractor::extract_preview_audio(
-            ctx.video_path,
-            ctx.cand.sentence.start_ms,
-            ctx.cand.sentence.end_ms,
-            &audio_path,
-        );
-    }
+    let _ = MediaExtractor::ensure_preview_audio(
+        ctx.video_path,
+        ctx.cand.sentence.start_ms,
+        ctx.cand.sentence.end_ms,
+        &audio_path,
+    );
 
     let mut all_candidates = DictionaryService::lookup_all_candidates_cached(
         ctx.http_client,

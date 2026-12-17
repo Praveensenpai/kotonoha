@@ -268,3 +268,47 @@ fn density_tier_ranks_rich_context_better_than_isolated() {
     assert_eq!(compute_density_tier(1), 3);
     assert_eq!(compute_density_tier(0), 4);
 }
+
+#[test]
+fn test_extract_dialogue_context_preserves_overlapping_lines() {
+    use crate::miner::context::extract_dialogue_context;
+
+    let sentences = vec![
+        SubtitleSentence {
+            index: 372,
+            start_ms: 1_275_740,
+            end_ms: 1_277_100,
+            text: "さわ子先生！？".to_string(),
+            video_path: None,
+            actor: None,
+        },
+        SubtitleSentence {
+            index: 373,
+            start_ms: 1_279_160,
+            end_ms: 1_279_910,
+            text: "ほら 見て".to_string(),
+            video_path: None,
+            actor: None,
+        },
+        SubtitleSentence {
+            index: 374,
+            start_ms: 1_279_240,
+            end_ms: 1_281_590,
+            text: "さわ子先生も 相変わらずで".to_string(),
+            video_path: None,
+            actor: None,
+        },
+        SubtitleSentence {
+            index: 376,
+            start_ms: 1_281_750,
+            end_ms: 1_282_320,
+            text: "ケッ".to_string(),
+            video_path: None,
+            actor: None,
+        },
+    ];
+
+    let (before, after) = extract_dialogue_context(&sentences, 2, 2, 2, 10_000);
+    assert_eq!(before, vec!["さわ子先生！？", "ほら 見て"]);
+    assert_eq!(after, vec!["ケッ"]);
+}

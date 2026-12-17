@@ -549,7 +549,18 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use anyhow :: Result , use config :: AppConfig , use console :: style , use db :: Database , use dict :: DictionaryService , use srt :: parse_subtitle , use std :: path :: { Path , PathBuf } , use ui :: TerminalUi 
 
-### `src/media/tests.rs` (Role: general, Lines: 129)
+### `src/media/cache.rs` (Role: general, Lines: 135)
+- **Responsibility**: Core general logic in src/media/cache.rs
+- **Imports**: use anyhow :: Result , use std :: collections :: { HashMap , HashSet } , use std :: path :: { Path , PathBuf } , use std :: time :: SystemTime 
+- **Public Functions & Signatures**:
+  ```rust
+  fn expected_preview_duration_ms (start_ms : u64 , end_ms : u64) -> u64
+  fn preview_needs_refresh (audio_path : & Path , start_ms : u64 , end_ms : u64) -> bool
+  fn ogg_opus_duration_ms (path : & Path) -> Option < u64 >
+  fn clean_old_media (media_dir : & Path , max_cards : usize , protected_paths : & HashSet < PathBuf > ,) -> Result < usize >
+  ```
+
+### `src/media/tests.rs` (Role: general, Lines: 160)
 - **Responsibility**: Core general logic in src/media/tests.rs
 - **Imports**: use super :: * , use std :: collections :: HashSet , use std :: fs :: File 
 
@@ -561,7 +572,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn extract_clean_show_context (video_path : & Path) -> String
   ```
 
-### `src/media.rs` (Role: general, Lines: 393)
+### `src/media.rs` (Role: general, Lines: 322)
 - **Responsibility**: Core general logic in src/media.rs
 - **Imports**: use anyhow :: { Context , Result } , use std :: path :: Path , use std :: process :: { Command , Stdio } , pub use title :: extract_clean_show_context 
 - **Types & Enums**:
@@ -572,6 +583,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   ```rust
   fn media_source_stem (video_path : & Path) -> String
   fn card_media_stem (target_word : & str , video_path : & Path , start_ms : u64 , index : usize ,) -> String
+  fn ensure_preview_audio (video_path : & Path , start_ms : u64 , end_ms : u64 , output_path : & Path ,) -> Result < () >
   fn extract_preview_audio (video_path : & Path , start_ms : u64 , end_ms : u64 , output_path : & Path ,) -> Result < () >
   fn extract_screenshot_with_index (video_path : & Path , timestamp_ms : u64 , sentence_index : Option < usize > , output_path : & Path ,) -> Result < () >
   fn extract_screenshot (video_path : & Path , timestamp_ms : u64 , output_path : & Path ,) -> Result < () >
@@ -605,7 +617,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn score (text : & str , target_word : & str , tokens : & [TokenInfo]) -> f32
   ```
 
-### `src/miner/tests.rs` (Role: general, Lines: 270)
+### `src/miner/tests.rs` (Role: general, Lines: 314)
 - **Responsibility**: Core general logic in src/miner/tests.rs
 - **Imports**: use super :: * , use crate :: srt :: SubtitleSentence 
 
@@ -777,7 +789,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn collect_ai_results (prep : AiBatchPreparation , candidates : & [CandidateSentence] , cfg : & mut AppConfig , db : & Database ,) -> HashMap < usize , ai :: AiAnalysisResult >
   ```
 
-### `src/session/card_actions.rs` (Role: general, Lines: 190)
+### `src/session/card_actions.rs` (Role: general, Lines: 188)
 - **Responsibility**: Core general logic in src/session/card_actions.rs
 - **Imports**: use anyhow :: Result , use std :: path :: Path , use std :: sync :: Arc , use crate :: ai :: AiAnalysisResult , use crate :: config :: AppConfig , use crate :: db :: { Database , SaveMinedCardParams } , use crate :: dict :: { self , DictionaryService , LookupLimits , LookupResult } , use crate :: media :: MediaExtractor , use crate :: miner :: CandidateSentence , use crate :: ui :: card_dashboard :: { DashboardAction , DashboardParams } , use crate :: ui :: TerminalUi 
 - **Types & Enums**:
@@ -790,7 +802,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn handle_card_interaction (mut ctx : CardActionContext < '_ >) -> Result < CardActionResult >
   ```
 
-### `src/session/media_preload.rs` (Role: general, Lines: 156)
+### `src/session/media_preload.rs` (Role: general, Lines: 154)
 - **Responsibility**: Core general logic in src/session/media_preload.rs
 - **Imports**: use indicatif :: { ProgressBar , ProgressStyle } , use rayon :: prelude :: * , use std :: sync :: Arc , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , DictionaryService } , use crate :: media :: MediaExtractor , use crate :: miner :: CandidateSentence 
 - **Public Functions & Signatures**:
@@ -825,7 +837,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_session (sentences : Vec < SubtitleSentence > , cfg : & AppConfig , mut db : Database , http_client : reqwest :: Client ,) -> Result < () >
   ```
 
-### `src/srt.rs` (Role: general, Lines: 142)
+### `src/srt/tests.rs` (Role: general, Lines: 93)
+- **Responsibility**: Core general logic in src/srt/tests.rs
+- **Imports**: use super :: * 
+
+### `src/srt.rs` (Role: general, Lines: 267)
 - **Responsibility**: Core general logic in src/srt.rs
 - **Imports**: use anyhow :: { Context , Result } , use regex :: Regex , use std :: path :: Path , use std :: sync :: LazyLock 
 - **Types & Enums**:

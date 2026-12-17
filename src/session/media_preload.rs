@@ -110,14 +110,12 @@ pub async fn preload_batch_media(
             cand.sentence.index,
         );
         let audio_path = cfg.media_dir.join(format!("{}.opus", stem));
-        if !audio_path.exists() && !cand.video_path.as_os_str().is_empty() {
-            let _ = MediaExtractor::extract_preview_audio(
-                &cand.video_path,
-                cand.sentence.start_ms,
-                cand.sentence.end_ms,
-                &audio_path,
-            );
-        }
+        let _ = MediaExtractor::ensure_preview_audio(
+            &cand.video_path,
+            cand.sentence.start_ms,
+            cand.sentence.end_ms,
+            &audio_path,
+        );
         pb2.inc(1);
     });
     pb2.finish();

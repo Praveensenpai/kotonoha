@@ -127,3 +127,34 @@ fn test_card_media_stem_handles_long_japanese_filename() {
     assert!(stem.starts_with("冒険_"));
     assert!(stem.ends_with("_7_12345"));
 }
+
+#[test]
+fn test_ogg_opus_duration_and_stale_refresh_check() {
+    let temp_dir = std::env::temp_dir().join(format!("kotonoha_test_opus_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp_dir);
+    std::fs::create_dir_all(&temp_dir).unwrap();
+
+    // Minimal synthetic Ogg Opus payload: OpusHead with pre_skip=312 + final OggS page with 1.17s granule
+    let opus_path = temp_dir.join("clip.opus");
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"OggS");
+    bytes.extend_from_slice(&[0u8; 24]);
+    bytes.extend_from_slice(b"OpusHead");
+    bytes.extend_from_slice(&[1, 2]);
+    bytes.extend_from_slice(&312u16.to_le_bytes());
+    bytes.extend_from_slice(&[0u8; 8]);
+    bytes.extend_from_slice(b"OggS");
+    bytes.extend_from_slice(&[0u8; 2]);
+    let granule: u64 = 312 + 48 * 1170;
+    bytes.extend_from_slice(&granule.to_le_bytes());
+    bytes.extend_from_slice(&[0u8; 16]);
+    std::fs::write(&opus_path, &bytes).unwrap();
+
+    assert_eq!(cache::ogg_opus_duration_ms(&opus_path), Some(1170));
+    // Expected for 670ms cue (1170ms with padding): no refresh needed
+    assert!(!cache::preview_needs_refresh(&opus_path, 10_000, 10_670));
+    // Expected for full 2350ms coalesced cue (2850ms with padding): stale, needs refresh
+    assert!(cache::preview_needs_refresh(&opus_path, 10_000, 12_350));
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}
