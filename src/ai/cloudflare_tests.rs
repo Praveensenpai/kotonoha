@@ -48,12 +48,12 @@ async fn spawn_single_mock_server(
 }
 
 #[test]
-fn test_build_cloudflare_payload_sets_low_reasoning_for_qwen3() {
+fn test_build_cloudflare_payload_disables_thinking_for_qwen3() {
     let cards = [sample_card()];
     let payload = build_cloudflare_payload("@cf/qwen/qwen3.8-27b", &cards);
     assert_eq!(payload["model"], "@cf/qwen/qwen3.8-27b");
     assert_eq!(payload["response_format"]["type"], "json_object");
-    assert_eq!(payload["reasoning_effort"], "low");
+    assert_eq!(payload["chat_template_kwargs"]["enable_thinking"], false);
     assert_eq!(payload["max_tokens"], 4096);
 }
 
@@ -137,4 +137,56 @@ async fn test_three_tier_fallback_cloudflare_to_groq_to_gemini() {
     let _ = fail_cf_handle.await;
     let _ = fail_groq_handle.await;
     let _ = gemini_handle.await;
+}
+
+#[tokio::test]
+async fn test_cloudflare_timeout_falls_back_without_double_retry() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let stall_url = format!("http://{addr}");
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<()>(4);
+    let stall_handle = tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let _ = tx.send(()).await;
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                drop(stream);
+            });
+        }
+    });
+
+    let groq_ok = r#"{"choices":[{"message":{"content":"{\"results\":[{\"card_index\":0,\"recommended_candidate_index\":null,\"recommended_sense_index\":null,\"recommended_reading\":null,\"parsing_warning\":null,\"custom_definition_suggestion\":\"fast-groq\",\"explanation\":null,\"english_natural\":null,\"english_literal\":null}]}"}}]}"#;
+    let (groq_url, groq_handle) = spawn_single_mock_server("200 OK", groq_ok).await;
+
+    let mut cfg = AppConfig::default();
+    cfg.ai.cloudflare_account_id = Some("acct_123".to_string());
+    cfg.ai.cloudflare_api_token = Some("cf_tok_123".to_string());
+    cfg.ai.groq_api_key = Some("gsk_123".to_string());
+
+    let client = reqwest::Client::new();
+    let endpoints = DispatchEndpoints {
+        cloudflare_base_url: &stall_url,
+        groq_base_url: &groq_url,
+        gemini_base_url: "http://127.0.0.1:0",
+        cloudflare_retry_delays: &[1, 2],
+        groq_retry_delays: &[],
+        gemini_retry_delays: &[],
+        request_timeout: Duration::from_millis(80),
+        buffer_warnings: true,
+    };
+    let cards = [sample_card()];
+    let outcome = UnifiedAiService::analyze_with_endpoints(&client, &cfg, &cards, &endpoints)
+        .await
+        .expect("groq fallback on cf timeout");
+    assert_eq!(outcome.model_used, "qwen/qwen3.8-27b");
+    assert!(rx.try_recv().is_ok());
+    assert!(
+        rx.try_recv().is_err(),
+        "Cloudflare should not retry after timeout"
+    );
+    stall_handle.abort();
+    let _ = groq_handle.await;
 }

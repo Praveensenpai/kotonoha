@@ -78,7 +78,7 @@ pub(super) fn build_cloudflare_payload(
         "response_format": { "type": "json_object" }
     });
     if model.to_ascii_lowercase().contains("qwen3") {
-        payload["reasoning_effort"] = serde_json::json!("low");
+        payload["chat_template_kwargs"] = serde_json::json!({ "enable_thinking": false });
     }
     payload
 }

@@ -22,7 +22,7 @@ pub struct CloudflareRequestOptions<'a> {
 impl CloudflareAiService {
     pub const DEFAULT_BASE_URL: &'static str = "https://api.cloudflare.com/client/v4";
     pub const DEFAULT_RETRY_DELAYS: &'static [u64] = &[1];
-    pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(45);
+    pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
     pub async fn analyze_batch_internal(
         client: &reqwest::Client,
@@ -92,10 +92,9 @@ async fn send_cloudflare_attempt(
         Ok(res) => res,
         Err(_) => {
             let label = format_timeout(timeout);
-            Err(AttemptFailure::Retryable {
-                reason: format!("timeout {label}"),
-                error: format!("request timed out after {label}"),
-            })
+            Err(AttemptFailure::Fatal(anyhow::anyhow!(
+                "request timed out after {label}"
+            )))
         }
     }
 }

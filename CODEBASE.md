@@ -15,7 +15,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 
 ## 3. Module & Interface Skeleton
 
-### `src/ai/cloudflare.rs` (Role: general, Lines: 200)
+### `src/ai/cloudflare.rs` (Role: general, Lines: 199)
 - **Responsibility**: Core general logic in src/ai/cloudflare.rs
 - **Imports**: use anyhow :: Result , use std :: time :: Duration , use super :: prompt :: build_cloudflare_payload , use super :: { format_timeout , parse_analysis_results , AiAnalysisResult , AttemptFailure , BatchAnalysisOutcome , CardBatchInput , } 
 - **Types & Enums**:
@@ -28,7 +28,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn analyze_batch_internal (client : & reqwest :: Client , opts : & CloudflareRequestOptions < '_ > , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
   ```
 
-### `src/ai/cloudflare_tests.rs` (Role: general, Lines: 140)
+### `src/ai/cloudflare_tests.rs` (Role: general, Lines: 192)
 - **Responsibility**: Core general logic in src/ai/cloudflare_tests.rs
 - **Imports**: use std :: time :: Duration , use tokio :: io :: { AsyncReadExt , AsyncWriteExt } , use super :: cloudflare :: summarize_cloudflare_error , use super :: prompt :: build_cloudflare_payload , use super :: { CardBatchInput , DispatchEndpoints , UnifiedAiService } , use crate :: config :: AppConfig 
 
@@ -837,7 +837,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/session/ai_batch/waiter.rs
 - **Imports**: use crossterm :: event :: { self , Event , KeyCode , KeyEventKind , KeyModifiers } , use crossterm :: terminal :: { disable_raw_mode , enable_raw_mode } , use std :: io :: { IsTerminal , Write } , use std :: time :: { Duration , Instant } , use tokio :: task :: JoinHandle , use crate :: ai 
 
-### `src/session/ai_batch/worker.rs` (Role: general, Lines: 182)
+### `src/session/ai_batch/worker.rs` (Role: general, Lines: 227)
 - **Responsibility**: Core general logic in src/session/ai_batch/worker.rs
 - **Imports**: use anyhow :: Result , use std :: sync :: Arc , use tokio :: task :: JoinHandle , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , DictionaryService , LookupLimits } 
 

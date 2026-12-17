@@ -121,57 +121,102 @@ fn build_card_inputs(owned: &[ResolvedCardInput]) -> Vec<ai::CardBatchInput<'_>>
         .collect()
 }
 
+struct ChunkRunner {
+    cfg: AppConfig,
+    client: Arc<reqwest::Client>,
+    db: Database,
+    sem: Arc<tokio::sync::Semaphore>,
+}
+
+async fn run_single_chunk(
+    chunk: Vec<CardTarget>,
+    runner: ChunkRunner,
+) -> Result<ai::BatchAnalysisOutcome> {
+    let _permit = runner.sem.acquire().await;
+    let limits = LookupLimits {
+        max_senses: runner.cfg.dict.max_definition_senses,
+        max_glosses: runner.cfg.dict.max_glosses_per_sense,
+    };
+    let owned = resolve_chunk_inputs(&chunk, &runner.client, &runner.db, limits).await;
+    let inputs = build_card_inputs(&owned);
+    ai::UnifiedAiService::analyze_batch_quiet(&runner.client, &runner.cfg, &inputs).await
+}
+
+fn push_unique_warning(all_warnings: &mut Vec<String>, warning: String) {
+    if !all_warnings.contains(&warning) {
+        all_warnings.push(warning);
+    }
+}
+
+fn initial_model_label(cfg: &AppConfig) -> String {
+    if cfg.ai.has_valid_cloudflare_key() {
+        cfg.ai.cloudflare_model.clone()
+    } else if cfg.ai.has_valid_groq_key() {
+        cfg.ai.groq_model.clone()
+    } else {
+        cfg.ai.gemini_model.clone()
+    }
+}
+
+async fn collect_chunk_handles(
+    handles: Vec<JoinHandle<Result<ai::BatchAnalysisOutcome>>>,
+    cfg: &mut AppConfig,
+    last_model_used: &mut String,
+) -> (Vec<ai::AiAnalysisResult>, Vec<String>) {
+    let mut all_results = Vec::new();
+    let mut all_warnings = Vec::new();
+    for handle in handles {
+        match handle.await {
+            Ok(Ok(mut outcome)) => {
+                cfg.ai.promote_model(&outcome.model_used);
+                *last_model_used = outcome.model_used;
+                all_results.append(&mut outcome.results);
+                for warning in outcome.warnings {
+                    push_unique_warning(&mut all_warnings, warning);
+                }
+            }
+            Ok(Err(e)) => push_unique_warning(
+                &mut all_warnings,
+                format!(" ⚠️ AI batch analysis error: {e}"),
+            ),
+            Err(e) => {
+                push_unique_warning(&mut all_warnings, format!(" ⚠️ AI chunk task error: {e}"))
+            }
+        }
+    }
+    (all_results, all_warnings)
+}
+
 pub(super) fn spawn_ai_batch_task(
     mut params: AiTaskParams,
 ) -> JoinHandle<Result<ai::BatchAnalysisOutcome>> {
     tokio::spawn(async move {
-        let mut all_results = Vec::new();
-        let mut all_warnings = Vec::new();
-        let mut last_model_used = if params.cfg.ai.has_valid_cloudflare_key() {
-            params.cfg.ai.cloudflare_model.clone()
-        } else if params.cfg.ai.has_valid_groq_key() {
-            params.cfg.ai.groq_model.clone()
-        } else {
-            params.cfg.ai.gemini_model.clone()
-        };
+        let has_cf = params.cfg.ai.has_valid_cloudflare_key();
+        let has_groq = params.cfg.ai.has_valid_groq_key();
+        let mut last_model_used = initial_model_label(&params.cfg);
         let configured_batch = params.cfg.ai.ai_batch_size.max(1);
-        let ai_batch_size =
-            if !params.cfg.ai.has_valid_cloudflare_key() && params.cfg.ai.has_valid_groq_key() {
-                configured_batch.min(4)
-            } else {
-                configured_batch
-            };
-        let limits = LookupLimits {
-            max_senses: params.cfg.dict.max_definition_senses,
-            max_glosses: params.cfg.dict.max_glosses_per_sense,
+        let ai_batch_size = if has_cf || has_groq {
+            configured_batch.min(4)
+        } else {
+            configured_batch
         };
+        let chunk_sem = Arc::new(tokio::sync::Semaphore::new(if has_cf { 3 } else { 1 }));
+        let handles = params
+            .card_targets
+            .chunks(ai_batch_size)
+            .map(|chunk| {
+                let runner = ChunkRunner {
+                    cfg: params.cfg.clone(),
+                    client: Arc::clone(&params.client),
+                    db: params.db.clone(),
+                    sem: Arc::clone(&chunk_sem),
+                };
+                tokio::spawn(run_single_chunk(chunk.to_vec(), runner))
+            })
+            .collect();
 
-        for chunk in params.card_targets.chunks(ai_batch_size) {
-            let owned = resolve_chunk_inputs(chunk, &params.client, &params.db, limits).await;
-            let inputs = build_card_inputs(&owned);
-            let res =
-                ai::UnifiedAiService::analyze_batch_quiet(&params.client, &params.cfg, &inputs)
-                    .await;
-
-            match res {
-                Ok(mut outcome) => {
-                    params.cfg.ai.promote_model(&outcome.model_used);
-                    last_model_used = outcome.model_used;
-                    all_results.append(&mut outcome.results);
-                    for warning in outcome.warnings {
-                        if !all_warnings.contains(&warning) {
-                            all_warnings.push(warning);
-                        }
-                    }
-                }
-                Err(e) => {
-                    let msg = format!(" ⚠️ AI batch analysis error: {e}");
-                    if !all_warnings.contains(&msg) {
-                        all_warnings.push(msg);
-                    }
-                }
-            }
-        }
+        let (all_results, all_warnings) =
+            collect_chunk_handles(handles, &mut params.cfg, &mut last_model_used).await;
 
         Ok(ai::BatchAnalysisOutcome {
             results: all_results,
