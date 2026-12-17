@@ -127,17 +127,20 @@ pub(super) fn spawn_ai_batch_task(
     tokio::spawn(async move {
         let mut all_results = Vec::new();
         let mut all_warnings = Vec::new();
-        let mut last_model_used = if params.cfg.ai.has_valid_groq_key() {
+        let mut last_model_used = if params.cfg.ai.has_valid_cloudflare_key() {
+            params.cfg.ai.cloudflare_model.clone()
+        } else if params.cfg.ai.has_valid_groq_key() {
             params.cfg.ai.groq_model.clone()
         } else {
             params.cfg.ai.gemini_model.clone()
         };
         let configured_batch = params.cfg.ai.ai_batch_size.max(1);
-        let ai_batch_size = if params.cfg.ai.has_valid_groq_key() {
-            configured_batch.min(4)
-        } else {
-            configured_batch
-        };
+        let ai_batch_size =
+            if !params.cfg.ai.has_valid_cloudflare_key() && params.cfg.ai.has_valid_groq_key() {
+                configured_batch.min(4)
+            } else {
+                configured_batch
+            };
         let limits = LookupLimits {
             max_senses: params.cfg.dict.max_definition_senses,
             max_glosses: params.cfg.dict.max_glosses_per_sense,

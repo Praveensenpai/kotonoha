@@ -53,6 +53,35 @@ pub(super) fn clean_json_text(raw: &str) -> String {
 }
 
 const GROQ_MAX_CANDIDATES: usize = 3;
+const CLOUDFLARE_MAX_CANDIDATES: usize = 4;
+
+pub(super) fn build_cloudflare_payload(
+    model: &str,
+    cards: &[CardBatchInput<'_>],
+) -> serde_json::Value {
+    let cards_summary = format_cards_summary_compact(cards, CLOUDFLARE_MAX_CANDIDATES);
+    let prompt = build_prompt(&cards_summary);
+    let mut payload = serde_json::json!({
+        "model": model,
+        "messages": [
+            {
+                "role": "system",
+                "content": "You are an expert Japanese linguist and lexicographer. Return ONLY a valid JSON object."
+            },
+            {
+                "role": "user",
+                "content": prompt
+            }
+        ],
+        "temperature": 0.2,
+        "max_tokens": 4096,
+        "response_format": { "type": "json_object" }
+    });
+    if model.to_ascii_lowercase().contains("qwen3") {
+        payload["reasoning_effort"] = serde_json::json!("low");
+    }
+    payload
+}
 
 pub(super) fn build_groq_payload(model: &str, cards: &[CardBatchInput<'_>]) -> serde_json::Value {
     let cards_summary = format_cards_summary_compact(cards, GROQ_MAX_CANDIDATES);

@@ -95,8 +95,10 @@ async fn test_unified_ai_uses_groq_first_and_falls_back_to_gemini() {
 
     let client = reqwest::Client::new();
     let endpoints = DispatchEndpoints {
+        cloudflare_base_url: "http://127.0.0.1:0",
         groq_base_url: &groq_url,
         gemini_base_url: &unused_gemini_url,
+        cloudflare_retry_delays: &[],
         groq_retry_delays: &[],
         gemini_retry_delays: &[],
         request_timeout: Duration::from_secs(5),
@@ -125,8 +127,10 @@ async fn test_unified_ai_uses_groq_first_and_falls_back_to_gemini() {
     let (gemini_url, gemini_handle) = spawn_single_mock_server("200 OK", gemini_ok).await;
 
     let fallback_endpoints = DispatchEndpoints {
+        cloudflare_base_url: "http://127.0.0.1:0",
         groq_base_url: &fail_groq_url,
         gemini_base_url: &gemini_url,
+        cloudflare_retry_delays: &[],
         groq_retry_delays: &[],
         gemini_retry_delays: &[],
         request_timeout: Duration::from_secs(5),
