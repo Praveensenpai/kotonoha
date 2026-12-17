@@ -47,6 +47,19 @@ pub fn show_config(cfg: &crate::config::AppConfig) {
     };
     println!("  • Enable AI:             {ai_status}");
     println!(
+        "  • Groq Model (Primary):  {}",
+        cyan.apply_to(&cfg.ai.groq_model)
+    );
+    let groq_key_status = if cfg.ai.has_valid_groq_key() {
+        mask_key(cfg.ai.groq_api_key.as_deref())
+    } else {
+        "Not set".to_string()
+    };
+    println!(
+        "  • Groq Key:              {}",
+        yellow.apply_to(groq_key_status)
+    );
+    println!(
         "  • Gemini Model:          {}",
         cyan.apply_to(&cfg.ai.gemini_model)
     );
@@ -59,12 +72,10 @@ pub fn show_config(cfg: &crate::config::AppConfig) {
         "  • Fallback Models:       {}",
         dim.apply_to(fallback_display)
     );
-    let key_status = match cfg.ai.gemini_api_key.as_deref() {
-        Some(k) if !k.trim().is_empty() && k != "YOUR_GEMINI_API_KEY_HERE" => {
-            let mask_len = k.len().saturating_sub(6);
-            format!("{}{} (Set)", &k[..3.min(k.len())], "*".repeat(mask_len))
-        }
-        _ => "Not set".to_string(),
+    let key_status = if cfg.ai.has_valid_gemini_key() {
+        mask_key(cfg.ai.gemini_api_key.as_deref())
+    } else {
+        "Not set".to_string()
     };
     println!("  • Gemini Key:            {}", yellow.apply_to(key_status));
     let anki_status = if cfg.anki.enable_sync {
@@ -109,11 +120,17 @@ pub fn configure_interactive(cfg: &mut crate::config::AppConfig) -> Result<()> {
     let green = Style::new().green().bold();
 
     loop {
-        let key_display = match cfg.ai.gemini_api_key.as_deref() {
-            Some(k) if !k.trim().is_empty() && k != "YOUR_GEMINI_API_KEY_HERE" => {
-                format!("{}...", &k[..3.min(k.len())])
-            }
-            _ => "Not Set".to_string(),
+        let groq_key_display = if cfg.ai.has_valid_groq_key() {
+            let k = cfg.ai.groq_api_key.as_deref().unwrap_or("");
+            format!("{}...", &k[..4.min(k.len())])
+        } else {
+            "Not Set".to_string()
+        };
+        let key_display = if cfg.ai.has_valid_gemini_key() {
+            let k = cfg.ai.gemini_api_key.as_deref().unwrap_or("");
+            format!("{}...", &k[..3.min(k.len())])
+        } else {
+            "Not Set".to_string()
         };
 
         let storage_name = match cfg.bundle_storage {
@@ -131,7 +148,15 @@ pub fn configure_interactive(cfg: &mut crate::config::AppConfig) -> Result<()> {
                 "💾  Max Cached Cards           [Current: {}]",
                 cfg.max_cached_cards
             ),
-            format!("🔑  Gemini API Key             [Current: {}]", key_display),
+            format!(
+                "🔑  Groq API Key (Primary)   [Current: {}]",
+                groq_key_display
+            ),
+            format!(
+                "🚀  Groq Model               [Current: {}]",
+                cfg.ai.groq_model
+            ),
+            format!("🔑  Gemini API Key           [Current: {}]", key_display),
             format!(
                 "🤖  Gemini Model               [Current: {}]",
                 cfg.ai.gemini_model
@@ -194,6 +219,18 @@ pub fn configure_interactive(cfg: &mut crate::config::AppConfig) -> Result<()> {
                 cfg.max_cached_cards = num;
                 println!(" ✔ Max cached cards set to {}", cyan.apply_to(num));
             }
+        } else if choice.contains("Groq API Key") {
+            let current_key = cfg.ai.groq_api_key.clone().unwrap_or_default();
+            let input = Text::new("Enter Groq API key:")
+                .with_default(&current_key)
+                .prompt()?;
+            let trimmed = input.trim();
+            if !trimmed.is_empty() {
+                cfg.ai.groq_api_key = Some(trimmed.to_string());
+                println!(" ✔ Groq API key updated.");
+            }
+        } else if choice.contains("Groq Model") {
+            edit_groq_model(cfg, &cyan)?;
         } else if choice.contains("Gemini API Key") {
             let current_key = cfg.ai.gemini_api_key.clone().unwrap_or_default();
             let input = Text::new("Enter Gemini API key:")
@@ -312,5 +349,33 @@ fn edit_bundle_storage(cfg: &mut crate::config::AppConfig, cyan: &Style) -> Resu
         let label = picked.split_whitespace().next().unwrap_or("");
         println!(" ✔ Bundle storage strategy set to {}", cyan.apply_to(label));
     }
+    Ok(())
+}
+
+fn mask_key(key: Option<&str>) -> String {
+    let Some(k) = key else {
+        return "Not set".to_string();
+    };
+    let mask_len = k.len().saturating_sub(6);
+    format!("{}{} (Set)", &k[..3.min(k.len())], "*".repeat(mask_len))
+}
+
+fn edit_groq_model(cfg: &mut crate::config::AppConfig, cyan: &Style) -> Result<()> {
+    let models = vec![
+        "qwen/qwen3.8-27b",
+        "qwen/qwen3-32b",
+        "llama-3.3-70b-versatile",
+        "✍ Enter custom model",
+    ];
+    let selected = Select::new("Select Groq model:", models).prompt()?;
+    if selected.contains("custom model") {
+        let custom = Text::new("Enter custom Groq model name:").prompt()?;
+        if !custom.trim().is_empty() {
+            cfg.ai.groq_model = custom.trim().to_string();
+        }
+    } else {
+        cfg.ai.groq_model = selected.to_string();
+    }
+    println!(" ✔ Groq model set to {}", cyan.apply_to(&cfg.ai.groq_model));
     Ok(())
 }

@@ -255,6 +255,7 @@ async fn test_gemini_retries_on_503_and_succeeds() {
         model: "gemini-3.5-flash-lite",
         fallback_models: &[],
         retry_delays: &[0, 0],
+        request_timeout: super::GeminiAiService::DEFAULT_REQUEST_TIMEOUT,
         buffer_warnings: false,
     };
     let cards = [sample_test_card()];
@@ -280,6 +281,7 @@ async fn test_gemini_fast_fails_on_401_without_retrying() {
         model: "gemini-3.5-flash-lite",
         fallback_models: &["gemini-3.8-flash".to_string()],
         retry_delays: &[0, 0, 0, 0, 0],
+        request_timeout: super::GeminiAiService::DEFAULT_REQUEST_TIMEOUT,
         buffer_warnings: false,
     };
     let cards = [sample_test_card()];
@@ -335,6 +337,7 @@ async fn test_gemini_rotates_models_on_503_429_and_404() {
         model: "gemini-3.5-flash-lite",
         fallback_models: &fallbacks,
         retry_delays: &[0, 0, 0],
+        request_timeout: super::GeminiAiService::DEFAULT_REQUEST_TIMEOUT,
         buffer_warnings: false,
     };
     let cards = [sample_test_card()];
@@ -371,6 +374,7 @@ async fn test_gemini_buffers_retry_warnings_when_quiet() {
         model: "gemini-3.5-flash-lite",
         fallback_models: &fallbacks,
         retry_delays: &[0],
+        request_timeout: super::GeminiAiService::DEFAULT_REQUEST_TIMEOUT,
         buffer_warnings: true,
     };
     let cards = [sample_test_card()];

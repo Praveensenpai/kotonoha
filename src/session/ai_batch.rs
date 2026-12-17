@@ -8,9 +8,16 @@ use crate::config::AppConfig;
 use crate::db::Database;
 use crate::miner::CandidateSentence;
 
+mod waiter;
 mod worker;
 
+use waiter::{wait_for_ai_task, WaitOutcome};
 use worker::{spawn_ai_batch_task, AiTaskParams};
+
+pub enum AiCollectOutcome {
+    Ready(HashMap<usize, ai::AiAnalysisResult>),
+    Cancelled,
+}
 
 pub struct AiBatchPreparation {
     pub cached_results: Vec<ai::AiAnalysisResult>,
@@ -70,7 +77,7 @@ async fn prepare_ai_batch_with_mode(
 ) -> AiBatchPreparation {
     let mut cached_results = Vec::new();
     let mut uncached_card_targets = Vec::new();
-    let cache_models = ai::build_model_rotation(&cfg.ai.gemini_model, &cfg.ai.fallback_models);
+    let cache_models = ai::build_cache_model_order(&cfg.ai);
 
     if cfg.ai.enable_ai {
         for (idx, cand) in candidates_to_process.iter().enumerate() {
@@ -105,7 +112,6 @@ async fn prepare_ai_batch_with_mode(
                 client: Arc::clone(http_client),
                 db: db.clone(),
                 card_targets: uncached_card_targets,
-                quiet,
             }))
         } else {
             None
@@ -219,24 +225,12 @@ async fn apply_completed_outcome(
     index_results(merged)
 }
 
-fn print_ai_wait_banner(prep: &AiBatchPreparation, finished: bool, model: &str) {
-    if prep.prefetched && finished {
-        return;
-    }
-    let suffix = if prep.prefetched {
-        ", prefetched in background"
-    } else {
-        ""
-    };
-    println!(" 🤖 [4/4] AI Context Analysis (Gemini ({model}){suffix}) ...");
-}
-
 pub async fn collect_ai_results(
     prep: AiBatchPreparation,
     candidates: &[CandidateSentence],
     cfg: &mut AppConfig,
     db: &Database,
-) -> HashMap<usize, ai::AiAnalysisResult> {
+) -> AiCollectOutcome {
     let cached_count = prep.cached_results.len();
     let Some(task_handle) = prep.task_handle else {
         if cached_count > 0 {
@@ -246,24 +240,16 @@ pub async fn collect_ai_results(
                 cached_count, elapsed
             );
         }
-        return index_results(prep.cached_results);
+        return AiCollectOutcome::Ready(index_results(prep.cached_results));
     };
 
     let wait_start = std::time::Instant::now();
-    print_ai_wait_banner(
-        &AiBatchPreparation {
-            cached_results: Vec::new(),
-            task_handle: None,
-            prefetched: prep.prefetched,
-            started_at: prep.started_at,
-        },
-        task_handle.is_finished(),
-        &cfg.ai.gemini_model,
-    );
+    let was_finished = task_handle.is_finished();
 
-    match task_handle.await {
-        Ok(Ok(outcome)) => {
-            let elapsed = if prep.prefetched {
+    let provider_label = cfg.ai.primary_provider_label();
+    match wait_for_ai_task(task_handle, &provider_label, prep.prefetched).await {
+        WaitOutcome::Finished(Ok(Ok(outcome))) => {
+            let elapsed = if prep.prefetched && !was_finished {
                 wait_start.elapsed().as_secs_f64()
             } else {
                 prep.started_at.elapsed().as_secs_f64()
@@ -274,16 +260,28 @@ pub async fn collect_ai_results(
                 elapsed,
                 candidates,
             };
-            apply_completed_outcome(outcome, prep.cached_results, args, cfg, db).await
+            AiCollectOutcome::Ready(
+                apply_completed_outcome(outcome, prep.cached_results, args, cfg, db).await,
+            )
         }
-        Ok(Err(e)) => {
+        WaitOutcome::Finished(Ok(Err(e))) => {
             let elapsed = prep.started_at.elapsed().as_secs_f64();
             eprintln!(" ⚠️ AI batch analysis failed after {:.2}s: {e}\n", elapsed);
-            index_results(prep.cached_results)
+            AiCollectOutcome::Ready(index_results(prep.cached_results))
         }
-        Err(e) => {
+        WaitOutcome::Finished(Err(e)) => {
             eprintln!(" ⚠️ AI task join error: {e}\n");
-            index_results(prep.cached_results)
+            AiCollectOutcome::Ready(index_results(prep.cached_results))
+        }
+        WaitOutcome::Skipped => {
+            println!(
+                " ⏭ Skipped AI analysis — continuing with dictionary definitions ({cached_count} from cache).\n"
+            );
+            AiCollectOutcome::Ready(index_results(prep.cached_results))
+        }
+        WaitOutcome::Cancelled => {
+            println!(" 🚫 Cancelled AI analysis. Finishing mining session...\n");
+            AiCollectOutcome::Cancelled
         }
     }
 }

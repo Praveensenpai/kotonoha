@@ -43,6 +43,10 @@ pub struct AiSettings {
     #[serde(default = "default_enable_ai")]
     pub enable_ai: bool,
     #[serde(default)]
+    pub groq_api_key: Option<String>,
+    #[serde(default = "default_groq_model")]
+    pub groq_model: String,
+    #[serde(default)]
     pub gemini_api_key: Option<String>,
     #[serde(default = "default_gemini_model")]
     pub gemini_model: String,
@@ -56,6 +60,9 @@ pub struct AiSettings {
 
 fn default_enable_ai() -> bool {
     true
+}
+fn default_groq_model() -> String {
+    std::env::var("GROQ_MODEL").unwrap_or_else(|_| "qwen/qwen3.8-27b".to_string())
 }
 fn default_gemini_model() -> String {
     std::env::var("GEMINI_MODEL").unwrap_or_else(|_| "gemini-3.5-flash-lite".to_string())
@@ -76,27 +83,47 @@ fn default_ai_cache_ttl_minutes() -> usize {
     30
 }
 
+fn is_valid_key(key: Option<&str>, placeholders: &[&str]) -> bool {
+    let Some(raw) = key else {
+        return false;
+    };
+    let trimmed = raw.trim();
+    !trimmed.is_empty() && !placeholders.contains(&trimmed)
+}
+
 impl AiSettings {
     pub fn has_valid_api_key(&self) -> bool {
-        self.has_valid_gemini_key()
+        self.has_valid_groq_key() || self.has_valid_gemini_key()
+    }
+
+    pub fn has_valid_groq_key(&self) -> bool {
+        is_valid_key(
+            self.groq_api_key.as_deref(),
+            &["YOUR_GROQ_API_KEY_HERE", "your_groq_api_key_here"],
+        )
     }
 
     pub fn has_valid_gemini_key(&self) -> bool {
-        match self.gemini_api_key.as_deref() {
-            Some(key) => {
-                let trimmed = key.trim();
-                !trimmed.is_empty()
-                    && trimmed != "YOUR_GEMINI_API_KEY_HERE"
-                    && trimmed != "your_api_key_here"
-            }
-            None => false,
+        is_valid_key(
+            self.gemini_api_key.as_deref(),
+            &["YOUR_GEMINI_API_KEY_HERE", "your_api_key_here"],
+        )
+    }
+
+    pub fn primary_provider_label(&self) -> String {
+        if self.has_valid_groq_key() {
+            format!("Groq ({})", self.groq_model)
+        } else {
+            format!("Gemini ({})", self.gemini_model)
         }
     }
 
     /// Promotes `winning_model` to primary and moves it to the front of `fallback_models`.
     pub fn promote_model(&mut self, winning_model: &str) -> bool {
         let winner = winning_model.trim();
-        if winner.is_empty() {
+        let is_gemini = winner.starts_with("gemini-")
+            || self.fallback_models.iter().any(|m| m.trim() == winner);
+        if winner.is_empty() || !is_gemini {
             return false;
         }
 
@@ -126,6 +153,8 @@ impl Default for AiSettings {
     fn default() -> Self {
         Self {
             enable_ai: default_enable_ai(),
+            groq_api_key: std::env::var("GROQ_API_KEY").ok(),
+            groq_model: default_groq_model(),
             gemini_api_key: std::env::var("GEMINI_API_KEY").ok(),
             gemini_model: default_gemini_model(),
             fallback_models: default_gemini_fallback_models(),
@@ -304,6 +333,9 @@ impl AppConfig {
                 cfg.db_path = new_db;
                 let _ = cfg.save();
             }
+            if cfg.ai.groq_api_key.is_none() {
+                cfg.ai.groq_api_key = std::env::var("GROQ_API_KEY").ok();
+            }
             if cfg.ai.gemini_api_key.is_none() {
                 cfg.ai.gemini_api_key = std::env::var("GEMINI_API_KEY").ok();
             }
@@ -344,6 +376,7 @@ impl AppConfig {
         } else {
             AppConfig {
                 ai: AiSettings {
+                    groq_api_key: None,
                     gemini_api_key: None,
                     ..AiSettings::default()
                 },

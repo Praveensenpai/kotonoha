@@ -38,19 +38,30 @@ fn print_service_status(cfg: &AppConfig, anki_connected: bool, unsynced_count: u
     }
 
     if cfg.ai.enable_ai {
-        if cfg.ai.has_valid_api_key() {
-            println!(
+        match (cfg.ai.has_valid_groq_key(), cfg.ai.has_valid_gemini_key()) {
+            (true, true) => println!(
+                " {}  Groq AI ready (Model: {}, fallback: Gemini {})",
+                style("✔").green().bold(),
+                style(&cfg.ai.groq_model).cyan().bold(),
+                style(&cfg.ai.gemini_model).dim()
+            ),
+            (true, false) => println!(
+                " {}  Groq AI ready (Model: {})",
+                style("✔").green().bold(),
+                style(&cfg.ai.groq_model).cyan().bold()
+            ),
+            (false, true) => println!(
                 " {}  Gemini AI ready (Model: {})",
                 style("✔").green().bold(),
                 style(&cfg.ai.gemini_model).cyan().bold()
-            );
-        } else {
-            println!(
-                " {}  Gemini API key not set — AI disambiguation & translations disabled.\n    Set {} env var or run {} to configure.",
+            ),
+            (false, false) => println!(
+                " {}  AI API key not set — AI disambiguation & translations disabled.\n    Set {} / {} env var or run {} to configure.",
                 style("⚠").yellow().bold(),
+                style("GROQ_API_KEY").yellow().bold(),
                 style("GEMINI_API_KEY").yellow().bold(),
                 style("kotonoha --config").cyan()
-            );
+            ),
         }
     }
 
@@ -237,7 +248,7 @@ async fn main() -> Result<()> {
 
     let cfg = AppConfig::load()?;
     let mut db = Database::open(&cfg.db_path).await?;
-    let http_client = reqwest::Client::new();
+    let http_client = ai::build_http_client();
 
     let anki_connected = anki::anki_connected(&cfg.anki.connect_url).await;
     let unsynced = db.get_unsynced_mined_cards().await.unwrap_or_default();

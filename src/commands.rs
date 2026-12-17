@@ -261,7 +261,7 @@ pub async fn handle_cli_flag(arg: &str) -> Result<bool> {
     if arg == "--explore" || arg == "-e" || arg == "explore" {
         let cfg = AppConfig::load()?;
         let mut db = Database::open(&cfg.db_path).await?;
-        let http_client = reqwest::Client::new();
+        let http_client = crate::ai::build_http_client();
         let _ = crate::dict::DictionaryService::ensure_offline_dictionaries_ready(
             &http_client,
             &mut db,
@@ -376,7 +376,7 @@ pub async fn handle_cli_flag(arg: &str) -> Result<bool> {
     if arg == "--queue" || arg == "-q" || arg == "queue" {
         let cfg = AppConfig::load()?;
         let mut db = Database::open(&cfg.db_path).await?;
-        let http_client = reqwest::Client::new();
+        let http_client = crate::ai::build_http_client();
         let _ = crate::dict::DictionaryService::ensure_offline_dictionaries_ready(
             &http_client,
             &mut db,

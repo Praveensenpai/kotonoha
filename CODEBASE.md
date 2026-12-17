@@ -15,33 +15,66 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 
 ## 3. Module & Interface Skeleton
 
-### `src/ai/prompt.rs` (Role: general, Lines: 118)
+### `src/ai/gemini.rs` (Role: general, Lines: 217)
+- **Responsibility**: Core general logic in src/ai/gemini.rs
+- **Imports**: use anyhow :: Result , use std :: time :: Duration , use super :: prompt :: build_gemini_payload , use super :: { build_model_rotation , format_timeout , parse_analysis_results , AiAnalysisResult , AttemptFailure , BatchAnalysisOutcome , CardBatchInput , } 
+- **Types & Enums**:
+  ```rust
+  pub struct GeminiAiService
+  pub struct GeminiRequestOptions
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  async fn analyze_batch_internal (client : & reqwest :: Client , opts : & GeminiRequestOptions < '_ > , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
+  ```
+
+### `src/ai/groq.rs` (Role: general, Lines: 164)
+- **Responsibility**: Core general logic in src/ai/groq.rs
+- **Imports**: use anyhow :: Result , use std :: time :: Duration , use super :: prompt :: build_groq_payload , use super :: { format_timeout , parse_analysis_results , AiAnalysisResult , AttemptFailure , BatchAnalysisOutcome , CardBatchInput , } 
+- **Types & Enums**:
+  ```rust
+  pub struct GroqAiService
+  pub struct GroqRequestOptions
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  async fn analyze_batch_internal (client : & reqwest :: Client , opts : & GroqRequestOptions < '_ > , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
+  ```
+
+### `src/ai/groq_tests.rs` (Role: general, Lines: 133)
+- **Responsibility**: Core general logic in src/ai/groq_tests.rs
+- **Imports**: use std :: time :: Duration , use tokio :: io :: { AsyncReadExt , AsyncWriteExt } , use super :: prompt :: { build_groq_payload , clean_json_text } , use super :: { CardBatchInput , DispatchEndpoints , UnifiedAiService } , use crate :: config :: AppConfig 
+
+### `src/ai/prompt.rs` (Role: general, Lines: 145)
 - **Responsibility**: Core general logic in src/ai/prompt.rs
 - **Imports**: use super :: CardBatchInput 
 
-### `src/ai/tests.rs` (Role: general, Lines: 386)
+### `src/ai/tests.rs` (Role: general, Lines: 390)
 - **Responsibility**: Core general logic in src/ai/tests.rs
 - **Imports**: use super :: build_prompt , use tokio :: io :: { AsyncReadExt , AsyncWriteExt } 
 
-### `src/ai.rs` (Role: general, Lines: 302)
+### `src/ai/timeout_tests.rs` (Role: general, Lines: 102)
+- **Responsibility**: Core general logic in src/ai/timeout_tests.rs
+- **Imports**: use std :: time :: Duration , use tokio :: io :: { AsyncReadExt , AsyncWriteExt } , use super :: { CardBatchInput , GeminiAiService , GeminiRequestOptions } 
+
+### `src/ai.rs` (Role: general, Lines: 279)
 - **Responsibility**: Core general logic in src/ai.rs
-- **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , # [cfg (test)] use prompt :: build_prompt , use prompt :: { build_gemini_payload , clean_json_text } 
+- **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , use std :: time :: Duration , # [cfg (test)] use gemini :: parse_gemini_response , pub use gemini :: { GeminiAiService , GeminiRequestOptions } , pub use groq :: { GroqAiService , GroqRequestOptions } , # [cfg (test)] use prompt :: build_prompt , use prompt :: clean_json_text 
 - **Types & Enums**:
   ```rust
   pub struct AiAnalysisResult
   pub struct BatchAiAnalysisResponse
   pub struct BatchAnalysisOutcome
   pub struct CardBatchInput
-  pub struct GeminiAiService
   pub struct UnifiedAiService
-  pub struct GeminiRequestOptions
   ```
 - **Public Functions & Signatures**:
   ```rust
+  fn build_http_client () -> reqwest :: Client
   async fn analyze_batch (client : & reqwest :: Client , cfg : & crate :: config :: AppConfig , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
   async fn analyze_batch_quiet (client : & reqwest :: Client , cfg : & crate :: config :: AppConfig , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
+  fn build_cache_model_order (ai_cfg : & crate :: config :: AiSettings) -> Vec < String >
   fn build_model_rotation (primary : & str , fallbacks : & [String]) -> Vec < String >
-  async fn analyze_batch_internal (client : & reqwest :: Client , opts : & GeminiRequestOptions < '_ > , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
   ```
 
 ### `src/anki/client.rs` (Role: cli, Lines: 368)
@@ -295,7 +328,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/config/tests.rs
 - **Imports**: use super :: * 
 
-### `src/config.rs` (Role: general, Lines: 363)
+### `src/config.rs` (Role: general, Lines: 396)
 - **Responsibility**: Core general logic in src/config.rs
 - **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , use std :: path :: PathBuf 
 - **Types & Enums**:
@@ -310,7 +343,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   ```rust
   fn default_gemini_fallback_models () -> Vec < String >
   fn has_valid_api_key (& self) -> bool
+  fn has_valid_groq_key (& self) -> bool
   fn has_valid_gemini_key (& self) -> bool
+  fn primary_provider_label (& self) -> String
   fn promote_model (& mut self , winning_model : & str) -> bool
   fn default_data_dir () -> PathBuf
   fn default_config_dir () -> PathBuf
@@ -545,7 +580,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub struct LookupResult
   ```
 
-### `src/main.rs` (Role: general, Lines: 327)
+### `src/main.rs` (Role: general, Lines: 338)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use anyhow :: Result , use config :: AppConfig , use console :: style , use db :: Database , use dict :: DictionaryService , use srt :: parse_subtitle , use std :: path :: { Path , PathBuf } , use ui :: TerminalUi 
 
@@ -766,19 +801,24 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn remove_entries (path : & Path , indices_to_remove : & [usize]) -> Result < () >
   ```
 
-### `src/session/ai_batch/tests.rs` (Role: general, Lines: 169)
+### `src/session/ai_batch/tests.rs` (Role: general, Lines: 206)
 - **Responsibility**: Core general logic in src/session/ai_batch/tests.rs
-- **Imports**: use std :: path :: PathBuf , use std :: sync :: Arc , use std :: time :: { Duration , Instant } , use super :: { collect_ai_results , finalize_or_abort_prefetched , prepare_ai_batch_background , AiBatchPreparation , } , use crate :: ai :: { AiAnalysisResult , BatchAnalysisOutcome } , use crate :: config :: AppConfig , use crate :: db :: { Database , GetCachedAiParams } , use crate :: miner :: CandidateSentence , use crate :: srt :: SubtitleSentence 
+- **Imports**: use std :: path :: PathBuf , use std :: sync :: Arc , use std :: time :: { Duration , Instant } , use super :: { collect_ai_results , finalize_or_abort_prefetched , prepare_ai_batch_background , waiter :: { classify_wait_key , WaitKeyAction } , AiBatchPreparation , AiCollectOutcome , } , use crate :: ai :: { AiAnalysisResult , BatchAnalysisOutcome } , use crate :: config :: AppConfig , use crate :: db :: { Database , GetCachedAiParams } , use crate :: miner :: CandidateSentence , use crate :: srt :: SubtitleSentence , use crossterm :: event :: { KeyCode , KeyModifiers } 
 
-### `src/session/ai_batch/worker.rs` (Role: general, Lines: 172)
+### `src/session/ai_batch/waiter.rs` (Role: general, Lines: 134)
+- **Responsibility**: Core general logic in src/session/ai_batch/waiter.rs
+- **Imports**: use crossterm :: event :: { self , Event , KeyCode , KeyEventKind , KeyModifiers } , use crossterm :: terminal :: { disable_raw_mode , enable_raw_mode } , use std :: io :: { IsTerminal , Write } , use std :: time :: { Duration , Instant } , use tokio :: task :: JoinHandle , use crate :: ai 
+
+### `src/session/ai_batch/worker.rs` (Role: general, Lines: 163)
 - **Responsibility**: Core general logic in src/session/ai_batch/worker.rs
 - **Imports**: use anyhow :: Result , use std :: sync :: Arc , use tokio :: task :: JoinHandle , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , DictionaryService , LookupLimits } 
 
-### `src/session/ai_batch.rs` (Role: general, Lines: 292)
+### `src/session/ai_batch.rs` (Role: general, Lines: 290)
 - **Responsibility**: Core general logic in src/session/ai_batch.rs
-- **Imports**: use anyhow :: Result , use std :: collections :: HashMap , use std :: sync :: Arc , use tokio :: task :: JoinHandle , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: miner :: CandidateSentence , use worker :: { spawn_ai_batch_task , AiTaskParams } 
+- **Imports**: use anyhow :: Result , use std :: collections :: HashMap , use std :: sync :: Arc , use tokio :: task :: JoinHandle , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: miner :: CandidateSentence , use waiter :: { wait_for_ai_task , WaitOutcome } , use worker :: { spawn_ai_batch_task , AiTaskParams } 
 - **Types & Enums**:
   ```rust
+  pub enum AiCollectOutcome
   pub struct AiBatchPreparation
   ```
 - **Public Functions & Signatures**:
@@ -786,7 +826,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn prepare_ai_batch (candidates_to_process : & [CandidateSentence] , cfg : & AppConfig , db : & Database , http_client : & Arc < reqwest :: Client > ,) -> AiBatchPreparation
   async fn prepare_ai_batch_background (candidates_to_process : & [CandidateSentence] , cfg : & AppConfig , db : & Database , http_client : & Arc < reqwest :: Client > ,) -> AiBatchPreparation
   async fn finalize_or_abort_prefetched (prep : AiBatchPreparation , candidates : & [CandidateSentence] , cfg : & mut AppConfig , db : & Database ,)
-  async fn collect_ai_results (prep : AiBatchPreparation , candidates : & [CandidateSentence] , cfg : & mut AppConfig , db : & Database ,) -> HashMap < usize , ai :: AiAnalysisResult >
+  async fn collect_ai_results (prep : AiBatchPreparation , candidates : & [CandidateSentence] , cfg : & mut AppConfig , db : & Database ,) -> AiCollectOutcome
   ```
 
 ### `src/session/card_actions.rs` (Role: general, Lines: 188)
@@ -814,9 +854,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/session/mining/dict_resolve.rs
 - **Imports**: use anyhow :: Result , use std :: sync :: Arc , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , DictionaryService , LookupLimits } , use crate :: miner :: CandidateSentence 
 
-### `src/session/mining.rs` (Role: general, Lines: 261)
+### `src/session/mining.rs` (Role: general, Lines: 260)
 - **Responsibility**: Core general logic in src/session/mining.rs
-- **Imports**: use anyhow :: Result , use console :: style , use std :: sync :: Arc , use super :: ai_batch :: { collect_ai_results , finalize_or_abort_prefetched , prepare_ai_batch , prepare_ai_batch_background , AiBatchPreparation , } , use super :: card_actions :: { handle_card_interaction , CardActionContext , CardActionResult } , use super :: media_preload :: preload_batch_media , use crate :: ai , use crate :: anki , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: miner :: CandidateSentence , use crate :: ui :: TerminalUi , use dict_resolve :: { align_contextual_reading , apply_ai_gloss_or_candidate , resolve_dict_info } 
+- **Imports**: use anyhow :: Result , use console :: style , use std :: sync :: Arc , use super :: ai_batch :: { collect_ai_results , finalize_or_abort_prefetched , prepare_ai_batch , prepare_ai_batch_background , AiBatchPreparation , AiCollectOutcome , } , use super :: card_actions :: { handle_card_interaction , CardActionContext , CardActionResult } , use super :: media_preload :: preload_batch_media , use crate :: ai , use crate :: anki , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: miner :: CandidateSentence , use crate :: ui :: TerminalUi , use dict_resolve :: { align_contextual_reading , apply_ai_gloss_or_candidate , resolve_dict_info } 
 - **Public Functions & Signatures**:
   ```rust
   async fn run_mining_loop (all_candidates : Vec < CandidateSentence > , cfg : & AppConfig , db : & mut Database , http_client : reqwest :: Client ,) -> Result < usize >
@@ -938,7 +978,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn run_card_dashboard (mut p : DashboardParams < '_ >) -> Result < DashboardAction >
   ```
 
-### `src/ui/config_menu.rs` (Role: tui, Lines: 316)
+### `src/ui/config_menu.rs` (Role: tui, Lines: 381)
 - **Responsibility**: Core tui logic in src/ui/config_menu.rs
 - **Imports**: use anyhow :: Result , use console :: Style , use inquire :: { Select , Text } 
 - **Public Functions & Signatures**:

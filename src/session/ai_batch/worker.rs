@@ -33,7 +33,6 @@ pub(super) struct AiTaskParams {
     pub(super) client: Arc<reqwest::Client>,
     pub(super) db: Database,
     pub(super) card_targets: Vec<CardTarget>,
-    pub(super) quiet: bool,
 }
 
 async fn lookup_single_card_candidates(
@@ -138,12 +137,9 @@ pub(super) fn spawn_ai_batch_task(
         for chunk in params.card_targets.chunks(ai_batch_size) {
             let owned = resolve_chunk_inputs(chunk, &params.client, &params.db, limits).await;
             let inputs = build_card_inputs(&owned);
-            let res = if params.quiet {
+            let res =
                 ai::UnifiedAiService::analyze_batch_quiet(&params.client, &params.cfg, &inputs)
-                    .await
-            } else {
-                ai::UnifiedAiService::analyze_batch(&params.client, &params.cfg, &inputs).await
-            };
+                    .await;
 
             match res {
                 Ok(mut outcome) => {
@@ -153,12 +149,7 @@ pub(super) fn spawn_ai_batch_task(
                     all_warnings.append(&mut outcome.warnings);
                 }
                 Err(e) => {
-                    let msg = format!(" ⚠️ AI batch analysis error: {e}");
-                    if params.quiet {
-                        all_warnings.push(msg);
-                    } else {
-                        eprintln!("{msg}");
-                    }
+                    all_warnings.push(format!(" ⚠️ AI batch analysis error: {e}"));
                 }
             }
         }

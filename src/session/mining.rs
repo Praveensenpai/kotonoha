@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::ai_batch::{
     collect_ai_results, finalize_or_abort_prefetched, prepare_ai_batch,
-    prepare_ai_batch_background, AiBatchPreparation,
+    prepare_ai_batch_background, AiBatchPreparation, AiCollectOutcome,
 };
 use super::card_actions::{handle_card_interaction, CardActionContext, CardActionResult};
 use super::media_preload::preload_batch_media;
@@ -142,7 +142,7 @@ async fn prepare_current_batch_ai_map(
     batch_chunks: &[Vec<CandidateSentence>],
     batch_idx: usize,
     deps: &mut (&mut AppConfig, &mut Database, &Arc<reqwest::Client>),
-) -> std::collections::HashMap<usize, ai::AiAnalysisResult> {
+) -> Option<std::collections::HashMap<usize, ai::AiAnalysisResult>> {
     let candidates = &batch_chunks[batch_idx];
     let _ = deps
         .1
@@ -153,7 +153,10 @@ async fn prepare_current_batch_ai_map(
     if !candidates.is_empty() {
         preload_batch_media(candidates, deps.0, deps.1, deps.2).await;
     }
-    collect_ai_results(ai_prep, candidates, deps.0, deps.1).await
+    match collect_ai_results(ai_prep, candidates, deps.0, deps.1).await {
+        AiCollectOutcome::Ready(map) => Some(map),
+        AiCollectOutcome::Cancelled => None,
+    }
 }
 
 fn print_batch_banner(batch_idx: usize, total_batches: usize, count: usize, remaining: usize) {
@@ -225,24 +228,20 @@ pub async fn run_mining_loop(
         let remaining = total_all_candidates.saturating_sub((batch_idx + 1) * batch_size);
         print_batch_banner(batch_idx, total_batches, candidates.len(), remaining);
 
-        let ai_results_map = prepare_current_batch_ai_map(
-            &mut prefetched_next,
-            &batch_chunks,
-            batch_idx,
-            &mut (&mut active_cfg, db, &http_client),
-        )
-        .await;
+        let mut deps = (&mut active_cfg, &mut *db, &http_client);
+        let Some(ai_results_map) =
+            prepare_current_batch_ai_map(&mut prefetched_next, &batch_chunks, batch_idx, &mut deps)
+                .await
+        else {
+            break;
+        };
 
         prefetched_next =
             prefetch_next_batch_ai(&batch_chunks, batch_idx, &active_cfg, db, &http_client).await;
 
-        let user_quit = mine_batch_cards(
-            candidates,
-            &ai_results_map,
-            &mut stats,
-            &mut (&active_cfg, db, &http_client),
-        )
-        .await?;
+        let mut card_deps = (&active_cfg, &mut *db, &http_client);
+        let user_quit =
+            mine_batch_cards(candidates, &ai_results_map, &mut stats, &mut card_deps).await?;
         if user_quit || !should_continue_after_batch(batch_idx, total_batches, remaining)? {
             break;
         }

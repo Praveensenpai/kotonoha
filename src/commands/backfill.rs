@@ -89,7 +89,7 @@ pub async fn run_backfill_translations_command(cfg: &AppConfig, db: &Database) -
         missing.len()
     );
 
-    let client = reqwest::Client::new();
+    let client = crate::ai::build_http_client();
     let mut active_cfg = cfg.clone();
     let batch_size = active_cfg.ai.ai_batch_size.max(1);
     let chunks: Vec<_> = missing.chunks(batch_size).collect();

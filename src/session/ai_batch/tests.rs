@@ -4,13 +4,15 @@ use std::time::{Duration, Instant};
 
 use super::{
     collect_ai_results, finalize_or_abort_prefetched, prepare_ai_batch_background,
-    AiBatchPreparation,
+    waiter::{classify_wait_key, WaitKeyAction},
+    AiBatchPreparation, AiCollectOutcome,
 };
 use crate::ai::{AiAnalysisResult, BatchAnalysisOutcome};
 use crate::config::AppConfig;
 use crate::db::{Database, GetCachedAiParams};
 use crate::miner::CandidateSentence;
 use crate::srt::SubtitleSentence;
+use crossterm::event::{KeyCode, KeyModifiers};
 
 fn sample_candidate(text: &str, word: &str) -> CandidateSentence {
     CandidateSentence {
@@ -76,7 +78,10 @@ async fn test_prepare_ai_batch_background_reads_cache_and_marks_prefetched() {
     assert!(prep.task_handle.is_none());
     assert_eq!(prep.cached_results.len(), 1);
 
-    let map = collect_ai_results(prep, &[cand], &mut cfg, &db).await;
+    let AiCollectOutcome::Ready(map) = collect_ai_results(prep, &[cand], &mut cfg, &db).await
+    else {
+        panic!("expected Ready outcome");
+    };
     assert_eq!(
         map.get(&0)
             .and_then(|r| r.custom_definition_suggestion.as_deref()),
@@ -166,4 +171,36 @@ async fn test_finalize_or_abort_prefetched_saves_finished_task_to_cache() {
 
     let _ = db.close().await;
     let _ = std::fs::remove_file(db_path);
+}
+
+#[test]
+fn test_wait_key_classification() {
+    assert_eq!(
+        classify_wait_key(KeyCode::Char('q'), KeyModifiers::NONE),
+        Some(WaitKeyAction::Cancel)
+    );
+    assert_eq!(
+        classify_wait_key(KeyCode::Char('Q'), KeyModifiers::SHIFT),
+        Some(WaitKeyAction::Cancel)
+    );
+    assert_eq!(
+        classify_wait_key(KeyCode::Esc, KeyModifiers::NONE),
+        Some(WaitKeyAction::Cancel)
+    );
+    assert_eq!(
+        classify_wait_key(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        Some(WaitKeyAction::Cancel)
+    );
+    assert_eq!(
+        classify_wait_key(KeyCode::Char('s'), KeyModifiers::NONE),
+        Some(WaitKeyAction::SkipAi)
+    );
+    assert_eq!(
+        classify_wait_key(KeyCode::Enter, KeyModifiers::NONE),
+        Some(WaitKeyAction::SkipAi)
+    );
+    assert_eq!(
+        classify_wait_key(KeyCode::Char('x'), KeyModifiers::NONE),
+        None
+    );
 }

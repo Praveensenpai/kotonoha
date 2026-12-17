@@ -1,11 +1,18 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
+mod gemini;
+mod groq;
 mod prompt;
 
 #[cfg(test)]
+use gemini::parse_gemini_response;
+pub use gemini::{GeminiAiService, GeminiRequestOptions};
+pub use groq::{GroqAiService, GroqRequestOptions};
+#[cfg(test)]
 use prompt::build_prompt;
-use prompt::{build_gemini_payload, clean_json_text};
+use prompt::clean_json_text;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AiAnalysisResult {
@@ -45,7 +52,26 @@ pub struct CardBatchInput<'a> {
     pub after_context: &'a [String],
 }
 
-pub struct GeminiAiService;
+pub fn build_http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+}
+
+pub(super) enum AttemptFailure {
+    Retryable { reason: String, error: String },
+    Fatal(anyhow::Error),
+}
+
+pub(super) struct DispatchEndpoints<'a> {
+    pub groq_base_url: &'a str,
+    pub gemini_base_url: &'a str,
+    pub groq_retry_delays: &'a [u64],
+    pub gemini_retry_delays: &'a [u64],
+    pub request_timeout: Duration,
+    pub buffer_warnings: bool,
+}
 
 pub struct UnifiedAiService;
 
@@ -72,37 +98,117 @@ impl UnifiedAiService {
         cards: &[CardBatchInput<'_>],
         buffer_warnings: bool,
     ) -> Result<BatchAnalysisOutcome> {
+        let endpoints = DispatchEndpoints {
+            groq_base_url: GroqAiService::DEFAULT_BASE_URL,
+            gemini_base_url: GeminiAiService::DEFAULT_BASE_URL,
+            groq_retry_delays: GroqAiService::DEFAULT_RETRY_DELAYS,
+            gemini_retry_delays: GeminiAiService::DEFAULT_RETRY_DELAYS,
+            request_timeout: GeminiAiService::DEFAULT_REQUEST_TIMEOUT,
+            buffer_warnings,
+        };
+        Self::analyze_with_endpoints(client, cfg, cards, &endpoints).await
+    }
+
+    pub(super) async fn analyze_with_endpoints(
+        client: &reqwest::Client,
+        cfg: &crate::config::AppConfig,
+        cards: &[CardBatchInput<'_>],
+        endpoints: &DispatchEndpoints<'_>,
+    ) -> Result<BatchAnalysisOutcome> {
         if cards.is_empty() {
             return Ok(BatchAnalysisOutcome {
                 results: Vec::new(),
-                model_used: cfg.ai.gemini_model.clone(),
+                model_used: cfg.ai.primary_provider_label(),
                 warnings: Vec::new(),
             });
         }
 
-        if let Some(ref api_key) = cfg.ai.gemini_api_key {
-            if cfg.ai.has_valid_gemini_key() {
-                let opts = GeminiRequestOptions {
-                    base_url: GeminiAiService::DEFAULT_BASE_URL,
-                    api_key,
-                    model: &cfg.ai.gemini_model,
-                    fallback_models: &cfg.ai.fallback_models,
-                    retry_delays: GeminiAiService::DEFAULT_RETRY_DELAYS,
-                    buffer_warnings,
-                };
-                return GeminiAiService::analyze_batch_internal(client, &opts, cards).await;
-            }
+        let mut fallback_warnings = Vec::new();
+        if let Some(outcome) =
+            try_groq_provider(client, cfg, cards, endpoints, &mut fallback_warnings).await?
+        {
+            return Ok(outcome);
         }
 
-        anyhow::bail!("No AI provider available (Gemini API key not configured or invalid)")
+        if let Some(mut outcome) = try_gemini_provider(client, cfg, cards, endpoints).await? {
+            if !fallback_warnings.is_empty() {
+                fallback_warnings.extend(outcome.warnings);
+                outcome.warnings = fallback_warnings;
+            }
+            return Ok(outcome);
+        }
+
+        anyhow::bail!("No AI provider available (set GROQ_API_KEY or GEMINI_API_KEY)")
     }
 }
 
-fn parse_gemini_response(body: serde_json::Value) -> Result<Vec<AiAnalysisResult>> {
-    let text = body["candidates"][0]["content"]["parts"][0]["text"]
-        .as_str()
-        .ok_or_else(|| anyhow::anyhow!("Invalid response structure from Gemini"))?;
+async fn try_groq_provider(
+    client: &reqwest::Client,
+    cfg: &crate::config::AppConfig,
+    cards: &[CardBatchInput<'_>],
+    endpoints: &DispatchEndpoints<'_>,
+    fallback_warnings: &mut Vec<String>,
+) -> Result<Option<BatchAnalysisOutcome>> {
+    let Some(ref groq_key) = cfg.ai.groq_api_key else {
+        return Ok(None);
+    };
+    if !cfg.ai.has_valid_groq_key() {
+        return Ok(None);
+    }
 
+    let groq_opts = GroqRequestOptions {
+        base_url: endpoints.groq_base_url,
+        api_key: groq_key,
+        model: &cfg.ai.groq_model,
+        retry_delays: endpoints.groq_retry_delays,
+        request_timeout: endpoints.request_timeout,
+        buffer_warnings: endpoints.buffer_warnings,
+    };
+    match GroqAiService::analyze_batch_internal(client, &groq_opts, cards).await {
+        Ok(outcome) => Ok(Some(outcome)),
+        Err(e) if !cfg.ai.has_valid_gemini_key() => Err(e),
+        Err(e) => {
+            let msg = format!(
+                " ⚠️ Groq ({}) failed ({e}). Falling back to Gemini ({})...",
+                cfg.ai.groq_model, cfg.ai.gemini_model
+            );
+            if endpoints.buffer_warnings {
+                fallback_warnings.push(msg);
+            } else {
+                eprintln!("{msg}");
+            }
+            Ok(None)
+        }
+    }
+}
+
+async fn try_gemini_provider(
+    client: &reqwest::Client,
+    cfg: &crate::config::AppConfig,
+    cards: &[CardBatchInput<'_>],
+    endpoints: &DispatchEndpoints<'_>,
+) -> Result<Option<BatchAnalysisOutcome>> {
+    let Some(ref api_key) = cfg.ai.gemini_api_key else {
+        return Ok(None);
+    };
+    if !cfg.ai.has_valid_gemini_key() {
+        return Ok(None);
+    }
+
+    let opts = GeminiRequestOptions {
+        base_url: endpoints.gemini_base_url,
+        api_key,
+        model: &cfg.ai.gemini_model,
+        fallback_models: &cfg.ai.fallback_models,
+        retry_delays: endpoints.gemini_retry_delays,
+        request_timeout: endpoints.request_timeout,
+        buffer_warnings: endpoints.buffer_warnings,
+    };
+    let outcome = GeminiAiService::analyze_batch_internal(client, &opts, cards).await?;
+    Ok(Some(outcome))
+}
+
+pub(super) fn parse_analysis_results(text: &str) -> Result<Vec<AiAnalysisResult>> {
     let cleaned = clean_json_text(text);
     let value: serde_json::Value = serde_json::from_str(&cleaned)?;
     let mut parsed: BatchAiAnalysisResponse = serde_json::from_value(value)?;
@@ -121,18 +227,20 @@ fn parse_gemini_response(body: serde_json::Value) -> Result<Vec<AiAnalysisResult
     Ok(parsed.results)
 }
 
-pub struct GeminiRequestOptions<'a> {
-    pub base_url: &'a str,
-    pub api_key: &'a str,
-    pub model: &'a str,
-    pub fallback_models: &'a [String],
-    pub retry_delays: &'a [u64],
-    pub buffer_warnings: bool,
-}
-
-enum AttemptFailure {
-    Retryable { reason: String, error: String },
-    Fatal(anyhow::Error),
+pub fn build_cache_model_order(ai_cfg: &crate::config::AiSettings) -> Vec<String> {
+    let mut models = Vec::new();
+    if ai_cfg.has_valid_groq_key() {
+        let groq = ai_cfg.groq_model.trim();
+        if !groq.is_empty() {
+            models.push(groq.to_string());
+        }
+    }
+    for model in build_model_rotation(&ai_cfg.gemini_model, &ai_cfg.fallback_models) {
+        if !models.iter().any(|existing| existing == &model) {
+            models.push(model);
+        }
+    }
+    models
 }
 
 /// Builds a deduplicated sequence of Gemini models starting with `primary`.
@@ -154,149 +262,18 @@ pub fn build_model_rotation(primary: &str, fallbacks: &[String]) -> Vec<String> 
     models
 }
 
-fn build_generate_url(base_url: &str, model: &str, api_key: &str) -> String {
-    format!(
-        "{}/v1beta/models/{}:generateContent?key={}",
-        base_url.trim_end_matches('/'),
-        urlencoding::encode(model),
-        urlencoding::encode(api_key)
-    )
-}
-
-async fn send_gemini_attempt(
-    client: &reqwest::Client,
-    url: &str,
-    payload: &serde_json::Value,
-    has_fallbacks: bool,
-) -> std::result::Result<Vec<AiAnalysisResult>, AttemptFailure> {
-    let resp = match client.post(url).json(payload).send().await {
-        Ok(r) => r,
-        Err(e) => {
-            return Err(AttemptFailure::Retryable {
-                reason: "Network error".to_string(),
-                error: e.to_string(),
-            });
-        }
-    };
-
-    if resp.status().is_success() {
-        let body: serde_json::Value = resp
-            .json()
-            .await
-            .map_err(|e| AttemptFailure::Fatal(e.into()))?;
-        return parse_gemini_response(body).map_err(AttemptFailure::Fatal);
-    }
-
-    let status = resp.status();
-    let err_text = resp.text().await.unwrap_or_default();
-    let is_rate_limit = status.as_u16() == 429;
-    let is_model_unavailable = status.as_u16() == 404 && has_fallbacks;
-    let error = if is_rate_limit {
-        "Gemini API rate limit exceeded (429 Too Many Requests)".to_string()
+pub(super) fn format_timeout(timeout: Duration) -> String {
+    let secs = timeout.as_secs();
+    if secs >= 1 && timeout.subsec_millis() == 0 {
+        format!("{secs}s")
     } else {
-        format!("Gemini API error ({status}): {err_text}")
-    };
-
-    if !is_rate_limit && !status.is_server_error() && !is_model_unavailable {
-        return Err(AttemptFailure::Fatal(anyhow::anyhow!("{error}")));
-    }
-
-    Err(AttemptFailure::Retryable {
-        reason: format!("{status}"),
-        error,
-    })
-}
-
-struct RetryLogContext<'a> {
-    attempt: usize,
-    delays: &'a [u64],
-    current_model: &'a str,
-    next_model: &'a str,
-    reason: &'a str,
-}
-
-async fn wait_for_retry(ctx: RetryLogContext<'_>, buffered_warnings: Option<&mut Vec<String>>) {
-    let Some(&delay) = ctx.delays.get(ctx.attempt - 1) else {
-        return;
-    };
-    let msg = format!(
-        " ⚠️ Gemini API request failed on {} ({}). Retrying with {} in {delay}s (attempt {}/{})...",
-        ctx.current_model,
-        ctx.reason,
-        ctx.next_model,
-        ctx.attempt,
-        ctx.delays.len()
-    );
-    if let Some(warnings) = buffered_warnings {
-        warnings.push(msg);
-    } else {
-        eprintln!("{msg}");
-    }
-    if delay > 0 {
-        tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
-    }
-}
-
-impl GeminiAiService {
-    pub const DEFAULT_RETRY_DELAYS: &'static [u64] = &[1, 2, 3, 4, 5];
-    pub const DEFAULT_BASE_URL: &'static str = "https://generativelanguage.googleapis.com";
-
-    pub async fn analyze_batch_internal(
-        client: &reqwest::Client,
-        opts: &GeminiRequestOptions<'_>,
-        cards: &[CardBatchInput<'_>],
-    ) -> Result<BatchAnalysisOutcome> {
-        if cards.is_empty() {
-            return Ok(BatchAnalysisOutcome {
-                results: Vec::new(),
-                model_used: opts.model.to_string(),
-                warnings: Vec::new(),
-            });
-        }
-
-        let models = build_model_rotation(opts.model, opts.fallback_models);
-        let payload = build_gemini_payload(cards);
-
-        let total_attempts = opts.retry_delays.len() + 1;
-        let mut last_error = String::new();
-        let mut warnings = Vec::new();
-
-        for attempt in 1..=total_attempts {
-            let current_model = &models[(attempt - 1) % models.len()];
-            let url = build_generate_url(opts.base_url, current_model, opts.api_key);
-
-            let (reason, error) =
-                match send_gemini_attempt(client, &url, &payload, models.len() > 1).await {
-                    Ok(results) => {
-                        return Ok(BatchAnalysisOutcome {
-                            results,
-                            model_used: current_model.clone(),
-                            warnings,
-                        })
-                    }
-                    Err(AttemptFailure::Fatal(err)) => return Err(err),
-                    Err(AttemptFailure::Retryable { reason, error }) => (reason, error),
-                };
-
-            last_error = error;
-            let next_model = &models[attempt % models.len()];
-            let buf = opts.buffer_warnings.then_some(&mut warnings);
-            wait_for_retry(
-                RetryLogContext {
-                    attempt,
-                    delays: opts.retry_delays,
-                    current_model,
-                    next_model,
-                    reason: &reason,
-                },
-                buf,
-            )
-            .await;
-        }
-
-        anyhow::bail!(last_error)
+        format!("{}ms", timeout.as_millis())
     }
 }
 
 #[cfg(test)]
+mod groq_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod timeout_tests;

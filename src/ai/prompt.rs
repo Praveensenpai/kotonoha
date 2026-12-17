@@ -38,6 +38,9 @@ Return ONLY a valid JSON object matching this exact schema:
 
 pub(super) fn clean_json_text(raw: &str) -> String {
     let mut s = raw.trim();
+    if let Some(end_think) = s.find("</think>") {
+        s = s[end_think + "</think>".len()..].trim();
+    }
     if s.starts_with("```json") {
         s = &s[7..];
     } else if s.starts_with("```") {
@@ -47,6 +50,30 @@ pub(super) fn clean_json_text(raw: &str) -> String {
         s = &s[..s.len() - 3];
     }
     s.trim().to_string()
+}
+
+pub(super) fn build_groq_payload(model: &str, cards: &[CardBatchInput<'_>]) -> serde_json::Value {
+    let cards_summary = format_cards_summary(cards);
+    let prompt = build_prompt(&cards_summary);
+    let mut payload = serde_json::json!({
+        "model": model,
+        "messages": [
+            {
+                "role": "system",
+                "content": "You are an expert Japanese linguist and lexicographer. Return ONLY a valid JSON object."
+            },
+            {
+                "role": "user",
+                "content": prompt
+            }
+        ],
+        "temperature": 0.2,
+        "response_format": { "type": "json_object" }
+    });
+    if model.to_ascii_lowercase().contains("qwen3") {
+        payload["reasoning_format"] = serde_json::json!("hidden");
+    }
+    payload
 }
 
 pub(super) fn build_gemini_payload(cards: &[CardBatchInput<'_>]) -> serde_json::Value {
