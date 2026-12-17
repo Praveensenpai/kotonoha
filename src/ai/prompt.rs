@@ -57,6 +57,7 @@ const GROQ_MAX_CANDIDATES: usize = 3;
 pub(super) fn build_groq_payload(model: &str, cards: &[CardBatchInput<'_>]) -> serde_json::Value {
     let cards_summary = format_cards_summary_compact(cards, GROQ_MAX_CANDIDATES);
     let prompt = build_prompt(&cards_summary);
+    let max_completion_tokens = (cards.len() * 140).clamp(250, 900);
     let mut payload = serde_json::json!({
         "model": model,
         "messages": [
@@ -70,10 +71,11 @@ pub(super) fn build_groq_payload(model: &str, cards: &[CardBatchInput<'_>]) -> s
             }
         ],
         "temperature": 0.2,
+        "max_completion_tokens": max_completion_tokens,
         "response_format": { "type": "json_object" }
     });
     if model.to_ascii_lowercase().contains("qwen3") {
-        payload["reasoning_format"] = serde_json::json!("hidden");
+        payload["reasoning_effort"] = serde_json::json!("none");
     }
     payload
 }

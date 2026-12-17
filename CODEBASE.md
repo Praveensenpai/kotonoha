@@ -28,7 +28,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn analyze_batch_internal (client : & reqwest :: Client , opts : & GeminiRequestOptions < '_ > , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
   ```
 
-### `src/ai/groq.rs` (Role: general, Lines: 208)
+### `src/ai/groq.rs` (Role: general, Lines: 238)
 - **Responsibility**: Core general logic in src/ai/groq.rs
 - **Imports**: use anyhow :: Result , use std :: collections :: VecDeque , use std :: time :: Duration , use super :: prompt :: build_groq_payload , use super :: { format_timeout , parse_analysis_results , AiAnalysisResult , BatchAnalysisOutcome , CardBatchInput , } 
 - **Types & Enums**:
@@ -41,11 +41,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn analyze_batch_internal (client : & reqwest :: Client , opts : & GroqRequestOptions < '_ > , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
   ```
 
-### `src/ai/groq_tests.rs` (Role: general, Lines: 230)
+### `src/ai/groq_tests.rs` (Role: general, Lines: 246)
 - **Responsibility**: Core general logic in src/ai/groq_tests.rs
 - **Imports**: use std :: time :: Duration , use tokio :: io :: { AsyncReadExt , AsyncWriteExt } , use super :: prompt :: { build_groq_payload , clean_json_text } , use super :: { CardBatchInput , DispatchEndpoints , GroqAiService , GroqRequestOptions , UnifiedAiService , } , use crate :: config :: AppConfig , use crate :: dict :: LookupResult 
 
-### `src/ai/prompt.rs` (Role: general, Lines: 201)
+### `src/ai/prompt.rs` (Role: general, Lines: 203)
 - **Responsibility**: Core general logic in src/ai/prompt.rs
 - **Imports**: use super :: CardBatchInput 
 
@@ -809,7 +809,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/session/ai_batch/waiter.rs
 - **Imports**: use crossterm :: event :: { self , Event , KeyCode , KeyEventKind , KeyModifiers } , use crossterm :: terminal :: { disable_raw_mode , enable_raw_mode } , use std :: io :: { IsTerminal , Write } , use std :: time :: { Duration , Instant } , use tokio :: task :: JoinHandle , use crate :: ai 
 
-### `src/session/ai_batch/worker.rs` (Role: general, Lines: 172)
+### `src/session/ai_batch/worker.rs` (Role: general, Lines: 179)
 - **Responsibility**: Core general logic in src/session/ai_batch/worker.rs
 - **Imports**: use anyhow :: Result , use std :: sync :: Arc , use tokio :: task :: JoinHandle , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , DictionaryService , LookupLimits } 
 

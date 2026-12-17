@@ -169,7 +169,7 @@ async fn try_groq_provider(
         Err(e) if !cfg.ai.has_valid_gemini_key() => Err(e),
         Err(e) => {
             let msg = format!(
-                " ⚠️ Groq ({}) failed ({e}). Falling back to Gemini ({})...",
+                " ⚠️ Groq ({}) skipped ({e}) — using Gemini ({}).",
                 cfg.ai.groq_model, cfg.ai.gemini_model
             );
             if endpoints.buffer_warnings {

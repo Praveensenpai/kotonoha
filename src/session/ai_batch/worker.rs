@@ -134,7 +134,7 @@ pub(super) fn spawn_ai_batch_task(
         };
         let configured_batch = params.cfg.ai.ai_batch_size.max(1);
         let ai_batch_size = if params.cfg.ai.has_valid_groq_key() {
-            configured_batch.min(8)
+            configured_batch.min(4)
         } else {
             configured_batch
         };
@@ -155,10 +155,17 @@ pub(super) fn spawn_ai_batch_task(
                     params.cfg.ai.promote_model(&outcome.model_used);
                     last_model_used = outcome.model_used;
                     all_results.append(&mut outcome.results);
-                    all_warnings.append(&mut outcome.warnings);
+                    for warning in outcome.warnings {
+                        if !all_warnings.contains(&warning) {
+                            all_warnings.push(warning);
+                        }
+                    }
                 }
                 Err(e) => {
-                    all_warnings.push(format!(" ⚠️ AI batch analysis error: {e}"));
+                    let msg = format!(" ⚠️ AI batch analysis error: {e}");
+                    if !all_warnings.contains(&msg) {
+                        all_warnings.push(msg);
+                    }
                 }
             }
         }

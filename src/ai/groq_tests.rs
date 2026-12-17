@@ -56,12 +56,28 @@ fn test_clean_json_text_strips_think_tags_and_fences() {
 }
 
 #[test]
-fn test_build_groq_payload_sets_json_and_hidden_reasoning_for_qwen3() {
+fn test_build_groq_payload_sets_json_and_non_thinking_for_qwen3() {
     let cards = [sample_card()];
     let payload = build_groq_payload("qwen/qwen3.8-27b", &cards);
     assert_eq!(payload["model"], "qwen/qwen3.8-27b");
     assert_eq!(payload["response_format"]["type"], "json_object");
-    assert_eq!(payload["reasoning_format"], "hidden");
+    assert_eq!(payload["reasoning_effort"], "none");
+    assert_eq!(payload["max_completion_tokens"], 250);
+}
+
+#[test]
+fn test_summarize_groq_error_is_concise_single_line() {
+    let otpm_body = r#"{"error":{"message":"Rate limit reached for model `qwen/qwen3.8-27b` in organization `org_123` service tier `on_demand` on output tokens per minute (OTPM): Limit 1000, Used 696, Requested 537.\nNeed more tokens? Upgrade at https://console.groq.com/settings/billing","type":"tokens","code":"rate_limit_exceeded"}}"#;
+    assert_eq!(
+        super::groq::summarize_groq_error(reqwest::StatusCode::TOO_MANY_REQUESTS, otpm_body),
+        "OTPM limit reached"
+    );
+
+    let itpm_body = r#"{"error":{"message":"Request too large on input tokens per minute (ITPM): Limit 7000, Requested 7910"}}"#;
+    assert_eq!(
+        super::groq::summarize_groq_error(reqwest::StatusCode::PAYLOAD_TOO_LARGE, itpm_body),
+        "ITPM limit reached"
+    );
 }
 
 #[tokio::test]
@@ -130,7 +146,7 @@ async fn test_unified_ai_uses_groq_first_and_falls_back_to_gemini() {
     assert!(fallback_outcome
         .warnings
         .iter()
-        .any(|w| w.contains("Falling back to Gemini")));
+        .any(|w| w.contains("using Gemini")));
     let _ = fail_groq_handle.await;
     let _ = gemini_handle.await;
 }

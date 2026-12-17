@@ -55,7 +55,12 @@ impl GroqAiService {
                     queue.push_front(right);
                     queue.push_front(left);
                     if !opts.buffer_warnings {
-                        eprintln!(" ✂ Groq payload exceeded token limit ({msg}); splitting {} cards into {}+{}...", slice.len(), left.len(), right.len());
+                        eprintln!(
+                            " ✂ Groq split {} cards into {}+{} ({msg})",
+                            slice.len(),
+                            left.len(),
+                            right.len()
+                        );
                     }
                 }
                 Err(GroqAttemptFailure::PayloadTooLarge(msg)) => anyhow::bail!(msg),
@@ -148,32 +153,57 @@ async fn send_groq_request(
 
     let status = resp.status();
     let err_text = resp.text().await.unwrap_or_default();
+    let summary = summarize_groq_error(status, &err_text);
     if status.as_u16() == 413 {
-        return Err(GroqAttemptFailure::PayloadTooLarge(format!(
-            "Groq API error ({status}): {err_text}"
-        )));
+        return Err(GroqAttemptFailure::PayloadTooLarge(summary));
     }
     if status.as_u16() == 429 && err_text.contains("rate_limit_exceeded") {
-        return Err(GroqAttemptFailure::Fatal(anyhow::anyhow!(
-            "Groq API token rate limit exceeded ({status}): {err_text}"
-        )));
+        return Err(GroqAttemptFailure::Fatal(anyhow::anyhow!("{summary}")));
     }
 
     let is_rate_limit = status.as_u16() == 429;
-    let error = if is_rate_limit {
-        "Groq API rate limit exceeded (429 Too Many Requests)".to_string()
-    } else {
-        format!("Groq API error ({status}): {err_text}")
-    };
-
     if !is_rate_limit && !status.is_server_error() {
-        return Err(GroqAttemptFailure::Fatal(anyhow::anyhow!("{error}")));
+        return Err(GroqAttemptFailure::Fatal(anyhow::anyhow!("{summary}")));
     }
 
     Err(GroqAttemptFailure::Retryable {
-        reason: format!("{status}"),
-        error,
+        reason: summary.clone(),
+        error: summary,
     })
+}
+
+pub(super) fn summarize_groq_error(status: reqwest::StatusCode, raw_body: &str) -> String {
+    let parsed_msg = serde_json::from_str::<serde_json::Value>(raw_body)
+        .ok()
+        .and_then(|v| v["error"]["message"].as_str().map(str::to_string))
+        .unwrap_or_else(|| raw_body.trim().to_string());
+
+    if parsed_msg.contains("OTPM") {
+        return "OTPM limit reached".to_string();
+    }
+    if parsed_msg.contains("ITPM") {
+        return "ITPM limit reached".to_string();
+    }
+    if status.as_u16() == 429 {
+        return "rate limit 429".to_string();
+    }
+    if status.as_u16() == 413 {
+        return "payload too large 413".to_string();
+    }
+
+    let first_line = parsed_msg
+        .lines()
+        .next()
+        .unwrap_or("")
+        .split(". Need more tokens?")
+        .next()
+        .unwrap_or("")
+        .trim();
+    if first_line.is_empty() {
+        return format!("HTTP {}", status.as_u16());
+    }
+    let truncated: String = first_line.chars().take(80).collect();
+    format!("HTTP {}: {truncated}", status.as_u16())
 }
 
 fn parse_groq_response(body: serde_json::Value) -> Result<Vec<AiAnalysisResult>> {
