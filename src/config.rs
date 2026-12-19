@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 mod ai;
 
-pub use ai::{current_utc_date, AiProvider, AiSettings};
+pub use ai::AiSettings;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnkiSettings {
@@ -211,15 +211,6 @@ impl AppConfig {
                 cfg.db_path = new_db;
                 let _ = cfg.save();
             }
-            if cfg.ai.cloudflare_account_id.is_none() {
-                cfg.ai.cloudflare_account_id = std::env::var("CLOUDFLARE_ACCOUNT_ID").ok();
-            }
-            if cfg.ai.cloudflare_api_token.is_none() {
-                cfg.ai.cloudflare_api_token = std::env::var("CLOUDFLARE_API_TOKEN").ok();
-            }
-            if cfg.ai.groq_api_key.is_none() {
-                cfg.ai.groq_api_key = std::env::var("GROQ_API_KEY").ok();
-            }
             if cfg.ai.gemini_api_key.is_none() {
                 cfg.ai.gemini_api_key = std::env::var("GEMINI_API_KEY").ok();
             }
@@ -249,10 +240,6 @@ impl AppConfig {
         Self::persist_ai_model_order_in_dir(&default_config_dir(), winning_model)
     }
 
-    pub fn persist_cloudflare_exhausted_today() -> Result<bool> {
-        Self::persist_cloudflare_exhausted_in_dir(&default_config_dir(), &current_utc_date())
-    }
-
     fn load_disk_config_without_env_keys(config_dir: &std::path::Path) -> Result<AppConfig> {
         let config_file = config_dir.join("config.toml");
         if config_file.exists() {
@@ -261,9 +248,6 @@ impl AppConfig {
         } else {
             Ok(AppConfig {
                 ai: AiSettings {
-                    cloudflare_account_id: None,
-                    cloudflare_api_token: None,
-                    groq_api_key: None,
                     gemini_api_key: None,
                     ..AiSettings::default()
                 },
@@ -278,18 +262,6 @@ impl AppConfig {
     ) -> Result<bool> {
         let mut cfg = Self::load_disk_config_without_env_keys(config_dir)?;
         if !cfg.ai.promote_model(winning_model) {
-            return Ok(false);
-        }
-        cfg.save_to_dir(config_dir)?;
-        Ok(true)
-    }
-
-    fn persist_cloudflare_exhausted_in_dir(
-        config_dir: &std::path::Path,
-        utc_date: &str,
-    ) -> Result<bool> {
-        let mut cfg = Self::load_disk_config_without_env_keys(config_dir)?;
-        if !cfg.ai.mark_cloudflare_exhausted_on(utc_date) {
             return Ok(false);
         }
         cfg.save_to_dir(config_dir)?;

@@ -126,11 +126,6 @@ async fn prepare_ai_batch_with_mode(
 }
 
 fn record_provider_state(cfg: &mut AppConfig, outcome: &ai::BatchAnalysisOutcome) {
-    if outcome.cloudflare_quota_exhausted && cfg.ai.mark_cloudflare_exhausted_today() {
-        if let Err(e) = AppConfig::persist_cloudflare_exhausted_today() {
-            eprintln!(" ⚠️ Could not persist Cloudflare quota state: {e}");
-        }
-    }
     if !outcome.results.is_empty() {
         record_winning_model(cfg, &outcome.model_used);
     }

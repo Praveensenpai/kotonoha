@@ -41,10 +41,8 @@ fn print_service_status(cfg: &AppConfig, anki_connected: bool, unsynced_count: u
         let chain = cfg.ai.provider_chain_labels();
         if chain.is_empty() {
             println!(
-                " {}  AI API key not set — AI disambiguation & translations disabled.\n    Set {}, {}, or {} env var or run {} to configure.",
+                " {}  AI API key not set — AI disambiguation & translations disabled.\n    Set {} env var or run {} to configure.",
                 style("⚠").yellow().bold(),
-                style("CLOUDFLARE_API_TOKEN").yellow().bold(),
-                style("GROQ_API_KEY").yellow().bold(),
                 style("GEMINI_API_KEY").yellow().bold(),
                 style("kotonoha --config").cyan()
             );

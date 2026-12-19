@@ -4,10 +4,7 @@ use inquire::{Select, Text};
 
 mod ai;
 
-use ai::{
-    edit_cloudflare_credentials, edit_cloudflare_model, edit_groq_model, edit_primary_provider,
-    print_ai_config, short_key_preview,
-};
+use ai::{print_ai_config, short_key_preview};
 
 pub fn show_config(cfg: &crate::config::AppConfig) {
     let cyan = Style::new().cyan().bold();
@@ -96,16 +93,6 @@ pub fn configure_interactive(cfg: &mut crate::config::AppConfig) -> Result<()> {
     let green = Style::new().green().bold();
 
     loop {
-        let cf_display = short_key_preview(
-            cfg.ai.has_valid_cloudflare_key(),
-            cfg.ai.cloudflare_api_token.as_deref(),
-            4,
-        );
-        let groq_key_display = short_key_preview(
-            cfg.ai.has_valid_groq_key(),
-            cfg.ai.groq_api_key.as_deref(),
-            4,
-        );
         let key_display = short_key_preview(
             cfg.ai.has_valid_gemini_key(),
             cfg.ai.gemini_api_key.as_deref(),
@@ -126,23 +113,6 @@ pub fn configure_interactive(cfg: &mut crate::config::AppConfig) -> Result<()> {
             format!(
                 "💾  Max Cached Cards           [Current: {}]",
                 cfg.max_cached_cards
-            ),
-            format!(
-                "🎯  Primary AI Provider      [Current: {}]",
-                cfg.ai.primary_provider.as_str()
-            ),
-            format!("☁️  Cloudflare Auth          [Current: {}]", cf_display),
-            format!(
-                "☁️  Cloudflare Model         [Current: {}]",
-                cfg.ai.cloudflare_model
-            ),
-            format!(
-                "🔑  Groq API Key             [Current: {}]",
-                groq_key_display
-            ),
-            format!(
-                "🚀  Groq Model               [Current: {}]",
-                cfg.ai.groq_model
             ),
             format!("🔑  Gemini API Key           [Current: {}]", key_display),
             format!(
@@ -207,24 +177,6 @@ pub fn configure_interactive(cfg: &mut crate::config::AppConfig) -> Result<()> {
                 cfg.max_cached_cards = num;
                 println!(" ✔ Max cached cards set to {}", cyan.apply_to(num));
             }
-        } else if choice.contains("Primary AI Provider") {
-            edit_primary_provider(cfg, &cyan)?;
-        } else if choice.contains("Cloudflare Auth") {
-            edit_cloudflare_credentials(cfg)?;
-        } else if choice.contains("Cloudflare Model") {
-            edit_cloudflare_model(cfg, &cyan)?;
-        } else if choice.contains("Groq API Key") {
-            let current_key = cfg.ai.groq_api_key.clone().unwrap_or_default();
-            let input = Text::new("Enter Groq API key:")
-                .with_default(&current_key)
-                .prompt()?;
-            let trimmed = input.trim();
-            if !trimmed.is_empty() {
-                cfg.ai.groq_api_key = Some(trimmed.to_string());
-                println!(" ✔ Groq API key updated.");
-            }
-        } else if choice.contains("Groq Model") {
-            edit_groq_model(cfg, &cyan)?;
         } else if choice.contains("Gemini API Key") {
             let current_key = cfg.ai.gemini_api_key.clone().unwrap_or_default();
             let input = Text::new("Enter Gemini API key:")

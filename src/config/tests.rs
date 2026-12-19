@@ -51,43 +51,26 @@ fn persist_ai_model_order_updates_disk_config() {
 }
 
 #[test]
-fn primary_provider_and_cloudflare_exhaustion_persist_and_reset_next_utc_day() {
-    let temp_dir =
-        std::env::temp_dir().join(format!("kotonoha_cf_quota_test_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&temp_dir);
+fn legacy_config_with_groq_and_cloudflare_fields_still_loads_gemini() {
+    let legacy_toml = r#"
+media_dir = "/tmp/media"
+db_path = "/tmp/kotonoha.db"
 
-    let mut ai = AiSettings {
-        primary_provider: AiProvider::Groq,
-        cloudflare_account_id: Some("acct".to_string()),
-        cloudflare_api_token: Some("tok".to_string()),
-        groq_api_key: Some("gsk".to_string()),
-        gemini_api_key: Some("gem".to_string()),
-        ..AiSettings::default()
-    };
-    assert_eq!(
-        ai.active_providers(),
-        vec![AiProvider::Groq, AiProvider::Cloudflare, AiProvider::Gemini]
-    );
+[ai]
+enable_ai = true
+primary_provider = "groq"
+cloudflare_account_id = "acct"
+cloudflare_api_token = "tok"
+cloudflare_model = "@cf/qwen/qwen3.8-27b"
+groq_api_key = "gsk_old"
+groq_model = "qwen/qwen3.8-27b"
+gemini_api_key = "AIza_test_key"
+gemini_model = "gemini-3.5-flash-lite"
+"#;
 
-    ai.primary_provider = AiProvider::Cloudflare;
-    assert_eq!(
-        ai.active_providers(),
-        vec![AiProvider::Cloudflare, AiProvider::Groq, AiProvider::Gemini]
-    );
-
-    assert!(AppConfig::persist_cloudflare_exhausted_in_dir(&temp_dir, "2026-12-17").unwrap());
-    assert!(!AppConfig::persist_cloudflare_exhausted_in_dir(&temp_dir, "2026-12-17").unwrap());
-
-    let saved: AppConfig = toml::from_str(
-        &std::fs::read_to_string(temp_dir.join("config.toml")).expect("read saved config"),
-    )
-    .expect("parse saved config");
-    assert_eq!(
-        saved.ai.cloudflare_exhausted_utc_date.as_deref(),
-        Some("2026-12-17")
-    );
-    assert!(saved.ai.is_cloudflare_exhausted_on("2026-12-17"));
-    assert!(!saved.ai.is_cloudflare_exhausted_on("2026-12-18"));
-
-    let _ = std::fs::remove_dir_all(&temp_dir);
+    let parsed: AppConfig = toml::from_str(legacy_toml).expect("legacy config must deserialize");
+    assert!(parsed.ai.enable_ai);
+    assert_eq!(parsed.ai.gemini_api_key.as_deref(), Some("AIza_test_key"));
+    assert_eq!(parsed.ai.gemini_model, "gemini-3.5-flash-lite");
+    assert!(parsed.ai.has_valid_api_key());
 }

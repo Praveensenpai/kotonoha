@@ -15,24 +15,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 
 ## 3. Module & Interface Skeleton
 
-### `src/ai/cloudflare.rs` (Role: general, Lines: 219)
-- **Responsibility**: Core general logic in src/ai/cloudflare.rs
-- **Imports**: use anyhow :: Result , use std :: time :: Duration , use super :: prompt :: build_cloudflare_payload , use super :: { format_timeout , parse_analysis_results , AiAnalysisResult , AttemptFailure , BatchAnalysisOutcome , CardBatchInput , } 
-- **Types & Enums**:
-  ```rust
-  pub struct CloudflareAiService
-  pub struct CloudflareRequestOptions
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  async fn analyze_batch_internal (client : & reqwest :: Client , opts : & CloudflareRequestOptions < '_ > , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
-  ```
-
-### `src/ai/cloudflare_tests.rs` (Role: general, Lines: 249)
-- **Responsibility**: Core general logic in src/ai/cloudflare_tests.rs
-- **Imports**: use std :: time :: Duration , use tokio :: io :: { AsyncReadExt , AsyncWriteExt } , use super :: cloudflare :: summarize_cloudflare_error , use super :: prompt :: build_cloudflare_payload , use super :: { CardBatchInput , DispatchEndpoints , UnifiedAiService } , use crate :: config :: AppConfig 
-
-### `src/ai/gemini.rs` (Role: general, Lines: 219)
+### `src/ai/gemini.rs` (Role: general, Lines: 217)
 - **Responsibility**: Core general logic in src/ai/gemini.rs
 - **Imports**: use anyhow :: Result , use std :: time :: Duration , use super :: prompt :: build_gemini_payload , use super :: { build_model_rotation , format_timeout , parse_analysis_results , AiAnalysisResult , AttemptFailure , BatchAnalysisOutcome , CardBatchInput , } 
 - **Types & Enums**:
@@ -45,24 +28,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn analyze_batch_internal (client : & reqwest :: Client , opts : & GeminiRequestOptions < '_ > , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
   ```
 
-### `src/ai/groq.rs` (Role: general, Lines: 240)
-- **Responsibility**: Core general logic in src/ai/groq.rs
-- **Imports**: use anyhow :: Result , use std :: collections :: VecDeque , use std :: time :: Duration , use super :: prompt :: build_groq_payload , use super :: { format_timeout , parse_analysis_results , AiAnalysisResult , BatchAnalysisOutcome , CardBatchInput , } 
-- **Types & Enums**:
-  ```rust
-  pub struct GroqAiService
-  pub struct GroqRequestOptions
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  async fn analyze_batch_internal (client : & reqwest :: Client , opts : & GroqRequestOptions < '_ > , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
-  ```
-
-### `src/ai/groq_tests.rs` (Role: general, Lines: 250)
-- **Responsibility**: Core general logic in src/ai/groq_tests.rs
-- **Imports**: use std :: time :: Duration , use tokio :: io :: { AsyncReadExt , AsyncWriteExt } , use super :: prompt :: { build_groq_payload , clean_json_text } , use super :: { CardBatchInput , DispatchEndpoints , GroqAiService , GroqRequestOptions , UnifiedAiService , } , use crate :: config :: AppConfig , use crate :: dict :: LookupResult 
-
-### `src/ai/prompt.rs` (Role: general, Lines: 232)
+### `src/ai/prompt.rs` (Role: general, Lines: 121)
 - **Responsibility**: Core general logic in src/ai/prompt.rs
 - **Imports**: use super :: CardBatchInput 
 
@@ -74,9 +40,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/ai/timeout_tests.rs
 - **Imports**: use std :: time :: Duration , use tokio :: io :: { AsyncReadExt , AsyncWriteExt } , use super :: { CardBatchInput , GeminiAiService , GeminiRequestOptions } 
 
-### `src/ai.rs` (Role: general, Lines: 345)
+### `src/ai.rs` (Role: general, Lines: 167)
 - **Responsibility**: Core general logic in src/ai.rs
-- **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , use std :: time :: Duration , pub use cloudflare :: { CloudflareAiService , CloudflareRequestOptions } , # [cfg (test)] use gemini :: parse_gemini_response , pub use gemini :: { GeminiAiService , GeminiRequestOptions } , pub use groq :: { GroqAiService , GroqRequestOptions } , # [cfg (test)] use prompt :: build_prompt , use prompt :: clean_json_text 
+- **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , use std :: time :: Duration , # [cfg (test)] use gemini :: parse_gemini_response , pub use gemini :: { GeminiAiService , GeminiRequestOptions } , # [cfg (test)] use prompt :: build_prompt , use prompt :: clean_json_text 
 - **Types & Enums**:
   ```rust
   pub struct AiAnalysisResult
@@ -246,7 +212,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn is_bundle_dir (path : & Path) -> bool
   ```
 
-### `src/commands/backfill.rs` (Role: general, Lines: 133)
+### `src/commands/backfill.rs` (Role: general, Lines: 130)
 - **Responsibility**: Core general logic in src/commands/backfill.rs
 - **Imports**: use anyhow :: Result , use console :: style , use crate :: ai :: { CardBatchInput , UnifiedAiService } , use crate :: config :: AppConfig , use crate :: db :: cards :: MinedCard , use crate :: db :: Database , use crate :: dict :: LookupResult 
 - **Public Functions & Signatures**:
@@ -341,42 +307,29 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn handle_cli_flag (arg : & str) -> Result < bool >
   ```
 
-### `src/config/ai.rs` (Role: general, Lines: 242)
+### `src/config/ai.rs` (Role: general, Lines: 115)
 - **Responsibility**: Core general logic in src/config/ai.rs
 - **Imports**: use serde :: { Deserialize , Serialize } 
 - **Types & Enums**:
   ```rust
-  pub enum AiProvider
   pub struct AiSettings
   ```
 - **Public Functions & Signatures**:
   ```rust
-  fn as_str (self) -> & 'static str
-  fn current_utc_date () -> String
   fn has_valid_api_key (& self) -> bool
-  fn has_valid_cloudflare_key (& self) -> bool
-  fn is_cloudflare_exhausted_on (& self , utc_date : & str) -> bool
-  fn is_cloudflare_exhausted_today (& self) -> bool
-  fn is_cloudflare_ready (& self) -> bool
-  fn mark_cloudflare_exhausted_on (& mut self , utc_date : & str) -> bool
-  fn mark_cloudflare_exhausted_today (& mut self) -> bool
-  fn has_valid_groq_key (& self) -> bool
   fn has_valid_gemini_key (& self) -> bool
-  fn provider_dispatch_order (& self) -> [AiProvider ; 3]
-  fn active_providers (& self) -> Vec < AiProvider >
-  fn provider_label (& self , provider : AiProvider) -> String
   fn primary_provider_label (& self) -> String
   fn provider_chain_labels (& self) -> Vec < String >
   fn promote_model (& mut self , winning_model : & str) -> bool
   ```
 
-### `src/config/tests.rs` (Role: general, Lines: 93)
+### `src/config/tests.rs` (Role: general, Lines: 76)
 - **Responsibility**: Core general logic in src/config/tests.rs
 - **Imports**: use super :: * 
 
-### `src/config.rs` (Role: general, Lines: 301)
+### `src/config.rs` (Role: general, Lines: 273)
 - **Responsibility**: Core general logic in src/config.rs
-- **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , use std :: path :: PathBuf , pub use ai :: { current_utc_date , AiProvider , AiSettings } 
+- **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , use std :: path :: PathBuf , pub use ai :: AiSettings 
 - **Types & Enums**:
   ```rust
   pub struct AnkiSettings
@@ -391,7 +344,6 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn load () -> Result < Self >
   fn save (& self) -> Result < () >
   fn persist_ai_model_order (winning_model : & str) -> Result < bool >
-  fn persist_cloudflare_exhausted_today () -> Result < bool >
   ```
 
 ### `src/db/bundles.rs` (Role: general, Lines: 115)
@@ -620,7 +572,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub struct LookupResult
   ```
 
-### `src/main.rs` (Role: general, Lines: 337)
+### `src/main.rs` (Role: general, Lines: 335)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use anyhow :: Result , use config :: AppConfig , use console :: style , use db :: Database , use dict :: DictionaryService , use srt :: parse_subtitle , use std :: path :: { Path , PathBuf } , use ui :: TerminalUi 
 
@@ -841,7 +793,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn remove_entries (path : & Path , indices_to_remove : & [usize]) -> Result < () >
   ```
 
-### `src/session/ai_batch/tests.rs` (Role: general, Lines: 208)
+### `src/session/ai_batch/tests.rs` (Role: general, Lines: 206)
 - **Responsibility**: Core general logic in src/session/ai_batch/tests.rs
 - **Imports**: use std :: path :: PathBuf , use std :: sync :: Arc , use std :: time :: { Duration , Instant } , use super :: { collect_ai_results , finalize_or_abort_prefetched , prepare_ai_batch_background , waiter :: { classify_wait_key , WaitKeyAction } , AiBatchPreparation , AiCollectOutcome , } , use crate :: ai :: { AiAnalysisResult , BatchAnalysisOutcome } , use crate :: config :: AppConfig , use crate :: db :: { Database , GetCachedAiParams } , use crate :: miner :: CandidateSentence , use crate :: srt :: SubtitleSentence , use crossterm :: event :: { KeyCode , KeyModifiers } 
 
@@ -849,11 +801,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/session/ai_batch/waiter.rs
 - **Imports**: use crossterm :: event :: { self , Event , KeyCode , KeyEventKind , KeyModifiers } , use crossterm :: terminal :: { disable_raw_mode , enable_raw_mode } , use std :: io :: { IsTerminal , Write } , use std :: time :: { Duration , Instant } , use tokio :: task :: JoinHandle , use crate :: ai 
 
-### `src/session/ai_batch/worker.rs` (Role: general, Lines: 237)
+### `src/session/ai_batch/worker.rs` (Role: general, Lines: 210)
 - **Responsibility**: Core general logic in src/session/ai_batch/worker.rs
-- **Imports**: use anyhow :: Result , use std :: sync :: atomic :: { AtomicBool , Ordering } , use std :: sync :: Arc , use tokio :: task :: JoinHandle , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , DictionaryService , LookupLimits } 
+- **Imports**: use anyhow :: Result , use std :: sync :: Arc , use tokio :: task :: JoinHandle , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , DictionaryService , LookupLimits } 
 
-### `src/session/ai_batch.rs` (Role: general, Lines: 299)
+### `src/session/ai_batch.rs` (Role: general, Lines: 294)
 - **Responsibility**: Core general logic in src/session/ai_batch.rs
 - **Imports**: use anyhow :: Result , use std :: collections :: HashMap , use std :: sync :: Arc , use tokio :: task :: JoinHandle , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: miner :: CandidateSentence , use waiter :: { wait_for_ai_task , WaitOutcome } , use worker :: { spawn_ai_batch_task , AiTaskParams } 
 - **Types & Enums**:
@@ -1032,13 +984,13 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn run_card_dashboard (mut p : DashboardParams < '_ >) -> Result < DashboardAction >
   ```
 
-### `src/ui/config_menu/ai.rs` (Role: tui, Lines: 162)
+### `src/ui/config_menu/ai.rs` (Role: tui, Lines: 44)
 - **Responsibility**: Core tui logic in src/ui/config_menu/ai.rs
-- **Imports**: use anyhow :: Result , use console :: Style , use inquire :: { Select , Text } , use crate :: config :: AppConfig 
+- **Imports**: use console :: Style , use crate :: config :: AppConfig 
 
-### `src/ui/config_menu.rs` (Role: tui, Lines: 347)
+### `src/ui/config_menu.rs` (Role: tui, Lines: 299)
 - **Responsibility**: Core tui logic in src/ui/config_menu.rs
-- **Imports**: use anyhow :: Result , use console :: Style , use inquire :: { Select , Text } , use ai :: { edit_cloudflare_credentials , edit_cloudflare_model , edit_groq_model , edit_primary_provider , print_ai_config , short_key_preview , } 
+- **Imports**: use anyhow :: Result , use console :: Style , use inquire :: { Select , Text } , use ai :: { print_ai_config , short_key_preview } 
 - **Public Functions & Signatures**:
   ```rust
   fn show_config (cfg : & crate :: config :: AppConfig)

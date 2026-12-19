@@ -31,21 +31,9 @@ anki_deck_name = "日本語::Mining"
 max_definition_senses = 3
 max_glosses_per_sense = 4
 
-# AI Context Disambiguation & Gloss Generation
+# AI Context Disambiguation & Gloss Generation (Google Gemini)
 [ai]
 enable_ai = true
-primary_provider = "groq"  # "groq", "cloudflare", or "gemini"
-
-# 1st Primary AI Provider: Cloudflare Workers AI (10K free neurons/day; falls back to Groq -> Gemini)
-cloudflare_account_id = "your_cloudflare_account_id"  # Or set CLOUDFLARE_ACCOUNT_ID env var
-cloudflare_api_token = "your_cloudflare_api_token"  # Or set CLOUDFLARE_API_TOKEN env var
-cloudflare_model = "@cf/qwen/qwen3.8-27b"
-
-# 2nd AI Provider: Groq (fast inference; falls back automatically to Gemini on error/rate limit)
-groq_api_key = "your_groq_api_key_here"  # Or set GROQ_API_KEY environment variable
-groq_model = "qwen/qwen3.8-27b"
-
-# Fallback AI Provider: Google Gemini (free-tier primary + retry fallback rotation)
 gemini_api_key = "your_api_key_here"  # Or set GEMINI_API_KEY environment variable
 gemini_model = "gemini-3.5-flash-lite"
 fallback_models = [

@@ -1,5 +1,4 @@
 use anyhow::Result;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::task::JoinHandle;
 
@@ -127,29 +126,20 @@ struct ChunkRunner {
     client: Arc<reqwest::Client>,
     db: Database,
     sem: Arc<tokio::sync::Semaphore>,
-    cf_exhausted: Arc<AtomicBool>,
 }
 
 async fn run_single_chunk(
     chunk: Vec<CardTarget>,
-    mut runner: ChunkRunner,
+    runner: ChunkRunner,
 ) -> Result<ai::BatchAnalysisOutcome> {
     let _permit = runner.sem.acquire().await;
-    if runner.cf_exhausted.load(Ordering::Relaxed) {
-        runner.cfg.ai.mark_cloudflare_exhausted_today();
-    }
     let limits = LookupLimits {
         max_senses: runner.cfg.dict.max_definition_senses,
         max_glosses: runner.cfg.dict.max_glosses_per_sense,
     };
     let owned = resolve_chunk_inputs(&chunk, &runner.client, &runner.db, limits).await;
     let inputs = build_card_inputs(&owned);
-    let outcome =
-        ai::UnifiedAiService::analyze_batch_quiet(&runner.client, &runner.cfg, &inputs).await?;
-    if outcome.cloudflare_quota_exhausted {
-        runner.cf_exhausted.store(true, Ordering::Relaxed);
-    }
-    Ok(outcome)
+    ai::UnifiedAiService::analyze_batch_quiet(&runner.client, &runner.cfg, &inputs).await
 }
 
 fn push_unique_warning(all_warnings: &mut Vec<String>, warning: String) {
@@ -162,14 +152,12 @@ async fn collect_chunk_handles(
     handles: Vec<JoinHandle<Result<ai::BatchAnalysisOutcome>>>,
     cfg: &mut AppConfig,
     last_model_used: &mut String,
-) -> (Vec<ai::AiAnalysisResult>, Vec<String>, bool) {
+) -> (Vec<ai::AiAnalysisResult>, Vec<String>) {
     let mut all_results = Vec::new();
     let mut all_warnings = Vec::new();
-    let mut cf_exhausted = false;
     for handle in handles {
         match handle.await {
             Ok(Ok(mut outcome)) => {
-                cf_exhausted |= outcome.cloudflare_quota_exhausted;
                 cfg.ai.promote_model(&outcome.model_used);
                 *last_model_used = outcome.model_used;
                 all_results.append(&mut outcome.results);
@@ -186,29 +174,16 @@ async fn collect_chunk_handles(
             }
         }
     }
-    (all_results, all_warnings, cf_exhausted)
+    (all_results, all_warnings)
 }
 
 pub(super) fn spawn_ai_batch_task(
     mut params: AiTaskParams,
 ) -> JoinHandle<Result<ai::BatchAnalysisOutcome>> {
     tokio::spawn(async move {
-        let primary = params.cfg.ai.active_providers().into_iter().next();
-        let has_cf_primary = primary == Some(crate::config::AiProvider::Cloudflare);
-        let has_groq_primary = primary == Some(crate::config::AiProvider::Groq);
         let mut last_model_used = params.cfg.ai.primary_provider_label();
-        let configured_batch = params.cfg.ai.ai_batch_size.max(1);
-        let ai_batch_size = if has_cf_primary || has_groq_primary {
-            configured_batch.min(4)
-        } else {
-            configured_batch
-        };
-        let chunk_sem = Arc::new(tokio::sync::Semaphore::new(if has_cf_primary {
-            3
-        } else {
-            1
-        }));
-        let cf_exhausted_flag = Arc::new(AtomicBool::new(false));
+        let ai_batch_size = params.cfg.ai.ai_batch_size.max(1);
+        let chunk_sem = Arc::new(tokio::sync::Semaphore::new(1));
         let handles = params
             .card_targets
             .chunks(ai_batch_size)
@@ -218,20 +193,18 @@ pub(super) fn spawn_ai_batch_task(
                     client: Arc::clone(&params.client),
                     db: params.db.clone(),
                     sem: Arc::clone(&chunk_sem),
-                    cf_exhausted: Arc::clone(&cf_exhausted_flag),
                 };
                 tokio::spawn(run_single_chunk(chunk.to_vec(), runner))
             })
             .collect();
 
-        let (all_results, all_warnings, cf_exhausted) =
+        let (all_results, all_warnings) =
             collect_chunk_handles(handles, &mut params.cfg, &mut last_model_used).await;
 
         Ok(ai::BatchAnalysisOutcome {
             results: all_results,
             model_used: last_model_used,
             warnings: all_warnings,
-            cloudflare_quota_exhausted: cf_exhausted,
         })
     })
 }

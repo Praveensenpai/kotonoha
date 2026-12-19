@@ -39,9 +39,6 @@ async fn translate_chunk(
     let batch_inputs = build_batch_inputs(chunk, &empty_lookup, &empty_ctx);
 
     let outcome = UnifiedAiService::analyze_batch(client, cfg, &batch_inputs).await?;
-    if outcome.cloudflare_quota_exhausted && cfg.ai.mark_cloudflare_exhausted_today() {
-        let _ = AppConfig::persist_cloudflare_exhausted_today();
-    }
     if !outcome.results.is_empty() && cfg.ai.promote_model(&outcome.model_used) {
         if let Err(e) = AppConfig::persist_ai_model_order(&outcome.model_used) {
             eprintln!(" ⚠️ Could not persist Gemini model preference: {e}");
