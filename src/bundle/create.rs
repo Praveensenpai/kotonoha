@@ -218,15 +218,26 @@ pub async fn create_bundle(
         }
     };
 
-    // Step 3: Copy subtitle file & write manifest
-    let sub_ext = subtitle_path
+    // Step 3: Copy subtitle file (or OCR'd SRT for .sup) & write manifest
+    let raw_ext = subtitle_path
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or("srt");
-    let sub_filename = format!("subtitles.{}", sub_ext);
+    let is_sup = raw_ext.eq_ignore_ascii_case("sup");
+    let sub_filename = if is_sup {
+        "subtitles.srt".to_string()
+    } else {
+        format!("subtitles.{}", raw_ext)
+    };
     let sub_dest = temp_dir.join(&sub_filename);
-    std::fs::copy(subtitle_path, &sub_dest)
-        .with_context(|| "Failed to copy subtitle into bundle")?;
+    if is_sup {
+        let srt_text = crate::srt::format_sentences_as_srt(&sentences);
+        std::fs::write(&sub_dest, srt_text)
+            .with_context(|| "Failed to write OCR subtitle into bundle")?;
+    } else {
+        std::fs::copy(subtitle_path, &sub_dest)
+            .with_context(|| "Failed to copy subtitle into bundle")?;
+    }
 
     let manifest = BundleManifest {
         version: 1,

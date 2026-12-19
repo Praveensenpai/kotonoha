@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use super::archive::package_bundle_archive;
 use super::fingerprint::compute_subtitle_fingerprint;
 use super::{get_bundles_cache_dir, BundleManifest};
-use crate::srt::parse_subtitle;
+use crate::srt::{format_sentences_as_srt, parse_subtitle};
 
 struct TempDirGuard(PathBuf);
 
@@ -33,13 +33,20 @@ fn update_manifest(
     new_sub_path: &Path,
     sentence_count: usize,
     new_fp: &str,
-) -> Result<String> {
+) -> Result<(String, String)> {
     let manifest_data = std::fs::read_to_string(manifest_path)
         .with_context(|| format!("Failed to read manifest at {}", manifest_path.display()))?;
     let mut manifest: BundleManifest = serde_json::from_str(&manifest_data)
         .with_context(|| "Failed to parse manifest.json inside bundle")?;
 
-    let sub_filename = manifest.subtitle_file.clone();
+    let old_sub_filename = manifest.subtitle_file.clone();
+    let is_sup = new_sub_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("sup"));
+    if is_sup {
+        manifest.subtitle_file = "subtitles.srt".to_string();
+    }
     manifest.sentence_count = sentence_count;
     manifest.subtitle_fingerprint = Some(new_fp.to_string());
     if let Some(name) = new_sub_path.file_name().and_then(|s| s.to_str()) {
@@ -48,7 +55,7 @@ fn update_manifest(
 
     let updated_json = serde_json::to_string_pretty(&manifest)?;
     std::fs::write(manifest_path, updated_json)?;
-    Ok(sub_filename)
+    Ok((old_sub_filename, manifest.subtitle_file))
 }
 
 /// Replace the subtitle file inside an existing .koto bundle archive.
@@ -135,12 +142,26 @@ pub async fn replace_bundle_subtitle(bundle_path: &Path, new_sub_path: &Path) ->
             bundle_path.display()
         );
     }
-    let sub_dest_name = update_manifest(&manifest_path, new_sub_path, sentence_count, &new_fp)?;
+    let (old_sub_name, new_sub_name) =
+        update_manifest(&manifest_path, new_sub_path, sentence_count, &new_fp)?;
 
-    // 5. Overwrite internal subtitle file
-    let target_sub_path = temp_root.join(sub_dest_name);
-    std::fs::copy(new_sub_path, &target_sub_path)
-        .with_context(|| "Failed to copy new subtitle into staging directory")?;
+    // 5. Overwrite internal subtitle file (write OCR'd SRT if replacing with .sup)
+    if old_sub_name != new_sub_name {
+        let _ = std::fs::remove_file(temp_root.join(&old_sub_name));
+    }
+    let target_sub_path = temp_root.join(&new_sub_name);
+    let is_sup = new_sub_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("sup"));
+    if is_sup {
+        let srt_text = format_sentences_as_srt(&sentences);
+        std::fs::write(&target_sub_path, srt_text)
+            .with_context(|| "Failed to write OCR subtitle into staging directory")?;
+    } else {
+        std::fs::copy(new_sub_path, &target_sub_path)
+            .with_context(|| "Failed to copy new subtitle into staging directory")?;
+    }
 
     // 6. Repackage into a temporary archive alongside target
     let temp_koto_path = bundle_path.with_extension("koto.tmp");

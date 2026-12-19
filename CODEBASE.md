@@ -143,7 +143,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn print_bundle_summary (final_output : & Path , video_path : & Path , durations : BundleDurations)
   ```
 
-### `src/bundle/create.rs` (Role: general, Lines: 301)
+### `src/bundle/create.rs` (Role: general, Lines: 312)
 - **Responsibility**: Core general logic in src/bundle/create.rs
 - **Imports**: use anyhow :: { Context , Result } , use console :: style , use indicatif :: { ProgressBar , ProgressStyle } , use std :: path :: { Path , PathBuf } , use std :: process :: { Command , Stdio } , use std :: time :: { Duration , Instant } , use crate :: srt :: { parse_subtitle , SubtitleSentence } , use crate :: ui :: format_duration , use super :: archive :: { find_matching_bundle , package_bundle_archive , print_bundle_summary , BundleDurations , } , use super :: destination :: resolve_bundle_destination , use super :: fingerprint :: { compute_subtitle_fingerprint , compute_video_fingerprint } , use super :: { BundleManifest , CreateBundleOptions } 
 - **Public Functions & Signatures**:
@@ -199,9 +199,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn delete_bundle_archive (bundle_path : & Path , db : Option < & Database >) -> Result < () >
   ```
 
-### `src/bundle/replace.rs` (Role: general, Lines: 197)
+### `src/bundle/replace.rs` (Role: general, Lines: 218)
 - **Responsibility**: Core general logic in src/bundle/replace.rs
-- **Imports**: use anyhow :: { Context , Result } , use console :: style , use std :: fs :: File , use std :: path :: { Path , PathBuf } , use super :: archive :: package_bundle_archive , use super :: fingerprint :: compute_subtitle_fingerprint , use super :: { get_bundles_cache_dir , BundleManifest } , use crate :: srt :: parse_subtitle 
+- **Imports**: use anyhow :: { Context , Result } , use console :: style , use std :: fs :: File , use std :: path :: { Path , PathBuf } , use super :: archive :: package_bundle_archive , use super :: fingerprint :: compute_subtitle_fingerprint , use super :: { get_bundles_cache_dir , BundleManifest } , use crate :: srt :: { format_sentences_as_srt , parse_subtitle } 
 - **Public Functions & Signatures**:
   ```rust
   async fn replace_bundle_subtitle (bundle_path : & Path , new_sub_path : & Path) -> Result < () >
@@ -254,7 +254,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_backfill_translations_command (cfg : & AppConfig , db : & Database) -> Result < () >
   ```
 
-### `src/commands/pairing.rs` (Role: general, Lines: 269)
+### `src/commands/pairing.rs` (Role: general, Lines: 298)
 - **Responsibility**: Core general logic in src/commands/pairing.rs
 - **Imports**: use anyhow :: Result , use std :: path :: { Path , PathBuf } , use crate :: nlp :: JapaneseTokenizer 
 - **Public Functions & Signatures**:
@@ -917,11 +917,23 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_session (sentences : Vec < SubtitleSentence > , cfg : & AppConfig , mut db : Database , http_client : reqwest :: Client ,) -> Result < () >
   ```
 
-### `src/srt/tests.rs` (Role: general, Lines: 93)
+### `src/srt/ocr.rs` (Role: general, Lines: 305)
+- **Responsibility**: Core general logic in src/srt/ocr.rs
+- **Imports**: use anyhow :: { bail , Context , Result } , use console :: style , use indicatif :: { ProgressBar , ProgressStyle } , use rayon :: prelude :: * , use std :: collections :: HashMap , use std :: io :: Write , use std :: path :: { Path , PathBuf } , use std :: process :: { Command , Stdio } , use super :: pgs :: { decode_sup_cues , PgsCue } , use super :: { clean_text , format_sentences_as_srt , parse_srt , SubtitleSentence } 
+
+### `src/srt/pgs.rs` (Role: general, Lines: 276)
+- **Responsibility**: Core general logic in src/srt/pgs.rs
+- **Imports**: use super :: pgs_render :: compose_cue_image , use anyhow :: { bail , Result } , use std :: collections :: HashMap 
+
+### `src/srt/pgs_render.rs` (Role: general, Lines: 297)
+- **Responsibility**: Core general logic in src/srt/pgs_render.rs
+- **Imports**: use super :: pgs :: { CompositionObject , ObjectBuffer , PaletteEntry } , use std :: collections :: HashMap 
+
+### `src/srt/tests.rs` (Role: general, Lines: 188)
 - **Responsibility**: Core general logic in src/srt/tests.rs
 - **Imports**: use super :: * 
 
-### `src/srt.rs` (Role: general, Lines: 267)
+### `src/srt.rs` (Role: general, Lines: 303)
 - **Responsibility**: Core general logic in src/srt.rs
 - **Imports**: use anyhow :: { Context , Result } , use regex :: Regex , use std :: path :: Path , use std :: sync :: LazyLock 
 - **Types & Enums**:
@@ -930,7 +942,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   ```
 - **Public Functions & Signatures**:
   ```rust
+  fn is_subtitle_extension (ext : & str) -> bool
   fn parse_subtitle (path : & Path) -> Result < Vec < SubtitleSentence > >
+  fn format_sentences_as_srt (sentences : & [SubtitleSentence]) -> String
   ```
 
 ### `src/ui/bootstrap.rs` (Role: tui, Lines: 189)
@@ -1195,7 +1209,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn build_result (self) -> Vec < PathBuf >
   ```
 
-### `src/ui/picker.rs` (Role: tui, Lines: 299)
+### `src/ui/picker.rs` (Role: tui, Lines: 305)
 - **Responsibility**: Core tui logic in src/ui/picker.rs
 - **Imports**: use anyhow :: Result , use indicatif :: { ProgressBar , ProgressStyle } , use inquire :: Text , use std :: path :: { Path , PathBuf } , use walkdir :: WalkDir , pub use selector :: run_file_selector , pub use state :: { SelectableFile , SubtitleStatus } , use super :: helpers :: natural_cmp 
 - **Public Functions & Signatures**:

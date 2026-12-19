@@ -64,7 +64,7 @@ pub fn find_paired_subtitle_for_video(vid_path: &Path) -> Option<PathBuf> {
     let clean_stem = strip_lang_suffix(stem);
 
     let entries = std::fs::read_dir(parent).ok()?;
-    let mut fallback: Option<PathBuf> = None;
+    let mut best: Option<(u8, PathBuf)> = None;
 
     for entry in entries.flatten() {
         let p = entry.path();
@@ -73,24 +73,33 @@ pub fn find_paired_subtitle_for_video(vid_path: &Path) -> Option<PathBuf> {
             .and_then(|s| s.to_str())
             .unwrap_or("")
             .to_lowercase();
-        if matches!(p_ext.as_str(), "srt" | "ass" | "vtt") {
-            let p_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-            if p_stem.ends_with(".en") || p_stem.ends_with(".eng") {
-                continue;
-            }
-            let p_clean = strip_lang_suffix(p_stem);
-            if stems_match(p_stem, p_clean, stem, clean_stem) {
-                let is_ja_tagged = p_clean != p_stem || p_stem == stem;
-                if is_ja_tagged {
-                    return Some(p);
-                }
-                if fallback.is_none() {
-                    fallback = Some(p);
-                }
+        if !crate::srt::is_subtitle_extension(&p_ext) {
+            continue;
+        }
+        let p_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        if p_stem.ends_with(".en") || p_stem.ends_with(".eng") {
+            continue;
+        }
+        let p_clean = strip_lang_suffix(p_stem);
+        if !stems_match(p_stem, p_clean, stem, clean_stem) {
+            continue;
+        }
+        let is_ja_tagged = p_clean != p_stem || p_stem == stem;
+        let is_sup = p_ext == "sup";
+        let rank = match (is_ja_tagged, is_sup) {
+            (true, false) => 0,
+            (false, false) => 1,
+            (true, true) => 2,
+            (false, true) => 3,
+        };
+        if best.as_ref().is_none_or(|(best_rank, _)| rank < *best_rank) {
+            best = Some((rank, p));
+            if rank == 0 {
+                break;
             }
         }
     }
-    fallback
+    best.map(|(_, path)| path)
 }
 
 /// Find paired subtitle and audio/video file for normal playback/mining.
@@ -116,7 +125,7 @@ pub fn find_paired_media(input_path: &Path) -> Result<(PathBuf, PathBuf)> {
         .unwrap_or("")
         .to_lowercase();
 
-    let is_sub = matches!(ext.as_str(), "srt" | "ass" | "vtt");
+    let is_sub = crate::srt::is_subtitle_extension(&ext);
     let is_vid = matches!(
         ext.as_str(),
         "mkv" | "mp4" | "webm" | "avi" | "opus" | "mp3" | "m4a"
@@ -177,7 +186,7 @@ pub fn find_paired_media(input_path: &Path) -> Result<(PathBuf, PathBuf)> {
             return Ok((sub_path, input_path.to_path_buf()));
         }
         anyhow::bail!(
-            "No matching Japanese subtitle file (.srt, .ass) found for video: {}\n   Place the subtitle file in the same folder to mine cards.\n\n   Need to generate an .srt subtitle? Try SubSink:\n   https://github.com/Praveensenpai/subsink",
+            "No matching Japanese subtitle file (.srt, .ass, .sup) found for video: {}\n   Place the subtitle file in the same folder to mine cards.\n\n   Need to generate an .srt subtitle? Try SubSink:\n   https://github.com/Praveensenpai/subsink",
             input_path.display()
         );
     } else {
@@ -194,7 +203,7 @@ pub fn find_paired_media_for_bundling(input_path: &Path) -> Result<(PathBuf, Pat
         .unwrap_or("")
         .to_lowercase();
 
-    let is_sub = matches!(ext.as_str(), "srt" | "ass" | "vtt");
+    let is_sub = crate::srt::is_subtitle_extension(&ext);
     let is_vid = matches!(ext.as_str(), "mkv" | "mp4" | "webm" | "avi");
 
     let stem = input_path
@@ -230,7 +239,7 @@ pub fn find_paired_media_for_bundling(input_path: &Path) -> Result<(PathBuf, Pat
             return Ok((sub_path, input_path.to_path_buf()));
         }
         anyhow::bail!(
-            "No matching Japanese subtitle file (.srt, .ass) found for video: {}\n   A subtitle file is required to pre-save into a .koto bundle.",
+            "No matching Japanese subtitle file (.srt, .ass, .sup) found for video: {}\n   A subtitle file is required to pre-save into a .koto bundle.",
             input_path.display()
         );
     } else {
@@ -265,5 +274,25 @@ mod tests {
             "Anime - 01",
             "Anime - 01"
         ));
+    }
+
+    #[test]
+    fn test_find_paired_subtitle_supports_sup_and_prefers_text_sub() {
+        let tmp = std::env::temp_dir().join(format!("koto_sup_pair_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).expect("create temp dir");
+
+        let video = tmp.join("Episode 01.mkv");
+        let sup = tmp.join("Episode 01.ja.sup");
+        std::fs::write(&video, "").expect("write mkv");
+        std::fs::write(&sup, "").expect("write sup");
+
+        assert_eq!(find_paired_subtitle_for_video(&video), Some(sup));
+
+        let srt = tmp.join("Episode 01.ja.srt");
+        std::fs::write(&srt, "").expect("write srt");
+        assert_eq!(find_paired_subtitle_for_video(&video), Some(srt));
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

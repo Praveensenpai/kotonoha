@@ -28,28 +28,28 @@
 ## 🔄 Pipeline & Architecture
 
 ```text
-  ┌────────────────────────┐      ┌────────────────────────┐
-  │  Anime Video (.mkv)    │      │  Subtitles (.srt/.ass) │
-  └───────────┬────────────┘      └───────────┬────────────┘
-              │                               │
-              ▼                               ▼
-       [ FFmpeg Demux ]               [ Sudachi.rs Tokenizer ]
-              │                               │
-              │                      (Morphological Analysis)
-              │                               │
-              ▼                               ▼
-      ┌───────────────┐              ┌────────────────────────┐
-      │ Audio Snippet │              │   i+1 Candidate Filter │
-      │ & Screenshots │              │  (Exactly 1 Unknown)   │
-      └───────┬───────┘              └───────────┬────────────┘
-              │                                  │
-              │                                  ▼
-              │                      ┌────────────────────────┐
-              │                      │ Naturalness & Quality  │
-              │                      │ Scorer (QualityScorer) │
-              │                      └───────────┬────────────┘
-              │                                  │
-              └────────────────┬─────────────────┘
+  ┌────────────────────────┐      ┌────────────────────────────┐
+  │  Anime Video (.mkv)    │      │ Subtitles (.srt/.ass/.sup) │
+  └───────────┬────────────┘      └─────────────┬──────────────┘
+              │                                 │
+              ▼                                 ▼
+       [ FFmpeg Demux ]                 [ Sudachi.rs Tokenizer ]
+              │                                 │
+              │                        (Morphological Analysis)
+              │                                 │
+              ▼                                 ▼
+      ┌───────────────┐                ┌────────────────────────┐
+      │ Audio Snippet │                │   i+1 Candidate Filter │
+      │ & Screenshots │                │  (Exactly 1 Unknown)   │
+      └───────┬───────┘                └───────────┬────────────┘
+              │                                    │
+              │                                    ▼
+              │                        ┌────────────────────────┐
+              │                        │ Naturalness & Quality  │
+              │                        │ Scorer (QualityScorer) │
+              │                        └───────────┬────────────┘
+              │                                    │
+              └────────────────┬───────────────────┘
                                │
                                ▼
                ┌───────────────────────────────┐
@@ -93,7 +93,11 @@
   - Dedicated background playback daemon via `mpv` IPC sockets—zero terminal freezing or input stalling.
   - Press `Space` in the Subtitle Inspector (`--inspect`) to hear the line instantly.
 
-- **📚 Offline Dictionary & Yomitan Integration**:
+- **Blu-ray `.sup` (PGS) Bitmap Subtitle Support**:
+  - Decodes Blu-ray Presentation Graphic Stream (`.sup`) bitmap subtitles directly in pure Rust and runs parallel Japanese OCR via `tesseract` (auto-caching `jpn` / `jpn_vert` models into `~/.local/share/kotonoha/tessdata/` when missing).
+  - Caches OCR'd `.srt` output by `.sup` MD5 in `~/.cache/kotonoha/sup_ocr/` for instant subsequent opens and stores compact `subtitles.srt` inside `.koto` bundles.
+
+- **Offline Dictionary & Yomitan Integration**:
   - Dual-mode dictionary engine: Instant local SQLite queries (`JMdict_english` & `kanjium_pitch_accents`) with fallback to Jisho API.
   - Extracts clean sense definitions, parts of speech, and pitch accent classifications (`Heiban [0]`, `Atamadaka [1]`, `Nakadaka [n]`).
 

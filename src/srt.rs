@@ -21,10 +21,20 @@ static RE_ASS_LINE: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+mod ocr;
+mod pgs;
+mod pgs_render;
 #[cfg(test)]
 mod tests;
 
+pub const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "vtt", "sup"];
 const CONTIGUOUS_GAP_MS: u64 = 50;
+
+pub fn is_subtitle_extension(ext: &str) -> bool {
+    SUBTITLE_EXTENSIONS
+        .iter()
+        .any(|candidate| candidate.eq_ignore_ascii_case(ext))
+}
 
 #[derive(Debug, Clone)]
 pub struct SubtitleSentence {
@@ -65,19 +75,45 @@ impl ActiveLine {
 }
 
 pub fn parse_subtitle(path: &Path) -> Result<Vec<SubtitleSentence>> {
-    let content = std::fs::read_to_string(path)
-        .with_context(|| format!("Failed to read subtitle file at {}", path.display()))?;
-
     let ext = path
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_lowercase();
+    if ext == "sup" {
+        return ocr::parse_sup(path);
+    }
+
+    let content = std::fs::read_to_string(path)
+        .with_context(|| format!("Failed to read subtitle file at {}", path.display()))?;
+
     if ext == "ass" || ext == "ssa" {
         parse_ass(&content)
     } else {
         parse_srt(&content)
     }
+}
+
+pub fn format_sentences_as_srt(sentences: &[SubtitleSentence]) -> String {
+    let mut out = String::new();
+    for (idx, s) in sentences.iter().enumerate() {
+        out.push_str(&format!(
+            "{}\n{} --> {}\n{}\n\n",
+            idx + 1,
+            format_srt_timestamp(s.start_ms),
+            format_srt_timestamp(s.end_ms),
+            s.text
+        ));
+    }
+    out
+}
+
+fn format_srt_timestamp(ms: u64) -> String {
+    let hours = ms / 3_600_000;
+    let mins = (ms % 3_600_000) / 60_000;
+    let secs = (ms % 60_000) / 1_000;
+    let millis = ms % 1_000;
+    format!("{hours:02}:{mins:02}:{secs:02},{millis:03}")
 }
 
 fn clean_text(text: &str) -> String {

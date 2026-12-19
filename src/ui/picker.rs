@@ -145,7 +145,9 @@ pub fn discover_media_files(allowed_exts: &[&str], spinner_msg: &str) -> Result<
 
 pub fn select_media_file() -> Result<PathBuf> {
     let files = discover_media_files(
-        &["srt", "ass", "vtt", "mkv", "mp4", "webm", "koto"],
+        &[
+            "srt", "ass", "ssa", "vtt", "sup", "mkv", "mp4", "webm", "koto",
+        ],
         "Scanning for media and subtitle files...",
     )?;
 
@@ -168,7 +170,9 @@ pub fn select_media_file() -> Result<PathBuf> {
 
 pub fn select_media_files() -> Result<Vec<PathBuf>> {
     let files = discover_media_files(
-        &["srt", "ass", "vtt", "mkv", "mp4", "webm", "koto"],
+        &[
+            "srt", "ass", "ssa", "vtt", "sup", "mkv", "mp4", "webm", "koto",
+        ],
         "Scanning for media and subtitle files...",
     )?;
 
@@ -186,7 +190,9 @@ pub fn select_media_files() -> Result<Vec<PathBuf>> {
 
 pub fn select_bundle_source_files() -> Result<Vec<PathBuf>> {
     let files = discover_media_files(
-        &["srt", "ass", "vtt", "mkv", "mp4", "webm", "avi"],
+        &[
+            "srt", "ass", "ssa", "vtt", "sup", "mkv", "mp4", "webm", "avi",
+        ],
         "Scanning for unbundled video and subtitle files...",
     )?;
 
@@ -231,7 +237,7 @@ fn classify_media_file(path: PathBuf) -> Option<SelectableFile> {
         return Some(SelectableFile { path, status });
     }
 
-    if matches!(ext.as_str(), "srt" | "ass" | "vtt") {
+    if crate::srt::is_subtitle_extension(&ext) {
         let parent = path.parent().unwrap_or_else(|| Path::new("."));
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
         let clean_stem = crate::commands::strip_lang_suffix(stem);
@@ -288,7 +294,7 @@ pub(crate) fn classify_bundle_source_file(path: PathBuf) -> Option<SelectableFil
         });
     }
 
-    if matches!(ext.as_str(), "srt" | "ass" | "vtt") {
+    if crate::srt::is_subtitle_extension(&ext) {
         return Some(SelectableFile {
             path,
             status: SubtitleStatus::HasSub,

@@ -230,7 +230,7 @@ pub async fn handle_cli_flag(arg: &str) -> Result<bool> {
                     .and_then(|s| s.to_str())
                     .unwrap_or("")
                     .to_lowercase();
-                let sub = if ext == "srt" || ext == "ass" {
+                let sub = if crate::srt::is_subtitle_extension(&ext) {
                     input_path
                 } else {
                     let srt = input_path.with_extension("ja.srt");
