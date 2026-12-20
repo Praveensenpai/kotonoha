@@ -55,7 +55,7 @@ fn test_sentence_with_furigana_highlights_full_predicate() {
     assert!(res2.contains("<b><ruby>読ん<rt>よん</rt></ruby>だ</b>"));
 
     let res3 = sentence_with_furigana(&tokenizer, "映画を見ていたよ", "見る");
-    assert!(res3.contains("<b><ruby>見<rt>み</rt></ruby>ていた</b>よ"));
+    assert!(res3.contains("<b><ruby>見<rt>み</rt></ruby>て</b>いたよ"));
 
     let res4 = sentence_with_furigana(&tokenizer, "学校に行く", "学校");
     assert_eq!(

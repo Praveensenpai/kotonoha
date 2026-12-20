@@ -672,97 +672,26 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn ensure_system_dict (dict_path : & Path) -> Result < () >
   ```
 
-### `src/nlp/filters.rs` (Role: general, Lines: 260)
+### `src/nlp/filters.rs` (Role: general, Lines: 78)
 - **Responsibility**: Core general logic in src/nlp/filters.rs
-- **Types & Enums**:
-  ```rust
-  pub struct MorphemeMeta
-  ```
 - **Public Functions & Signatures**:
   ```rust
-  fn is_formal_noun (dict_form : & str) -> bool
-  fn is_conjunction_particle (dict_form : & str) -> bool
-  fn is_audio_grunt (dict_form : & str , surface : & str) -> bool
-  fn is_scream_or_noise (dict_form : & str , surface : & str) -> bool
-  fn is_symbol_or_junk (meta : & MorphemeMeta < '_ >) -> bool
+  fn is_non_content_pos (pos_category : & str , pos_sub : & str) -> bool
+  fn is_content_pos (pos_category : & str) -> bool
   fn is_predicate_suffix (is_content_word : bool , surface : & str) -> bool
   fn is_predicate_lemma (dict_form : & str) -> bool
-  fn normalize_canonical_lemma_reading (dictionary_form : & str , current_reading : & str) -> String
-  fn is_name_honorific (surface : & str) -> bool
   ```
 
-### `src/nlp/mergers/colloquial.rs` (Role: tui, Lines: 220)
-- **Responsibility**: Core tui logic in src/nlp/mergers/colloquial.rs
-- **Imports**: use crate :: nlp :: { kata_to_hira , SpannedToken , TokenInfo } 
-- **Public Functions & Signatures**:
-  ```rust
-  fn normalize_colloquial_negative (surface : & str , dictionary_form : String , reading : String ,) -> (String , String)
-  fn merge_colloquial_small_tsu (tokens : Vec < SpannedToken >) -> Vec < TokenInfo >
-  fn normalize_explanatory_nan (tokens : & mut [SpannedToken] , text : & str)
-  fn normalize_colloquial_greetings (tokens : & mut Vec < SpannedToken >)
-  fn normalize_kansai_negative (tokens : & mut Vec < SpannedToken >)
-  fn normalize_explanatory_njanai (tokens : & mut [SpannedToken])
-  ```
-
-### `src/nlp/mergers/counters/numerals.rs` (Role: general, Lines: 228)
-- **Responsibility**: Core general logic in src/nlp/mergers/counters/numerals.rs
-- **Public Functions & Signatures**:
-  ```rust
-  fn is_numeric_token (surface : & str) -> bool
-  fn digits_to_kanji (s : & str) -> String
-  fn is_lexical_counter_compound (kanji_num : & str , counter : & str) -> bool
-  fn derive_special_reading (kanji_num : & str , counter : & str) -> Option < & 'static str >
-  fn derive_numeric_reading (surface : & str , raw_reading : & str) -> String
-  ```
-
-### `src/nlp/mergers/counters/tests.rs` (Role: general, Lines: 139)
-- **Responsibility**: Core general logic in src/nlp/mergers/counters/tests.rs
-- **Imports**: use crate :: nlp :: JapaneseTokenizer 
-
-### `src/nlp/mergers/counters.rs` (Role: general, Lines: 204)
-- **Responsibility**: Core general logic in src/nlp/mergers/counters.rs
-- **Imports**: use crate :: nlp :: { SpannedToken , TokenInfo } , use numerals :: * 
-- **Public Functions & Signatures**:
-  ```rust
-  fn merge_number_counters (tokens : Vec < SpannedToken >) -> Vec < SpannedToken >
-  ```
-
-### `src/nlp/mergers/grammar.rs` (Role: general, Lines: 225)
-- **Responsibility**: Core general logic in src/nlp/mergers/grammar.rs
-- **Imports**: use crate :: nlp :: { kata_to_hira , SpannedToken , TokenInfo } 
-- **Public Functions & Signatures**:
-  ```rust
-  fn merge_adverb_naru (tokens : Vec < SpannedToken >) -> Vec < SpannedToken >
-  fn merge_fixed_expression (tokens : Vec < SpannedToken > , expression : & str) -> Vec < SpannedToken >
-  fn merge_grammar_expressions (mut tokens : Vec < SpannedToken >) -> Vec < SpannedToken >
-  ```
-
-### `src/nlp/mergers/verbs.rs` (Role: general, Lines: 262)
-- **Responsibility**: Core general logic in src/nlp/mergers/verbs.rs
-- **Imports**: use crate :: nlp :: { SpannedToken , TokenInfo } 
-- **Public Functions & Signatures**:
-  ```rust
-  fn merge_complex_verb_inflections (tokens : Vec < SpannedToken >) -> Vec < SpannedToken >
-  fn merge_compound_verbs (tokens : Vec < SpannedToken >) -> Vec < SpannedToken >
-  fn normalize_subsidiary_verb_lemma (surface : & str , raw_dict : & str , pos_type : & str , _pos_form : & str ,) -> String
-  fn normalize_ambiguous_imperatives (tokens : & mut [SpannedToken] , text : & str)
-  ```
-
-### `src/nlp/mergers.rs` (Role: general, Lines: 9)
-- **Responsibility**: Core general logic in src/nlp/mergers.rs
-- **Imports**: pub use colloquial :: * , pub use counters :: * , pub use grammar :: * , pub use verbs :: * 
-
-### `src/nlp/tests.rs` (Role: general, Lines: 389)
+### `src/nlp/tests.rs` (Role: general, Lines: 112)
 - **Responsibility**: Core general logic in src/nlp/tests.rs
-- **Imports**: use super :: mergers :: normalize_colloquial_negative 
+- **Imports**: use super :: JapaneseTokenizer 
 
-### `src/nlp.rs` (Role: general, Lines: 326)
+### `src/nlp.rs` (Role: general, Lines: 239)
 - **Responsibility**: Core general logic in src/nlp.rs
-- **Imports**: pub use filters :: { is_predicate_lemma , is_predicate_suffix } , use anyhow :: Result , use filters :: { is_conjunction_particle , is_formal_noun , is_symbol_or_junk , MorphemeMeta } , use std :: path :: PathBuf , use sudachi :: analysis :: stateless_tokenizer :: StatelessTokenizer , use sudachi :: analysis :: Mode , use sudachi :: analysis :: Tokenize , use sudachi :: config :: Config , use sudachi :: dic :: dictionary :: JapaneseDictionary 
+- **Imports**: pub use filters :: { is_predicate_lemma , is_predicate_suffix } , use anyhow :: Result , use filters :: { is_content_pos , is_non_content_pos } , use std :: path :: { Path , PathBuf } , use sudachi :: analysis :: stateless_tokenizer :: StatelessTokenizer , use sudachi :: analysis :: { Mode , Tokenize } , use sudachi :: config :: ConfigBuilder , use sudachi :: dic :: dictionary :: JapaneseDictionary 
 - **Types & Enums**:
   ```rust
   pub struct TokenInfo
-  pub struct SpannedToken
   pub struct JapaneseTokenizer
   ```
 - **Public Functions & Signatures**:
