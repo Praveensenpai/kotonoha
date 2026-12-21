@@ -74,9 +74,11 @@
   - **Length Sweet-Spot**: Distributes scores centered around 14–32 characters, eliminating both 4-character grunts and overwhelming run-on subtitles.
   - **Live Star Ratings**: Displays visual ratings (`★★★★★` to `★☆☆☆☆`) on the Mining Rank row in the TUI card preview.
 
-- **⚡ Sub-Millisecond Morphological Analysis**:
-  - Powered by the official WorksApplications [`sudachi.rs`](https://github.com/WorksApplications/sudachi.rs) engine.
-  - Built-in grammar mergers for colloquial speech (`ねえ` $\to$ `ない`), small-tsu contractions (`っ`), and causative-passive verb inflections (`させられる`, `ちゃった`, `てしまう`).
+- **Sub-Millisecond Morphological Analysis & Offline Anime Normalizer (`v0.1.9+`)**:
+  - Powered by WorksApplications [`sudachi.rs`](https://github.com/WorksApplications/sudachi.rs) with its default built-in plugins (no hardcoded word-by-word patches).
+  - Before tokenization, an on-device INT8 ONNX `sonoisa/t5-base-japanese` normalizer (`ort`, `load-dynamic`) cleans stretched vowels, subtitle symbols, stutters, and pure grunts while keeping slang, dialect, and kanji as written. Anki display and furigana always use the raw subtitle line.
+  - On first run, downloads the model (`normalizer-v1`, ~225 MB) and ONNX Runtime 1.31.1 (`libonnxruntime.so`) into `~/.local/share/kotonoha/normalizer/`. Results are cached in SQLite (`normalized_lines`) keyed by `(model_version, raw_text)`.
+  - Set `KOTONOHA_NO_NORMALIZER=1` to bypass the normalizer and pass raw lines straight to Sudachi.
 
 - **📦 Ultra-Compact `.koto` Learning Bundles**:
   - Compresses heavy anime video files (1.4 GB+) into lightweight standalone learning archives (~14 MB, **>98% storage saved**).
@@ -280,6 +282,10 @@ model_name = "Japanese sentences+"
 # Gemini Configuration
 export GEMINI_API_KEY="AIzaSy..."
 export GEMINI_MODEL="gemini-3.1-flash-lite"
+
+# Optional Anime Normalizer Overrides
+export KOTONOHA_NO_NORMALIZER=1                    # Disable ONNX normalizer (Sudachi only)
+export ORT_DYLIB_PATH=/path/to/libonnxruntime.so   # Use a custom ONNX Runtime library
 ```
 
 ---
