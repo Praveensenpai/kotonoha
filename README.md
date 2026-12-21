@@ -39,8 +39,9 @@ Review one new word at a time, surrounded by real dialogue context, pitch accent
 
 | | Feature | Why you'll like it |
 | :---: | :--- | :--- |
-| <img src="https://api.iconify.design/lucide/sparkles.svg?color=%23cba6f7" width="18" height="18" /> | **Smart Sentence Picking** | Skips messy cut-off fragments and surfaces natural lines with just one new word. |
-| <img src="https://api.iconify.design/lucide/message-circle.svg?color=%2389b4fa" width="18" height="18" /> | **Built for Real Anime Speech** | Handles casual slang, stretched vowels, sound effects, and noisy subtitle cues offline. |
+| <img src="https://api.iconify.design/lucide/sparkles.svg?color=%23cba6f7" width="18" height="18" /> | **Smart Sentence Picking** | Skips messy cut-off fragments and separates standalone single-word unknowns from full `i+1` sentences. |
+| <img src="https://api.iconify.design/lucide/message-circle.svg?color=%2389b4fa" width="18" height="18" /> | **Built for Real Anime Speech** | Handles casual slang, stretched vowels, sound effects, and noisy subtitle cues offline with progress tracking. |
+| <img src="https://api.iconify.design/lucide/zap.svg?color=%23f9e2af" width="18" height="18" /> | **Fast Multi-Provider AI** | Uses `agy` first, then automatically races `OpenCode` and `Gemini API` on fallback so you don't wait on rate limits. |
 | <img src="https://api.iconify.design/lucide/headphones.svg?color=%23a6e3a1" width="18" height="18" /> | **Audio & Screenshots Included** | Plays lines smoothly and attaches clip audio and a screenshot to every Anki card. |
 | <img src="https://api.iconify.design/lucide/book-open.svg?color=%23f9e2af" width="18" height="18" /> | **Offline Dictionary & Pitch** | Shows meanings and pitch accents instantly without waiting on the internet. |
 | <img src="https://api.iconify.design/lucide/package.svg?color=%23f5c2e7" width="18" height="18" /> | **Tiny `.koto` Archives** | Shrinks a 1.4 GB episode into a portable ~14 MB study bundle you can keep anywhere. |
@@ -171,8 +172,13 @@ bundle_storage = "colocated"
 
 [ai]
 enable_ai = true
+enable_agy = true
+agy_model = "gemini-helium-high"
+agy_effort = "high"
+enable_opencode = true
+opencode_model = "opencode/deepseek-v4.1-flash-free"
 gemini_api_key = "AIzaSy..."
-gemini_model = "gemini-3.1-flash-lite"
+gemini_model = "gemini-3.5-flash-lite"
 
 [anki]
 enable_sync = true
@@ -181,11 +187,15 @@ deck_name = "日本語::Mining"
 model_name = "Japanese sentences+"
 ```
 
-On first run, `kotonoha` automatically downloads its offline anime subtitle cleanup model into `~/.local/share/kotonoha/normalizer/`. You can turn it off anytime with:
+Optional environment switches:
 
 ```bash
-export KOTONOHA_NO_NORMALIZER=1
+export KOTONOHA_NO_AGY=1         # Skip agy and race OpenCode + Gemini directly
+export KOTONOHA_NO_OPENCODE=1    # Disable OpenCode fallback
+export KOTONOHA_NO_NORMALIZER=1  # Skip offline subtitle cleanup
 ```
+
+On first run, `kotonoha` automatically downloads its offline anime subtitle cleanup model into `~/.local/share/kotonoha/normalizer/` and caches processed lines locally.
 
 </details>
 
