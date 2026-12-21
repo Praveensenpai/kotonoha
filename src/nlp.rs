@@ -132,9 +132,15 @@ fn clean_legacy_config_defs(legacy_config_dir: &Path) {
     }
 }
 
+static RESOURCE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn ensure_resource_file(path: &Path, contents: &str) {
-    if !path.exists() {
-        let _ = std::fs::write(path, contents);
+    if path.exists() {
+        return;
+    }
+    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
+    if std::fs::write(&tmp, contents).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
     }
 }
 
@@ -151,12 +157,17 @@ impl JapaneseTokenizer {
             .map(|p| p.join("kotonoha"))
             .unwrap_or_else(|| home.join(".config/kotonoha"));
 
-        let dict_path = locate_or_migrate_system_dic(&sudachi_dir, &legacy_config_dir)?;
-        clean_legacy_config_defs(&legacy_config_dir);
-
-        ensure_resource_file(&sudachi_dir.join("char.def"), CHAR_DEF);
-        ensure_resource_file(&sudachi_dir.join("rewrite.def"), REWRITE_DEF);
-        ensure_resource_file(&sudachi_dir.join("unk.def"), UNK_DEF);
+        let dict_path = {
+            let _guard = RESOURCE_LOCK
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Sudachi resource lock poisoned"))?;
+            let path = locate_or_migrate_system_dic(&sudachi_dir, &legacy_config_dir)?;
+            clean_legacy_config_defs(&legacy_config_dir);
+            ensure_resource_file(&sudachi_dir.join("char.def"), CHAR_DEF);
+            ensure_resource_file(&sudachi_dir.join("rewrite.def"), REWRITE_DEF);
+            ensure_resource_file(&sudachi_dir.join("unk.def"), UNK_DEF);
+            path
+        };
 
         let config = ConfigBuilder::from_bytes(SUDACHI_CONFIG_JSON.as_bytes())?
             .resource_path(&sudachi_dir)
