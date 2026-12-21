@@ -103,6 +103,17 @@ fn derives_lemma_dictionary_reading() {
 }
 
 #[test]
+fn raw_tokenizer_works_without_normalizer() {
+    let tokenizer = JapaneseTokenizer::new_without_normalizer().expect("tokenizer init");
+    let tokens = tokenizer.tokenize("東京へ行く").expect("tokenize");
+    let tokyo = tokens
+        .iter()
+        .find(|t| t.dictionary_form == "東京")
+        .expect("東京 token");
+    assert!(tokyo.is_content_word);
+}
+
+#[test]
 fn excludes_non_content_particles_and_punctuation() {
     let tokenizer = JapaneseTokenizer::new().expect("tokenizer init");
     let tokens = tokenizer.tokenize("東京へ行く！").expect("tokenize");

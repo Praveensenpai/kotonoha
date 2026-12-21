@@ -165,7 +165,7 @@ pub async fn sync_to_anki(cfg: &AppConfig, db: &Database) -> Result<()> {
     }
 
     let client = reqwest::Client::new();
-    let tokenizer = JapaneseTokenizer::new()?;
+    let tokenizer = JapaneseTokenizer::new_without_normalizer()?;
     anki_request(
         &client,
         &cfg.anki.connect_url,

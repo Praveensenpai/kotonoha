@@ -317,7 +317,7 @@ pub async fn handle_cli_flag(arg: &str) -> Result<bool> {
     if arg == "--manage-ignored" || arg == "-I" || arg == "--ignored" {
         let cfg = AppConfig::load()?;
         let db = Database::open(&cfg.db_path).await?;
-        let tokenizer = JapaneseTokenizer::new()?;
+        let tokenizer = JapaneseTokenizer::new_without_normalizer()?;
         let words = words_with_readings(&tokenizer, db.get_ignored_words_sorted().await?);
         let to_remove = TerminalUi::manage_ignored_words(&words)?;
         if !to_remove.is_empty() {
@@ -332,7 +332,7 @@ pub async fn handle_cli_flag(arg: &str) -> Result<bool> {
     if arg == "--manage-known" || arg == "-k" || arg == "--known" {
         let cfg = AppConfig::load()?;
         let db = Database::open(&cfg.db_path).await?;
-        let tokenizer = JapaneseTokenizer::new()?;
+        let tokenizer = JapaneseTokenizer::new_without_normalizer()?;
         let words = words_with_readings(
             &tokenizer,
             db.get_known_words_sorted_by_source("known").await?,
@@ -350,7 +350,7 @@ pub async fn handle_cli_flag(arg: &str) -> Result<bool> {
     if arg == "--manage-mined" || arg == "-m" || arg == "--mined" {
         let cfg = AppConfig::load()?;
         let db = Database::open(&cfg.db_path).await?;
-        let tokenizer = JapaneseTokenizer::new()?;
+        let tokenizer = JapaneseTokenizer::new_without_normalizer()?;
         let words = words_with_readings(
             &tokenizer,
             db.get_known_words_sorted_by_source("mined").await?,

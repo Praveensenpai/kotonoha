@@ -767,11 +767,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn normalize (& self , raw : & str) -> Result < String >
   ```
 
-### `src/nlp/tests.rs` (Role: general, Lines: 112)
+### `src/nlp/tests.rs` (Role: general, Lines: 123)
 - **Responsibility**: Core general logic in src/nlp/tests.rs
 - **Imports**: use super :: JapaneseTokenizer 
 
-### `src/nlp.rs` (Role: general, Lines: 287)
+### `src/nlp.rs` (Role: general, Lines: 300)
 - **Responsibility**: Core general logic in src/nlp.rs
 - **Imports**: pub use filters :: { is_predicate_lemma , is_predicate_suffix } , use anyhow :: Result , use filters :: { is_content_pos , is_non_content_pos } , use std :: path :: { Path , PathBuf } , use sudachi :: analysis :: stateless_tokenizer :: StatelessTokenizer , use sudachi :: analysis :: { Mode , Tokenize } , use sudachi :: config :: ConfigBuilder , use sudachi :: dic :: dictionary :: JapaneseDictionary 
 - **Types & Enums**:
@@ -784,6 +784,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn find_surface_for_lemma (tokens : & [TokenInfo] , lemma : & str) -> Option < String >
   fn kata_to_hira (s : & str) -> String
   fn new () -> Result < Self >
+  fn new_without_normalizer () -> Result < Self >
   fn preload_normalizer_cache (& self , entries : std :: collections :: HashMap < String , String >)
   fn pre_normalize_lines (& self , lines : & [& str])
   fn drain_pending_normalizations (& self) -> Vec < (String , String) >

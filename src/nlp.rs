@@ -145,7 +145,7 @@ fn ensure_resource_file(path: &Path, contents: &str) {
 }
 
 impl JapaneseTokenizer {
-    pub fn new() -> Result<Self> {
+    fn load_dictionary() -> Result<JapaneseDictionary> {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
         let data_dir = dirs::data_dir()
             .map(|p| p.join("kotonoha"))
@@ -173,13 +173,26 @@ impl JapaneseTokenizer {
             .resource_path(&sudachi_dir)
             .system_dict(&dict_path)
             .build();
-        let dict = JapaneseDictionary::from_cfg(&config)?;
+        Ok(JapaneseDictionary::from_cfg(&config)?)
+    }
+
+    pub fn new() -> Result<Self> {
         let normalizer = if cfg!(test) {
             None
         } else {
             normalizer::shared_normalizer()
         };
-        Ok(Self { dict, normalizer })
+        Ok(Self {
+            dict: Self::load_dictionary()?,
+            normalizer,
+        })
+    }
+
+    pub fn new_without_normalizer() -> Result<Self> {
+        Ok(Self {
+            dict: Self::load_dictionary()?,
+            normalizer: None,
+        })
     }
 
     pub fn preload_normalizer_cache(&self, entries: std::collections::HashMap<String, String>) {
