@@ -15,6 +15,18 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 
 ## 3. Module & Interface Skeleton
 
+### `src/ai/agy.rs` (Role: general, Lines: 111)
+- **Responsibility**: Core general logic in src/ai/agy.rs
+- **Imports**: use anyhow :: { bail , Context , Result } , use std :: process :: Stdio , use std :: time :: Duration , use tokio :: process :: Command , use super :: prompt :: build_batch_prompt , use super :: { format_timeout , parse_analysis_results , BatchAnalysisOutcome , CardBatchInput } 
+- **Types & Enums**:
+  ```rust
+  pub struct AgyAiService
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  async fn analyze_batch (model : & str , effort : & str , cards : & [CardBatchInput < '_ >] , warnings : Vec < String > ,) -> Result < BatchAnalysisOutcome >
+  ```
+
 ### `src/ai/gemini.rs` (Role: general, Lines: 217)
 - **Responsibility**: Core general logic in src/ai/gemini.rs
 - **Imports**: use anyhow :: Result , use std :: time :: Duration , use super :: prompt :: build_gemini_payload , use super :: { build_model_rotation , format_timeout , parse_analysis_results , AiAnalysisResult , AttemptFailure , BatchAnalysisOutcome , CardBatchInput , } 
@@ -52,9 +64,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/ai/timeout_tests.rs
 - **Imports**: use std :: time :: Duration , use tokio :: io :: { AsyncReadExt , AsyncWriteExt } , use super :: { CardBatchInput , GeminiAiService , GeminiRequestOptions } 
 
-### `src/ai.rs` (Role: general, Lines: 192)
+### `src/ai.rs` (Role: general, Lines: 267)
 - **Responsibility**: Core general logic in src/ai.rs
-- **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , use std :: time :: Duration , # [cfg (test)] use gemini :: parse_gemini_response , pub use gemini :: { GeminiAiService , GeminiRequestOptions } , use opencode :: OpenCodeAiService , # [cfg (test)] use prompt :: build_prompt , use prompt :: clean_json_text 
+- **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , use std :: time :: Duration , use agy :: AgyAiService , # [cfg (test)] use gemini :: parse_gemini_response , pub use gemini :: { GeminiAiService , GeminiRequestOptions } , use opencode :: OpenCodeAiService , # [cfg (test)] use prompt :: build_prompt , use prompt :: clean_json_text 
 - **Types & Enums**:
   ```rust
   pub struct AiAnalysisResult
@@ -319,7 +331,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn handle_cli_flag (arg : & str) -> Result < bool >
   ```
 
-### `src/config/ai.rs` (Role: general, Lines: 148)
+### `src/config/ai.rs` (Role: general, Lines: 183)
 - **Responsibility**: Core general logic in src/config/ai.rs
 - **Imports**: use serde :: { Deserialize , Serialize } 
 - **Types & Enums**:
@@ -329,6 +341,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Public Functions & Signatures**:
   ```rust
   fn has_valid_api_key (& self) -> bool
+  fn has_agy_cli (& self) -> bool
   fn has_opencode_cli (& self) -> bool
   fn has_valid_gemini_key (& self) -> bool
   fn primary_provider_label (& self) -> String
@@ -802,9 +815,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/session/ai_batch/tests.rs
 - **Imports**: use std :: path :: PathBuf , use std :: sync :: Arc , use std :: time :: { Duration , Instant } , use super :: { collect_ai_results , finalize_or_abort_prefetched , prepare_ai_batch_background , waiter :: { classify_wait_key , WaitKeyAction } , AiBatchPreparation , AiCollectOutcome , } , use crate :: ai :: { AiAnalysisResult , BatchAnalysisOutcome } , use crate :: config :: AppConfig , use crate :: db :: { Database , GetCachedAiParams } , use crate :: miner :: CandidateSentence , use crate :: srt :: SubtitleSentence , use crossterm :: event :: { KeyCode , KeyModifiers } 
 
-### `src/session/ai_batch/waiter.rs` (Role: general, Lines: 134)
+### `src/session/ai_batch/waiter.rs` (Role: general, Lines: 148)
 - **Responsibility**: Core general logic in src/session/ai_batch/waiter.rs
-- **Imports**: use crossterm :: event :: { self , Event , KeyCode , KeyEventKind , KeyModifiers } , use crossterm :: terminal :: { disable_raw_mode , enable_raw_mode } , use std :: io :: { IsTerminal , Write } , use std :: time :: { Duration , Instant } , use tokio :: task :: JoinHandle , use crate :: ai 
+- **Imports**: use crossterm :: event :: { self , Event , KeyCode , KeyEventKind , KeyModifiers } , use crossterm :: terminal :: { disable_raw_mode , enable_raw_mode , size as terminal_size } , use std :: io :: { IsTerminal , Write } , use std :: time :: { Duration , Instant } , use tokio :: task :: JoinHandle , use unicode_width :: UnicodeWidthChar , use crate :: ai 
 
 ### `src/session/ai_batch/worker.rs` (Role: general, Lines: 210)
 - **Responsibility**: Core general logic in src/session/ai_batch/worker.rs

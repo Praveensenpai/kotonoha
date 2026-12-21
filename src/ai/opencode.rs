@@ -9,7 +9,7 @@ use super::{format_timeout, parse_analysis_results, BatchAnalysisOutcome, CardBa
 pub struct OpenCodeAiService;
 
 impl OpenCodeAiService {
-    pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(45);
+    pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 
     pub async fn analyze_batch(
         model: &str,

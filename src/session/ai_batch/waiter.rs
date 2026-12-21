@@ -1,8 +1,9 @@
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
-use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
+use crossterm::terminal::{disable_raw_mode, enable_raw_mode, size as terminal_size};
 use std::io::{IsTerminal, Write};
 use std::time::{Duration, Instant};
 use tokio::task::JoinHandle;
+use unicode_width::UnicodeWidthChar;
 
 use crate::ai;
 
@@ -63,16 +64,29 @@ fn poll_wait_key() -> Option<WaitKeyAction> {
     None
 }
 
+fn truncate_to_width(text: &str, max_cols: usize) -> String {
+    let mut out = String::new();
+    let mut width = 0usize;
+    for ch in text.chars() {
+        let cw = ch.width().unwrap_or(0);
+        if width + cw > max_cols {
+            break;
+        }
+        out.push(ch);
+        width += cw;
+    }
+    out
+}
+
 fn render_wait_line(provider_label: &str, prefetched: bool, tick: usize, elapsed_secs: u64) {
-    let suffix = if prefetched {
-        ", prefetched in background"
-    } else {
-        ""
-    };
+    let suffix = if prefetched { ", prefetched" } else { "" };
     let spinner = SPINNER_FRAMES[tick % SPINNER_FRAMES.len()];
-    print!(
-        "\r 🤖 [4/4] AI Context Analysis ({provider_label}{suffix}) {spinner} {elapsed_secs}s [s: skip AI | q/Esc: cancel]\x1b[K"
+    let raw = format!(
+        " [4/4] AI ({provider_label}{suffix}) {spinner} {elapsed_secs}s [s:skip q/Esc:cancel]"
     );
+    let cols = terminal_size().map(|(c, _)| c as usize).unwrap_or(80);
+    let line = truncate_to_width(&raw, cols.saturating_sub(1).max(1));
+    print!("\r{line}\x1b[K");
     let _ = std::io::stdout().flush();
 }
 

@@ -2,10 +2,12 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
+mod agy;
 mod gemini;
 mod opencode;
 mod prompt;
 
+use agy::AgyAiService;
 #[cfg(test)]
 use gemini::parse_gemini_response;
 pub use gemini::{GeminiAiService, GeminiRequestOptions};
@@ -97,42 +99,115 @@ impl UnifiedAiService {
             });
         }
         let mut warnings = Vec::new();
-        if cfg.ai.has_opencode_cli() {
-            match OpenCodeAiService::analyze_batch(&cfg.ai.opencode_model, cards, Vec::new()).await
-            {
+        if cfg.ai.has_agy_cli() {
+            let res = AgyAiService::analyze_batch(
+                &cfg.ai.agy_model,
+                &cfg.ai.agy_effort,
+                cards,
+                Vec::new(),
+            )
+            .await;
+            match res {
                 Ok(outcome) if !outcome.results.is_empty() => return Ok(outcome),
-                Ok(_) => {
-                    warnings
-                        .push("OpenCode returned empty results; falling back to Gemini.".into());
-                }
-                Err(err) => {
-                    warnings.push(format!("OpenCode failed ({err}); falling back to Gemini."));
-                }
+                Ok(_) => warnings.push("AGY returned empty results; falling back.".into()),
+                Err(err) => warnings.push(format!("AGY failed ({err}); falling back.")),
             }
         }
-
-        let Some(ref api_key) = cfg.ai.gemini_api_key else {
-            if let Some(last_warn) = warnings.pop() {
-                anyhow::bail!("{last_warn}");
-            }
-            anyhow::bail!("No AI provider available (install opencode or set GEMINI_API_KEY)");
-        };
-        let opts = GeminiRequestOptions {
-            base_url: GeminiAiService::DEFAULT_BASE_URL,
-            api_key,
-            model: &cfg.ai.gemini_model,
-            fallback_models: &cfg.ai.fallback_models,
-            retry_delays: GeminiAiService::DEFAULT_RETRY_DELAYS,
-            request_timeout: GeminiAiService::DEFAULT_REQUEST_TIMEOUT,
+        let ctx = FallbackCtx {
+            client,
+            cfg,
+            cards,
             buffer_warnings,
         };
-        let mut outcome = GeminiAiService::analyze_batch_internal(client, &opts, cards).await?;
-        if !warnings.is_empty() {
-            warnings.extend(outcome.warnings);
-            outcome.warnings = warnings;
-        }
-        Ok(outcome)
+        Self::run_fallback_providers(&ctx, warnings).await
     }
+
+    async fn run_fallback_providers(
+        ctx: &FallbackCtx<'_, '_>,
+        mut warnings: Vec<String>,
+    ) -> Result<BatchAnalysisOutcome> {
+        let has_oc = ctx.cfg.ai.has_opencode_cli();
+        let has_gm = ctx.cfg.ai.has_valid_gemini_key();
+        match (has_oc, has_gm) {
+            (true, true) => race_opencode_and_gemini(ctx, warnings).await,
+            (true, false) => {
+                OpenCodeAiService::analyze_batch(&ctx.cfg.ai.opencode_model, ctx.cards, warnings)
+                    .await
+            }
+            (false, true) => run_gemini_provider(ctx, warnings).await,
+            (false, false) => {
+                if let Some(last_warn) = warnings.pop() {
+                    anyhow::bail!("{last_warn}");
+                }
+                anyhow::bail!(
+                    "No AI provider available (install agy/opencode or set GEMINI_API_KEY)"
+                )
+            }
+        }
+    }
+}
+
+struct FallbackCtx<'a, 'b> {
+    client: &'a reqwest::Client,
+    cfg: &'a crate::config::AppConfig,
+    cards: &'a [CardBatchInput<'b>],
+    buffer_warnings: bool,
+}
+
+async fn run_gemini_provider(
+    ctx: &FallbackCtx<'_, '_>,
+    mut warnings: Vec<String>,
+) -> Result<BatchAnalysisOutcome> {
+    let Some(ref api_key) = ctx.cfg.ai.gemini_api_key else {
+        anyhow::bail!("Gemini API key not configured");
+    };
+    let opts = GeminiRequestOptions {
+        base_url: GeminiAiService::DEFAULT_BASE_URL,
+        api_key,
+        model: &ctx.cfg.ai.gemini_model,
+        fallback_models: &ctx.cfg.ai.fallback_models,
+        retry_delays: GeminiAiService::DEFAULT_RETRY_DELAYS,
+        request_timeout: GeminiAiService::DEFAULT_REQUEST_TIMEOUT,
+        buffer_warnings: ctx.buffer_warnings,
+    };
+    let mut outcome = GeminiAiService::analyze_batch_internal(ctx.client, &opts, ctx.cards).await?;
+    if !warnings.is_empty() {
+        warnings.extend(outcome.warnings);
+        outcome.warnings = warnings;
+    }
+    Ok(outcome)
+}
+
+async fn race_opencode_and_gemini(
+    ctx: &FallbackCtx<'_, '_>,
+    mut warnings: Vec<String>,
+) -> Result<BatchAnalysisOutcome> {
+    let oc_fut =
+        OpenCodeAiService::analyze_batch(&ctx.cfg.ai.opencode_model, ctx.cards, Vec::new());
+    let gm_fut = run_gemini_provider(ctx, Vec::new());
+    tokio::pin!(oc_fut);
+    tokio::pin!(gm_fut);
+
+    let mut oc_done = false;
+    let mut gm_done = false;
+    while !(oc_done && gm_done) {
+        let branch = tokio::select! {
+            res = &mut oc_fut, if !oc_done => { oc_done = true; ("OpenCode", res) }
+            res = &mut gm_fut, if !gm_done => { gm_done = true; ("Gemini", res) }
+        };
+        match branch.1 {
+            Ok(mut outcome) if !outcome.results.is_empty() => {
+                if !warnings.is_empty() {
+                    warnings.extend(outcome.warnings);
+                    outcome.warnings = warnings;
+                }
+                return Ok(outcome);
+            }
+            Ok(_) => warnings.push(format!("{} returned empty results.", branch.0)),
+            Err(err) => warnings.push(format!("{} failed ({err}).", branch.0)),
+        }
+    }
+    anyhow::bail!("{}", warnings.join(" "))
 }
 
 pub(super) fn parse_analysis_results(text: &str) -> Result<Vec<AiAnalysisResult>> {
