@@ -331,7 +331,7 @@ fn separates_single_word_unknowns_from_sentence_i1() {
             index: 2,
             start_ms: 1500,
             end_ms: 2500,
-            text: "ファンクラブ…".to_string(),
+            text: "コアラ…".to_string(),
             video_path: None,
             actor: None,
         },
@@ -371,6 +371,6 @@ fn separates_single_word_unknowns_from_sentence_i1() {
 
     assert_eq!(i1_words, vec!["コーヒー"]);
     assert!(single_words.contains(&"猫"));
-    assert!(single_words.contains(&"ファンクラブ"));
+    assert!(single_words.contains(&"コアラ"));
     assert!(!single_words.contains(&"コーヒー"));
 }
