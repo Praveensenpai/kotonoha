@@ -21,6 +21,7 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionMode {
     MineI1Candidates,
+    SingleWordUnknowns,
     Explore,
     ReviewKnownLines,
     Exit,
@@ -53,8 +54,12 @@ impl TerminalUi {
         bootstrap::bootstrap_ignored_names(vocab_items)
     }
 
-    pub fn select_session_mode(i1_count: usize, known_lines_count: usize) -> Result<SessionMode> {
-        prompts::select_session_mode(i1_count, known_lines_count)
+    pub fn select_session_mode(
+        i1_count: usize,
+        single_word_count: usize,
+        known_lines_count: usize,
+    ) -> Result<SessionMode> {
+        prompts::select_session_mode(i1_count, single_word_count, known_lines_count)
     }
 
     pub fn ask_next_batch(

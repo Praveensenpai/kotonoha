@@ -312,3 +312,65 @@ fn test_extract_dialogue_context_preserves_overlapping_lines() {
     assert_eq!(before, vec!["さわ子先生！？", "ほら 見て"]);
     assert_eq!(after, vec!["ケッ"]);
 }
+
+#[test]
+fn separates_single_word_unknowns_from_sentence_i1() {
+    let tokenizer = JapaneseTokenizer::new().unwrap();
+    let engine = MiningEngine::new(tokenizer);
+
+    let sentences = vec![
+        SubtitleSentence {
+            index: 1,
+            start_ms: 0,
+            end_ms: 1000,
+            text: "猫".to_string(),
+            video_path: None,
+            actor: None,
+        },
+        SubtitleSentence {
+            index: 2,
+            start_ms: 1500,
+            end_ms: 2500,
+            text: "ファンクラブ…".to_string(),
+            video_path: None,
+            actor: None,
+        },
+        SubtitleSentence {
+            index: 3,
+            start_ms: 3000,
+            end_ms: 4000,
+            text: "コーヒー".to_string(),
+            video_path: None,
+            actor: None,
+        },
+        SubtitleSentence {
+            index: 4,
+            start_ms: 4500,
+            end_ms: 6000,
+            text: "温かいコーヒーを飲むよ。".to_string(),
+            video_path: None,
+            actor: None,
+        },
+    ];
+    let mut known = HashSet::new();
+    known.insert("温かい".to_string());
+    known.insert("飲む".to_string());
+    let ignored = HashSet::new();
+
+    let buckets = engine.find_candidate_buckets(&sentences, &known, &ignored);
+    let i1_words: Vec<&str> = buckets
+        .sentence_i1
+        .iter()
+        .map(|c| c.target_word.as_str())
+        .collect();
+    let single_words: Vec<&str> = buckets
+        .single_word_unknowns
+        .iter()
+        .map(|c| c.target_word.as_str())
+        .collect();
+
+    assert_eq!(i1_words, vec!["コーヒー"]);
+    assert!(single_words.contains(&"猫"));
+    assert!(single_words.contains(&"ファンクラブ"));
+    assert!(!single_words.contains(&"コーヒー"));
+}

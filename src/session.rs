@@ -302,21 +302,25 @@ pub async fn run_session(
             .await;
     }
     let engine = MiningEngine::new(tokenizer);
-    let candidates = engine.find_candidates(&sentences, &known_words, &ignored_words);
+    let buckets = engine.find_candidate_buckets(&sentences, &known_words, &ignored_words);
+    let candidates = buckets.sentence_i1;
+    let single_words = buckets.single_word_unknowns;
 
     println!(
-        " 📊 Subtitle Line Comprehension Stats:\n   • Lines Known: {} / {} ({} comprehension ratio)\n   • i+1 Candidate Lines: {}\n   • Hard Lines (2+ Unknowns): {}\n   • Vocab Stats: {} | {} | {}\n",
+        " 📊 Subtitle Line Comprehension Stats:\n   • Lines Known: {} / {} ({} comprehension ratio)\n   • i+1 Candidate Lines: {}\n   • Single-Word Unknowns: {}\n   • Hard Lines (2+ Unknowns): {}\n   • Vocab Stats: {} | {} | {}\n",
         style(stats.known_lines).green().bold(),
         style(stats.total_lines).cyan().bold(),
         style(format!("{:.1}%", stats.comp_ratio)).yellow().bold(),
         style(format!("{} i+1 lines ({} eligible candidates)", stats.i1_lines, candidates.len())).green().bold(),
+        style(format!("{} words", single_words.len())).cyan().bold(),
         style(format!("{} hard lines", stats.i2_plus_lines)).red().bold(),
         style(format!("{} Known Words", stats.already_known_count)).blue().bold(),
         style(format!("{} Mined Cards", stats.mined_count)).magenta().bold(),
         style(format!("{} Unknown Words", stats.unknown_count)).red().bold(),
     );
 
-    let session_mode = TerminalUi::select_session_mode(candidates.len(), stats.known_lines)?;
+    let session_mode =
+        TerminalUi::select_session_mode(candidates.len(), single_words.len(), stats.known_lines)?;
 
     let all_candidates = match session_mode {
         SessionMode::Exit => {
@@ -347,6 +351,7 @@ pub async fn run_session(
             selected
         }
         SessionMode::MineI1Candidates => candidates,
+        SessionMode::SingleWordUnknowns => single_words,
         SessionMode::ReviewKnownLines => {
             let mode_tokenizer = JapaneseTokenizer::new()?;
             collect_review_known_candidates(

@@ -10,6 +10,12 @@ use crate::srt::SubtitleSentence;
 use std::collections::HashSet;
 
 #[derive(Debug, Clone)]
+pub struct CandidateBuckets {
+    pub sentence_i1: Vec<CandidateSentence>,
+    pub single_word_unknowns: Vec<CandidateSentence>,
+}
+
+#[derive(Debug, Clone)]
 pub struct CandidateSentence {
     pub sentence: SubtitleSentence,
     pub target_word: String,
@@ -49,6 +55,41 @@ fn is_better_candidate(candidate: &CandidateSentence, existing: &CandidateSenten
     dist_cand < dist_exist
 }
 
+fn insert_best_candidate(
+    best: &mut std::collections::HashMap<String, CandidateSentence>,
+    candidate: CandidateSentence,
+) {
+    match best.entry(candidate.target_word.clone()) {
+        std::collections::hash_map::Entry::Vacant(e) => {
+            e.insert(candidate);
+        }
+        std::collections::hash_map::Entry::Occupied(mut e) => {
+            if is_better_candidate(&candidate, e.get()) {
+                e.insert(candidate);
+            }
+        }
+    }
+}
+
+fn sort_candidates(mut candidates: Vec<CandidateSentence>) -> Vec<CandidateSentence> {
+    candidates.sort_by(|a, b| {
+        b.episode_freq
+            .cmp(&a.episode_freq)
+            .then_with(|| a.density_tier.cmp(&b.density_tier))
+            .then_with(|| {
+                b.quality_score
+                    .partial_cmp(&a.quality_score)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .then_with(|| {
+                let dist_a = (a.sentence.text.chars().count() as isize - 22).abs();
+                let dist_b = (b.sentence.text.chars().count() as isize - 22).abs();
+                dist_a.cmp(&dist_b)
+            })
+    });
+    candidates
+}
+
 pub struct MiningEngine {
     tokenizer: JapaneseTokenizer,
 }
@@ -64,91 +105,79 @@ impl MiningEngine {
         known_words: &HashSet<String>,
         ignored_words: &HashSet<String>,
     ) -> Vec<CandidateSentence> {
+        self.find_candidate_buckets(sentences, known_words, ignored_words)
+            .sentence_i1
+    }
+
+    pub fn find_candidate_buckets(
+        &self,
+        sentences: &[SubtitleSentence],
+        known_words: &HashSet<String>,
+        ignored_words: &HashSet<String>,
+    ) -> CandidateBuckets {
         let episode_word_freq = self.count_word_frequencies(sentences, known_words, ignored_words);
-        let mut best_candidates: std::collections::HashMap<String, CandidateSentence> =
-            std::collections::HashMap::new();
+        let mut best_i1 = std::collections::HashMap::new();
+        let mut best_single = std::collections::HashMap::new();
 
         for (idx, sub) in sentences.iter().enumerate() {
-            if sub.text.chars().count() < 4 {
+            let Ok(tokens) = self.tokenizer.tokenize(&sub.text) else {
+                continue;
+            };
+            let (unknown_words, known_context, ignored_context, readings) =
+                Self::classify_tokens(&tokens, known_words, ignored_words);
+            if unknown_words.len() != 1 {
                 continue;
             }
-
-            if let Ok(tokens) = self.tokenizer.tokenize(&sub.text) {
-                let (unknown_words, known_context, ignored_context, readings) =
-                    Self::classify_tokens(&tokens, known_words, ignored_words);
-
-                if unknown_words.len() == 1 {
-                    let target_word = unknown_words[0].clone();
-                    let target_surface = crate::nlp::find_surface_for_lemma(&tokens, &target_word)
-                        .unwrap_or_else(|| target_word.clone());
-                    let target_reading = readings
-                        .get(&target_word)
-                        .cloned()
-                        .unwrap_or_else(|| target_word.clone());
-                    let episode_freq = episode_word_freq.get(&target_word).copied().unwrap_or(1);
-                    let density_tier = compute_density_tier(known_context.len());
-                    let quality_score = QualityScorer::score(&sub.text, &target_word, &tokens);
-
-                    let (before_context, after_context) = extract_dialogue_context(
-                        sentences,
-                        idx,
-                        DEFAULT_MAX_CONTEXT_LINES,
-                        DEFAULT_MAX_CONTEXT_LINES,
-                        DEFAULT_MAX_DIALOGUE_GAP_MS,
-                    );
-                    let series_title = sub
-                        .video_path
-                        .as_deref()
-                        .map(crate::media::extract_clean_show_context);
-
-                    let candidate = CandidateSentence {
-                        sentence: sub.clone(),
-                        target_word: target_word.clone(),
-                        target_surface,
-                        target_reading,
-                        known_context_words: known_context,
-                        unknown_context_words: Vec::new(),
-                        ignored_context_words: ignored_context,
-                        episode_freq,
-                        density_tier,
-                        quality_score,
-                        video_path: sub.video_path.clone().unwrap_or_default(),
-                        before_context,
-                        after_context,
-                        series_title,
-                    };
-
-                    match best_candidates.entry(target_word) {
-                        std::collections::hash_map::Entry::Vacant(e) => {
-                            e.insert(candidate);
-                        }
-                        std::collections::hash_map::Entry::Occupied(mut e) => {
-                            if is_better_candidate(&candidate, e.get()) {
-                                e.insert(candidate);
-                            }
-                        }
-                    }
-                }
+            let target_word = unknown_words[0].clone();
+            let target_surface = crate::nlp::find_surface_for_lemma(&tokens, &target_word)
+                .unwrap_or_else(|| target_word.clone());
+            let target_reading = readings
+                .get(&target_word)
+                .cloned()
+                .unwrap_or_else(|| target_word.clone());
+            let episode_freq = episode_word_freq.get(&target_word).copied().unwrap_or(1);
+            let density_tier = compute_density_tier(known_context.len());
+            let quality_score = QualityScorer::score(&sub.text, &target_word, &tokens);
+            let (before_context, after_context) = extract_dialogue_context(
+                sentences,
+                idx,
+                DEFAULT_MAX_CONTEXT_LINES,
+                DEFAULT_MAX_CONTEXT_LINES,
+                DEFAULT_MAX_DIALOGUE_GAP_MS,
+            );
+            let series_title = sub
+                .video_path
+                .as_deref()
+                .map(crate::media::extract_clean_show_context);
+            let has_context = !known_context.is_empty();
+            let candidate = CandidateSentence {
+                sentence: sub.clone(),
+                target_word,
+                target_surface,
+                target_reading,
+                known_context_words: known_context,
+                unknown_context_words: Vec::new(),
+                ignored_context_words: ignored_context,
+                episode_freq,
+                density_tier,
+                quality_score,
+                video_path: sub.video_path.clone().unwrap_or_default(),
+                before_context,
+                after_context,
+                series_title,
+            };
+            if has_context && sub.text.chars().count() >= 4 {
+                insert_best_candidate(&mut best_i1, candidate);
+            } else if !has_context {
+                insert_best_candidate(&mut best_single, candidate);
             }
         }
 
-        let mut candidates: Vec<CandidateSentence> = best_candidates.into_values().collect();
-        candidates.sort_by(|a, b| {
-            b.episode_freq
-                .cmp(&a.episode_freq)
-                .then_with(|| a.density_tier.cmp(&b.density_tier))
-                .then_with(|| {
-                    b.quality_score
-                        .partial_cmp(&a.quality_score)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
-                .then_with(|| {
-                    let dist_a = (a.sentence.text.chars().count() as isize - 22).abs();
-                    let dist_b = (b.sentence.text.chars().count() as isize - 22).abs();
-                    dist_a.cmp(&dist_b)
-                })
-        });
-        candidates
+        best_single.retain(|word, _| !best_i1.contains_key(word));
+        CandidateBuckets {
+            sentence_i1: sort_candidates(best_i1.into_values().collect()),
+            single_word_unknowns: sort_candidates(best_single.into_values().collect()),
+        }
     }
 
     fn count_word_frequencies(

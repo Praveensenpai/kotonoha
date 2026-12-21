@@ -662,15 +662,16 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn score (text : & str , target_word : & str , tokens : & [TokenInfo]) -> f32
   ```
 
-### `src/miner/tests.rs` (Role: general, Lines: 314)
+### `src/miner/tests.rs` (Role: general, Lines: 376)
 - **Responsibility**: Core general logic in src/miner/tests.rs
 - **Imports**: use super :: * , use crate :: srt :: SubtitleSentence 
 
-### `src/miner.rs` (Role: general, Lines: 278)
+### `src/miner.rs` (Role: general, Lines: 307)
 - **Responsibility**: Core general logic in src/miner.rs
 - **Imports**: use self :: context :: { extract_dialogue_context , DEFAULT_MAX_CONTEXT_LINES , DEFAULT_MAX_DIALOGUE_GAP_MS , } , use self :: quality :: QualityScorer , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use std :: collections :: HashSet 
 - **Types & Enums**:
   ```rust
+  pub struct CandidateBuckets
   pub struct CandidateSentence
   pub struct MiningEngine
   pub struct BuildCandidateParams
@@ -679,6 +680,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   ```rust
   fn new (tokenizer : JapaneseTokenizer) -> Self
   fn find_candidates (& self , sentences : & [SubtitleSentence] , known_words : & HashSet < String > , ignored_words : & HashSet < String > ,) -> Vec < CandidateSentence >
+  fn find_candidate_buckets (& self , sentences : & [SubtitleSentence] , known_words : & HashSet < String > , ignored_words : & HashSet < String > ,) -> CandidateBuckets
   fn build_candidate (p : BuildCandidateParams < '_ >) -> CandidateSentence
   ```
 
@@ -844,7 +846,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_mining_loop (all_candidates : Vec < CandidateSentence > , cfg : & AppConfig , db : & mut Database , http_client : reqwest :: Client ,) -> Result < usize >
   ```
 
-### `src/session.rs` (Role: general, Lines: 370)
+### `src/session.rs` (Role: general, Lines: 375)
 - **Responsibility**: Core general logic in src/session.rs
 - **Imports**: use anyhow :: Result , use console :: style , use std :: collections :: { HashMap , HashSet } , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: miner :: { CandidateSentence , MiningEngine } , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use crate :: ui :: { SessionMode , TerminalUi } 
 - **Types & Enums**:
@@ -1163,12 +1165,12 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn select_bundle_source_files () -> Result < Vec < PathBuf > >
   ```
 
-### `src/ui/prompts.rs` (Role: tui, Lines: 83)
+### `src/ui/prompts.rs` (Role: tui, Lines: 90)
 - **Responsibility**: Core tui logic in src/ui/prompts.rs
 - **Imports**: use anyhow :: Result , use inquire :: Select , use super :: SessionMode 
 - **Public Functions & Signatures**:
   ```rust
-  fn select_session_mode (i1_count : usize , known_lines_count : usize) -> Result < SessionMode >
+  fn select_session_mode (i1_count : usize , single_word_count : usize , known_lines_count : usize ,) -> Result < SessionMode >
   fn ask_next_batch (next_batch : usize , total_batches : usize , remaining_lines : usize ,) -> Result < bool >
   fn select_sense (senses : & [String] , target_word : & str) -> Result < Option < String > >
   ```
@@ -1191,7 +1193,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core tui logic in src/ui/tests.rs
 - **Imports**: use super :: helpers :: natural_cmp , use super :: picker :: is_hidden_or_ignored_entry , use super :: picker :: state :: SubtitleStatus , use walkdir :: WalkDir 
 
-### `src/ui.rs` (Role: tui, Lines: 125)
+### `src/ui.rs` (Role: tui, Lines: 130)
 - **Responsibility**: Core tui logic in src/ui.rs
 - **Imports**: pub use helpers :: * , pub use inspector :: InspectSentencesParams , use anyhow :: Result , use std :: path :: PathBuf 
 - **Types & Enums**:
@@ -1207,7 +1209,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn select_bundle_source_files () -> Result < Vec < PathBuf > >
   fn bootstrap_known_words (vocab_items : & [(String , usize , String)]) -> Result < Vec < String > >
   fn bootstrap_ignored_names (vocab_items : & [(String , usize , String)]) -> Result < Vec < String > >
-  fn select_session_mode (i1_count : usize , known_lines_count : usize) -> Result < SessionMode >
+  fn select_session_mode (i1_count : usize , single_word_count : usize , known_lines_count : usize ,) -> Result < SessionMode >
   fn ask_next_batch (next_batch : usize , total_batches : usize , remaining_lines : usize ,) -> Result < bool >
   fn select_sense (senses : & [String] , target_word : & str) -> Result < Option < String > >
   fn inspect_sentences (p : inspector :: InspectSentencesParams < '_ >) -> Result < () >
