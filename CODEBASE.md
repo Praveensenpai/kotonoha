@@ -871,11 +871,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/srt/pgs_render.rs
 - **Imports**: use super :: pgs :: { CompositionObject , ObjectBuffer , PaletteEntry } , use std :: collections :: HashMap 
 
-### `src/srt/tests.rs` (Role: general, Lines: 188)
+### `src/srt/tests.rs` (Role: general, Lines: 238)
 - **Responsibility**: Core general logic in src/srt/tests.rs
 - **Imports**: use super :: * 
 
-### `src/srt.rs` (Role: general, Lines: 303)
+### `src/srt.rs` (Role: general, Lines: 322)
 - **Responsibility**: Core general logic in src/srt.rs
 - **Imports**: use anyhow :: { Context , Result } , use regex :: Regex , use std :: path :: Path , use std :: sync :: LazyLock 
 - **Types & Enums**:

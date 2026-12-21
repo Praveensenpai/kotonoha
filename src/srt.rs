@@ -177,7 +177,26 @@ fn parse_srt(content: &str) -> Result<Vec<SubtitleSentence>> {
         }
     }
 
-    Ok(coalesce_srt_cues(raw_cues))
+    Ok(coalesce_srt_cues(merge_contiguous_duplicate_cues(raw_cues)))
+}
+
+fn merge_contiguous_duplicate_cues(raw_cues: Vec<RawSrtCue>) -> Vec<RawSrtCue> {
+    let mut merged: Vec<RawSrtCue> = Vec::with_capacity(raw_cues.len());
+    for cue in raw_cues {
+        if let Some(prev) = merged.iter_mut().rev().find(|prev| {
+            prev.joined_text == cue.joined_text
+                && prev.lines == cue.lines
+                && cue.start_ms <= prev.end_ms.saturating_add(CONTIGUOUS_GAP_MS)
+                && prev.start_ms <= cue.end_ms.saturating_add(CONTIGUOUS_GAP_MS)
+        }) {
+            prev.start_ms = prev.start_ms.min(cue.start_ms);
+            prev.end_ms = prev.end_ms.max(cue.end_ms);
+            continue;
+        }
+        merged.push(cue);
+    }
+    merged.sort_by_key(|c| (c.start_ms, c.end_ms, c.index));
+    merged
 }
 
 fn cues_share_contiguous_line(prev: &RawSrtCue, curr: &RawSrtCue) -> bool {

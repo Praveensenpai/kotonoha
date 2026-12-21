@@ -170,6 +170,56 @@ fn clean_japanese_ocr_text_joins_cjk_and_keeps_ascii_spacing() {
 }
 
 #[test]
+fn parse_srt_merges_interrupted_identical_wrapped_cues() {
+    let srt = "\
+419
+00:16:03,480 --> 00:16:04,439
+（唯）それでは
+スピーチは この辺にして
+
+420
+00:16:04,439 --> 00:16:05,482
+（唯）それでは
+スピーチは この辺にして
+
+421
+00:16:04,439 --> 00:16:05,482
+{\\an8}（澪）ん？
+
+422
+00:16:05,482 --> 00:16:06,191
+（唯）それでは
+スピーチは この辺にして
+";
+
+    let parsed = parse_srt(srt).expect("parse_srt should succeed");
+    assert_eq!(parsed.len(), 2);
+    assert_eq!(parsed[0].text, "それでは スピーチは この辺にして");
+    assert_eq!(parsed[0].start_ms, 963_480);
+    assert_eq!(parsed[0].end_ms, 966_191);
+    assert_eq!(parsed[1].text, "ん？");
+}
+
+#[test]
+fn parse_srt_merges_contiguous_single_line_duplicates() {
+    let srt = "\
+512
+00:21:11,037 --> 00:21:11,454
+（紬）次 こっち向いてくださーい
+
+513
+00:21:11,454 --> 00:21:13,081
+（紬）次 こっち向いてくださーい
+";
+
+    let parsed = parse_srt(srt).expect("parse_srt should succeed");
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed[0].text, "次 こっち向いてくださーい");
+    assert_eq!(parsed[0].start_ms, 1_271_037);
+    assert_eq!(parsed[0].end_ms, 1_273_081);
+}
+
+#[test]
 fn format_sentences_as_srt_roundtrips_with_parse_srt() {
     let input = vec![SubtitleSentence {
         index: 1,
