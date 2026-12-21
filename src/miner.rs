@@ -80,14 +80,11 @@ fn is_clipped_ellipsis_fragment(text: &str) -> bool {
 
 fn sort_candidates(mut candidates: Vec<CandidateSentence>) -> Vec<CandidateSentence> {
     candidates.sort_by(|a, b| {
-        b.episode_freq
-            .cmp(&a.episode_freq)
+        b.quality_score
+            .partial_cmp(&a.quality_score)
+            .unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| a.density_tier.cmp(&b.density_tier))
-            .then_with(|| {
-                b.quality_score
-                    .partial_cmp(&a.quality_score)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            })
+            .then_with(|| b.episode_freq.cmp(&a.episode_freq))
             .then_with(|| {
                 let dist_a = (a.sentence.text.chars().count() as isize - 22).abs();
                 let dist_b = (b.sentence.text.chars().count() as isize - 22).abs();

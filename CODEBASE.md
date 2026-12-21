@@ -688,11 +688,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn score (text : & str , target_word : & str , tokens : & [TokenInfo]) -> f32
   ```
 
-### `src/miner/tests.rs` (Role: general, Lines: 385)
+### `src/miner/tests.rs` (Role: general, Lines: 438)
 - **Responsibility**: Core general logic in src/miner/tests.rs
 - **Imports**: use super :: * , use crate :: srt :: SubtitleSentence 
 
-### `src/miner.rs` (Role: general, Lines: 315)
+### `src/miner.rs` (Role: general, Lines: 312)
 - **Responsibility**: Core general logic in src/miner.rs
 - **Imports**: use self :: context :: { extract_dialogue_context , DEFAULT_MAX_CONTEXT_LINES , DEFAULT_MAX_DIALOGUE_GAP_MS , } , use self :: quality :: QualityScorer , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use std :: collections :: HashSet 
 - **Types & Enums**:

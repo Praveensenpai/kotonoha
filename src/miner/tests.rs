@@ -392,3 +392,47 @@ fn skips_clipped_ellipsis_single_word_fragments() {
     assert!(!super::is_clipped_ellipsis_fragment("おいしい！"));
     assert!(!super::is_clipped_ellipsis_fragment("コアラ"));
 }
+
+fn candidate_with_ranking(
+    target_word: &str,
+    quality_score: f32,
+    density_tier: usize,
+    episode_freq: usize,
+) -> CandidateSentence {
+    CandidateSentence {
+        sentence: SubtitleSentence {
+            index: 1,
+            start_ms: 0,
+            end_ms: 1000,
+            text: format!("{target_word}を飲むよ。"),
+            video_path: None,
+            actor: None,
+        },
+        target_word: target_word.to_string(),
+        target_surface: target_word.to_string(),
+        target_reading: target_word.to_string(),
+        known_context_words: Vec::new(),
+        unknown_context_words: Vec::new(),
+        ignored_context_words: Vec::new(),
+        episode_freq,
+        density_tier,
+        quality_score,
+        video_path: std::path::PathBuf::new(),
+        before_context: Vec::new(),
+        after_context: Vec::new(),
+        series_title: None,
+    }
+}
+
+#[test]
+fn sort_candidates_ranks_quality_before_episode_frequency() {
+    let low_quality_high_freq = candidate_with_ranking("低品質", 0.25, 1, 9);
+    let high_quality_low_freq = candidate_with_ranking("高品質", 0.92, 4, 1);
+
+    let sorted = sort_candidates(vec![low_quality_high_freq, high_quality_low_freq]);
+
+    assert_eq!(sorted[0].target_word, "高品質");
+    assert_eq!(sorted[1].target_word, "低品質");
+    assert!(sorted[0].quality_score > sorted[1].quality_score);
+    assert!(sorted[0].episode_freq < sorted[1].episode_freq);
+}
