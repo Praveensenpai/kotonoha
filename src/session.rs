@@ -265,6 +265,12 @@ pub async fn run_session(
     http_client: reqwest::Client,
 ) -> Result<()> {
     let tokenizer = JapaneseTokenizer::new()?;
+    if let Ok(cached) = db
+        .get_all_normalized_lines(crate::nlp::normalizer::NORMALIZER_VERSION)
+        .await
+    {
+        tokenizer.preload_normalizer_cache(cached);
+    }
     let known_words = db.get_known_words().await?;
     let ignored_words = db.get_ignored_words().await?;
 
@@ -281,6 +287,12 @@ pub async fn run_session(
     let ignored_words = db.get_ignored_words().await?;
 
     let stats = calculate_comprehension_stats(&sentences, &tokenizer, &db, &ignored_words).await?;
+    let pending_norm = tokenizer.drain_pending_normalizations();
+    if !pending_norm.is_empty() {
+        let _ = db
+            .save_normalized_lines_batch(crate::nlp::normalizer::NORMALIZER_VERSION, &pending_norm)
+            .await;
+    }
     let engine = MiningEngine::new(tokenizer);
     let candidates = engine.find_candidates(&sentences, &known_words, &ignored_words);
 

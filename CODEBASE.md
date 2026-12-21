@@ -463,6 +463,15 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub enum Relation
   ```
 
+### `src/db/entities/normalized_lines.rs` (Role: general, Lines: 16)
+- **Responsibility**: Core general logic in src/db/entities/normalized_lines.rs
+- **Imports**: use sea_orm :: entity :: prelude :: * 
+- **Types & Enums**:
+  ```rust
+  pub struct Model
+  pub enum Relation
+  ```
+
 ### `src/db/entities/offline_terms.rs` (Role: general, Lines: 19)
 - **Responsibility**: Core general logic in src/db/entities/offline_terms.rs
 - **Imports**: use sea_orm :: entity :: prelude :: * 
@@ -472,9 +481,18 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub enum Relation
   ```
 
-### `src/db/entities.rs` (Role: general, Lines: 17)
+### `src/db/entities.rs` (Role: general, Lines: 19)
 - **Responsibility**: Core general logic in src/db/entities.rs
-- **Imports**: pub use ai_analysis_cache :: Entity as AiAnalysisCache , pub use all_candidates_cache :: Entity as AllCandidatesCache , pub use bundled_media :: Entity as BundledMedia , pub use dictionary_cache :: Entity as DictionaryCache , pub use ignored_words :: Entity as IgnoredWords , pub use known_words :: Entity as KnownWords , pub use mined_cards :: Entity as MinedCards , pub use offline_terms :: Entity as OfflineTerms 
+- **Imports**: pub use ai_analysis_cache :: Entity as AiAnalysisCache , pub use all_candidates_cache :: Entity as AllCandidatesCache , pub use bundled_media :: Entity as BundledMedia , pub use dictionary_cache :: Entity as DictionaryCache , pub use ignored_words :: Entity as IgnoredWords , pub use known_words :: Entity as KnownWords , pub use mined_cards :: Entity as MinedCards , pub use normalized_lines :: Entity as NormalizedLines , pub use offline_terms :: Entity as OfflineTerms 
+
+### `src/db/normalized.rs` (Role: general, Lines: 60)
+- **Responsibility**: Core general logic in src/db/normalized.rs
+- **Imports**: use anyhow :: Result , use sea_orm :: { sea_query :: OnConflict , ColumnTrait , EntityTrait , QueryFilter , Set } , use std :: collections :: HashMap , use super :: entities :: normalized_lines , use super :: Database 
+- **Public Functions & Signatures**:
+  ```rust
+  async fn get_all_normalized_lines (& self , model_version : & str ,) -> Result < HashMap < String , String > >
+  async fn save_normalized_lines_batch (& self , model_version : & str , rows : & [(String , String)] ,) -> Result < () >
+  ```
 
 ### `src/db/words.rs` (Role: general, Lines: 132)
 - **Responsibility**: Core general logic in src/db/words.rs
@@ -493,7 +511,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn remove_ignored_words (& self , words : & [String]) -> Result < usize >
   ```
 
-### `src/db.rs` (Role: general, Lines: 159)
+### `src/db.rs` (Role: general, Lines: 164)
 - **Responsibility**: Core general logic in src/db.rs
 - **Imports**: use anyhow :: { Context , Result } , use sea_orm :: { ConnectionTrait , Database as SeaDatabase , DatabaseConnection } , use std :: path :: Path , pub use cache :: * , pub use cards :: * , pub use entities :: * 
 - **Types & Enums**:
@@ -682,11 +700,40 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn is_predicate_lemma (dict_form : & str) -> bool
   ```
 
+### `src/nlp/normalizer/assets.rs` (Role: general, Lines: 148)
+- **Responsibility**: Core general logic in src/nlp/normalizer/assets.rs
+- **Imports**: use anyhow :: { bail , Context , Result } , use flate2 :: read :: GzDecoder , use std :: io :: Cursor , use std :: path :: { Path , PathBuf } , use tar :: Archive 
+- **Types & Enums**:
+  ```rust
+  pub struct NormalizerPaths
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn normalizer_dir () -> PathBuf
+  fn ensure_normalizer_assets () -> Result < NormalizerPaths >
+  ```
+
+### `src/nlp/normalizer.rs` (Role: general, Lines: 316)
+- **Responsibility**: Core general logic in src/nlp/normalizer.rs
+- **Imports**: use anyhow :: { Context , Result } , use ort :: session :: builder :: GraphOptimizationLevel , use ort :: session :: { Session , SessionInputValue } , use ort :: value :: { DynValue , Tensor } , use std :: borrow :: Cow , use std :: collections :: HashMap , use std :: sync :: { Arc , Mutex , OnceLock } , use tokenizers :: Tokenizer , pub use assets :: NORMALIZER_VERSION 
+- **Types & Enums**:
+  ```rust
+  pub struct AnimeNormalizer
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn shared_normalizer () -> Option < Arc < AnimeNormalizer > >
+  fn load_or_download () -> Result < Self >
+  fn preload_cache (& self , entries : HashMap < String , String >)
+  fn drain_pending (& self) -> Vec < (String , String) >
+  fn normalize (& self , raw : & str) -> Result < String >
+  ```
+
 ### `src/nlp/tests.rs` (Role: general, Lines: 112)
 - **Responsibility**: Core general logic in src/nlp/tests.rs
 - **Imports**: use super :: JapaneseTokenizer 
 
-### `src/nlp.rs` (Role: general, Lines: 239)
+### `src/nlp.rs` (Role: general, Lines: 270)
 - **Responsibility**: Core general logic in src/nlp.rs
 - **Imports**: pub use filters :: { is_predicate_lemma , is_predicate_suffix } , use anyhow :: Result , use filters :: { is_content_pos , is_non_content_pos } , use std :: path :: { Path , PathBuf } , use sudachi :: analysis :: stateless_tokenizer :: StatelessTokenizer , use sudachi :: analysis :: { Mode , Tokenize } , use sudachi :: config :: ConfigBuilder , use sudachi :: dic :: dictionary :: JapaneseDictionary 
 - **Types & Enums**:
@@ -699,7 +746,10 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn find_surface_for_lemma (tokens : & [TokenInfo] , lemma : & str) -> Option < String >
   fn kata_to_hira (s : & str) -> String
   fn new () -> Result < Self >
+  fn preload_normalizer_cache (& self , entries : std :: collections :: HashMap < String , String >)
+  fn drain_pending_normalizations (& self) -> Vec < (String , String) >
   fn tokenize (& self , text : & str) -> Result < Vec < TokenInfo > >
+  fn tokenize_raw (& self , text : & str) -> Result < Vec < TokenInfo > >
   ```
 
 ### `src/queue/tests.rs` (Role: general, Lines: 84)
@@ -783,7 +833,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_mining_loop (all_candidates : Vec < CandidateSentence > , cfg : & AppConfig , db : & mut Database , http_client : reqwest :: Client ,) -> Result < usize >
   ```
 
-### `src/session.rs` (Role: general, Lines: 350)
+### `src/session.rs` (Role: general, Lines: 362)
 - **Responsibility**: Core general logic in src/session.rs
 - **Imports**: use anyhow :: Result , use console :: style , use std :: collections :: { HashMap , HashSet } , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: miner :: { CandidateSentence , MiningEngine } , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use crate :: ui :: { SessionMode , TerminalUi } 
 - **Types & Enums**:

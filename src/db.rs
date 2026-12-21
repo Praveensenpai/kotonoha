@@ -6,6 +6,7 @@ pub mod bundles;
 pub mod cache;
 pub mod cards;
 pub mod entities;
+pub mod normalized;
 pub mod words;
 
 pub use cache::*;
@@ -81,6 +82,10 @@ impl Database {
                 .take(),
             schema
                 .create_table_from_entity(BundledMedia)
+                .if_not_exists()
+                .take(),
+            schema
+                .create_table_from_entity(NormalizedLines)
                 .if_not_exists()
                 .take(),
         ];

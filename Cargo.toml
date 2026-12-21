@@ -41,6 +41,8 @@ unicode-width = "0.1"
 unicode-segmentation = "1.11"
 rayon = "1.10"
 trash = "5.2"
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-31"] }
+tokenizers = "0.22"
 
 [profile.dev]
 debug = 1

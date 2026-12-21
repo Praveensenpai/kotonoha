@@ -1,0 +1,47 @@
+[project]
+name = "kotonoha-normalizer"
+version = "0.1.0"
+description = "Dataset builder, agy-backed labeler, and evaluator for kotonoha's anime subtitle normalizer"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.27,<1.0",
+]
+
+[project.scripts]
+koto-norm = "normalizer.cli:main"
+
+[dependency-groups]
+dev = [
+    "mypy>=1.11",
+    "pytest>=8.3",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/normalizer"]
+
+[tool.mypy]
+strict = true
+warn_unreachable = true
+mypy_path = "src"
+packages = ["normalizer"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "BLE", "TRY", "ERA", "S", "SIM", "UP", "RET", "PL", "ANN", "I"]
+ignore = ["PLR0913", "S603"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

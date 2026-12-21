@@ -1,5 +1,6 @@
 pub mod dictionary;
 pub mod filters;
+pub mod normalizer;
 
 pub use filters::{is_predicate_lemma, is_predicate_suffix};
 
@@ -40,7 +41,7 @@ pub fn kata_to_hira(s: &str) -> String {
         .collect()
 }
 
-fn has_japanese_char(s: &str) -> bool {
+pub(crate) fn has_japanese_char(s: &str) -> bool {
     s.chars().any(|c| {
         matches!(
             c,
@@ -104,6 +105,7 @@ const SUDACHI_CONFIG_JSON: &str = r#"{
 
 pub struct JapaneseTokenizer {
     dict: JapaneseDictionary,
+    normalizer: Option<std::sync::Arc<normalizer::AnimeNormalizer>>,
 }
 
 fn locate_or_migrate_system_dic(sudachi_dir: &Path, legacy_config_dir: &Path) -> Result<PathBuf> {
@@ -161,10 +163,39 @@ impl JapaneseTokenizer {
             .system_dict(&dict_path)
             .build();
         let dict = JapaneseDictionary::from_cfg(&config)?;
-        Ok(Self { dict })
+        let normalizer = if cfg!(test) {
+            None
+        } else {
+            normalizer::shared_normalizer()
+        };
+        Ok(Self { dict, normalizer })
+    }
+
+    pub fn preload_normalizer_cache(&self, entries: std::collections::HashMap<String, String>) {
+        if let Some(norm) = &self.normalizer {
+            norm.preload_cache(entries);
+        }
+    }
+
+    pub fn drain_pending_normalizations(&self) -> Vec<(String, String)> {
+        self.normalizer
+            .as_ref()
+            .map(|norm| norm.drain_pending())
+            .unwrap_or_default()
     }
 
     pub fn tokenize(&self, text: &str) -> Result<Vec<TokenInfo>> {
+        let Some(norm) = &self.normalizer else {
+            return self.tokenize_raw(text);
+        };
+        let normalized = norm.normalize(text).unwrap_or_else(|_| text.to_string());
+        if normalized.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.tokenize_raw(&normalized)
+    }
+
+    pub fn tokenize_raw(&self, text: &str) -> Result<Vec<TokenInfo>> {
         let tokenizer = StatelessTokenizer::new(&self.dict);
         let mut tokens = self.extract_morphemes(&tokenizer, text)?;
         self.resolve_lemma_readings(&tokenizer, &mut tokens);

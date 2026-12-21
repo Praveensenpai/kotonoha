@@ -64,7 +64,7 @@ pub fn sentence_with_furigana(
     sentence: &str,
     target_word: &str,
 ) -> String {
-    let Ok(tokens) = tokenizer.tokenize(sentence) else {
+    let Ok(tokens) = tokenizer.tokenize_raw(sentence) else {
         return escape_html(sentence);
     };
 
