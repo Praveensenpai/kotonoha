@@ -722,9 +722,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn sanitize_rewrite (raw : & str , candidate : String) -> String
   ```
 
-### `src/nlp/normalizer.rs` (Role: general, Lines: 372)
+### `src/nlp/normalizer.rs` (Role: general, Lines: 380)
 - **Responsibility**: Core general logic in src/nlp/normalizer.rs
-- **Imports**: use anyhow :: { Context , Result } , use indicatif :: { ProgressBar , ProgressStyle } , use ort :: session :: builder :: GraphOptimizationLevel , use ort :: session :: { Session , SessionInputValue } , use ort :: value :: { DynValue , Tensor } , use std :: borrow :: Cow , use std :: collections :: { HashMap , HashSet } , use std :: sync :: { Arc , Mutex , OnceLock } , use std :: time :: Duration , use tokenizers :: Tokenizer , pub use assets :: NORMALIZER_VERSION 
+- **Imports**: use anyhow :: { Context , Result } , use indicatif :: { ProgressBar , ProgressStyle } , use ort :: session :: builder :: GraphOptimizationLevel , use ort :: session :: { Session , SessionInputValue } , use ort :: value :: { DynValue , Tensor } , use std :: borrow :: Cow , use std :: collections :: { HashMap , HashSet } , use std :: sync :: { Arc , Mutex , OnceLock } , use std :: time :: { Duration , Instant } , use tokenizers :: Tokenizer , pub use assets :: NORMALIZER_VERSION 
 - **Types & Enums**:
   ```rust
   pub struct AnimeNormalizer

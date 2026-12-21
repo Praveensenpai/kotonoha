@@ -9,7 +9,7 @@ use ort::value::{DynValue, Tensor};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokenizers::Tokenizer;
 
 pub use assets::NORMALIZER_VERSION;
@@ -280,9 +280,12 @@ impl AnimeNormalizer {
             return;
         }
         let total = uncached.len() as u64;
+        let started = Instant::now();
         let pb = ProgressBar::new(total);
         let style = ProgressStyle::default_bar()
-            .template(" {spinner:.cyan} Normalizing subtitles [{bar:30.cyan/blue}] {pos}/{len} ({percent}%) • {elapsed_precise} / ETA {eta_precise}")
+            .template(
+                " {spinner:.cyan} Normalizing [{bar:20.cyan/blue}] {pos}/{len} ({percent}%) ETA {eta}",
+            )
             .unwrap_or_else(|_| ProgressStyle::default_bar())
             .progress_chars("█▓▒░");
         pb.set_style(style);
@@ -292,6 +295,11 @@ impl AnimeNormalizer {
             pb.inc(1);
         }
         pb.finish_and_clear();
+        println!(
+            " ✔ Normalized {} lines ({:.1}s)",
+            total,
+            started.elapsed().as_secs_f32()
+        );
     }
 
     pub fn preload_cache(&self, entries: HashMap<String, String>) {
