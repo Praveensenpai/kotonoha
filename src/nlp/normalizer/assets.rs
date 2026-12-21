@@ -4,16 +4,16 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use tar::Archive;
 
-pub const NORMALIZER_VERSION: &str = "v1";
+pub const NORMALIZER_VERSION: &str = "v2";
 
 const MODEL_TARBALL_URL: &str =
-    "https://github.com/Praveensenpai/kotonoha/releases/download/normalizer-v1/kotonoha-normalizer-v1.tar.gz";
+    "https://github.com/Praveensenpai/kotonoha/releases/download/normalizer-v2/kotonoha-normalizer-v2.tar.gz";
 const ORT_TARBALL_URL: &str =
     "https://github.com/microsoft/onnxruntime/releases/download/v1.31.1/onnxruntime-linux-x64-1.31.1.tgz";
 
-pub const ENCODER_FILE: &str = "encoder_model_quantized.onnx";
-pub const DECODER_FILE: &str = "decoder_model_quantized.onnx";
-pub const DECODER_PAST_FILE: &str = "decoder_with_past_model_quantized.onnx";
+pub const ENCODER_FILE: &str = "encoder_model.onnx";
+pub const DECODER_FILE: &str = "decoder_model.onnx";
+pub const DECODER_PAST_FILE: &str = "decoder_with_past_model.onnx";
 pub const TOKENIZER_FILE: &str = "tokenizer.json";
 const ORT_DYLIB_FILE: &str = "libonnxruntime.so";
 
@@ -96,7 +96,7 @@ pub fn ensure_normalizer_assets() -> Result<NormalizerPaths> {
 fn download_bytes(url: &str, label: &str) -> Result<Vec<u8>> {
     eprintln!(" Downloading {label}...");
     let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(300))
+        .timeout(std::time::Duration::from_secs(600))
         .build()?;
     let resp = client
         .get(url)
@@ -109,7 +109,7 @@ fn download_bytes(url: &str, label: &str) -> Result<Vec<u8>> {
 }
 
 fn download_and_extract_model(dir: &Path) -> Result<()> {
-    let bytes = download_bytes(MODEL_TARBALL_URL, "anime normalizer model (~225 MB)")?;
+    let bytes = download_bytes(MODEL_TARBALL_URL, "anime normalizer model v2 (~1.3 GB)")?;
     let decoder = GzDecoder::new(Cursor::new(bytes));
     let mut archive = Archive::new(decoder);
     archive

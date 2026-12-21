@@ -1,4 +1,5 @@
 pub mod assets;
+pub mod guard;
 
 use anyhow::{Context, Result};
 use ort::session::builder::GraphOptimizationLevel;
@@ -264,7 +265,7 @@ impl AnimeNormalizer {
             }
         }
 
-        let normalized = self.infer(trimmed)?;
+        let normalized = guard::sanitize_rewrite(trimmed, self.infer(trimmed)?);
         if let Ok(mut cache) = self.cache.lock() {
             cache
                 .entries

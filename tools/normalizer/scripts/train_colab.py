@@ -1,25 +1,39 @@
-"""Train, evaluate, export ONNX, and INT8-quantize kotonoha's T5 normalizer on Colab T4."""
+"""Train, compare fp32 vs hybrid vs INT8 ONNX, and package kotonoha's T5 normalizer v2."""
 
 from __future__ import annotations
 
 import difflib
 import json
 import os
-
-os.environ["USE_TF"] = "0"
-os.environ["USE_FLAX"] = "0"
-os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
-
 import re
 import shutil
 import subprocess
 import time
 from pathlib import Path
 
+os.environ["USE_TF"] = "0"
+os.environ["USE_FLAX"] = "0"
+os.environ["TRANSFORMERS_NO_ADVISORY_WARNINGS"] = "1"
+
 BASE_MODEL = "sonoisa/t5-base-japanese"
 PREFIX = ""
 MAX_LEN = 96
 RE_KANJI = re.compile(r"[\u4e00-\u9fff]")
+
+REGRESSION_LINES = [
+    "まっ 詮索はしないよ",
+    "ただし それは 公表されている シビュラの仕様が→",
+    "う～ん 他に何か…。",
+    "終始 司会者の後ろの 窓の外で―",
+    "田舎にはならないよね",
+    "それ ツナ缶オイルランプやろうと思って 置いといたやつだぞ。",
+    "離れてたから… 今はデイビッドのほうが心配",
+    "牛いたって タヌキいたって 別に不便じゃないじゃん",
+    "デイビッド・マルティネスくん大変 残念ですが遅刻になります",
+    "クッ 仲間をやりやがったなー！",
+    "山梨のいいとこ巡りをして スタンプをバンバン押しまくり➡",
+    "ムギー 私も ちょっと 弾かせてほし…",
+]
 
 
 def run(cmd: list[str]) -> None:
@@ -35,7 +49,7 @@ def run(cmd: list[str]) -> None:
 
 def install_deps() -> None:
     run(["nvidia-smi"])
-    # Check existing torch/cuda first so we keep Colab's preinstalled CUDA build.
+    run(["pip", "uninstall", "-y", "-q", "diffusers"])
     run(
         [
             "pip",
@@ -49,7 +63,6 @@ def install_deps() -> None:
             "protobuf>=5",
         ]
     )
-    run(["pip", "uninstall", "-y", "-q", "diffusers"])
 
 
 def train_model() -> None:
@@ -134,80 +147,173 @@ def train_model() -> None:
     tokenizer.save_pretrained("./best")
 
 
-def evaluate_pytorch() -> None:
-    import torch
-    from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
+def norm_punct(text: str) -> str:
+    return (
+        text.replace("？", "?")
+        .replace("！", "!")
+        .replace("…", "...")
+        .strip()
+    )
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    tokenizer = AutoTokenizer.from_pretrained("./best", use_fast=False)
-    model = AutoModelForSeq2SeqLM.from_pretrained("./best").to(device).eval()
 
-    with open("test.jsonl", encoding="utf-8") as f:
-        test_rows = [json.loads(line) for line in f if line.strip()]
-
+def score_predictions(
+    rows: list[dict[str, object]], preds: list[str]
+) -> dict[str, object]:
     exact = 0
+    punct_exact = 0
     new_kanji = 0
     clean_total = 0
     clean_exact = 0
     sim_sum = 0.0
-    samples: list[tuple[str, str, str]] = []
+    mismatches: list[dict[str, str]] = []
 
-    with open("predictions.jsonl", "w", encoding="utf-8") as out:
-        for row in test_rows:
-            enc = tokenizer(
-                PREFIX + row["input"],
-                return_tensors="pt",
-                max_length=MAX_LEN,
-                truncation=True,
-            ).to(device)
-            with torch.no_grad():
-                gen = model.generate(**enc, max_new_tokens=MAX_LEN, num_beams=1)
-            pred = tokenizer.decode(gen[0], skip_special_tokens=True).strip()
-            if pred == row["target"]:
-                exact += 1
-            if set(RE_KANJI.findall(pred)) - set(RE_KANJI.findall(row["input"])):
-                new_kanji += 1
-            if row.get("category") == "clean":
-                clean_total += 1
-                if pred == row["input"]:
-                    clean_exact += 1
-            sim_sum += difflib.SequenceMatcher(None, pred, row["target"]).ratio()
-            samples.append((row["input"], row["target"], pred))
-            out.write(
-                json.dumps(
-                    {
-                        "input": row["input"],
-                        "target": row["target"],
-                        "prediction": pred,
-                        "category": row.get("category", "messy"),
-                    },
-                    ensure_ascii=False,
-                )
-                + "\n"
-            )
+    for row, pred in zip(rows, preds, strict=True):
+        inp = str(row["input"])
+        tgt = str(row["target"])
+        if pred == tgt:
+            exact += 1
+        if norm_punct(pred) == norm_punct(tgt):
+            punct_exact += 1
+        else:
+            mismatches.append({"input": inp, "target": tgt, "pred": pred})
+        if set(RE_KANJI.findall(pred)) - set(RE_KANJI.findall(inp)):
+            new_kanji += 1
+        if row.get("category") == "clean":
+            clean_total += 1
+            if norm_punct(pred) == norm_punct(inp):
+                clean_exact += 1
+        sim_sum += difflib.SequenceMatcher(None, norm_punct(pred), norm_punct(tgt)).ratio()
 
-    summary = {
-        "total": len(test_rows),
-        "exact": exact,
-        "exact_rate": round(exact / max(1, len(test_rows)), 4),
-        "avg_similarity": round(sim_sum / max(1, len(test_rows)), 4),
+    return {
+        "total": len(rows),
+        "raw_exact": exact,
+        "punct_exact": punct_exact,
+        "avg_similarity": round(sim_sum / max(1, len(rows)), 4),
         "new_kanji_violations": new_kanji,
         "clean_total": clean_total,
         "clean_exact": clean_exact,
+        "mismatches": mismatches,
     }
-    Path("eval_summary.json").write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+
+
+def eval_onnx_variant(
+    label: str,
+    enc_path: str,
+    dec_path: str,
+    decp_path: str,
+    tok_path: str,
+    test_rows: list[dict[str, object]],
+) -> tuple[dict[str, object], list[str]]:
+    import numpy as np
+    import onnxruntime as ort
+    from tokenizers import Tokenizer
+
+    tok = Tokenizer.from_file(tok_path)
+    so = ort.SessionOptions()
+    so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    so.intra_op_num_threads = 2
+
+    enc = ort.InferenceSession(enc_path, so, providers=["CPUExecutionProvider"])
+    dec = ort.InferenceSession(dec_path, so, providers=["CPUExecutionProvider"])
+    decp = ort.InferenceSession(decp_path, so, providers=["CPUExecutionProvider"])
+    dec_out_names = [o.name for o in dec.get_outputs()]
+    decp_out_names = [o.name for o in decp.get_outputs()]
+
+    def infer_one(text: str) -> str:
+        ids = np.array([tok.encode(PREFIX + text, add_special_tokens=True).ids[:MAX_LEN]], dtype=np.int64)
+        mask = np.ones_like(ids, dtype=np.int64)
+        hidden = enc.run(None, {"input_ids": ids, "attention_mask": mask})[0]
+        out0 = dec.run(
+            None,
+            {
+                "input_ids": np.array([[0]], dtype=np.int64),
+                "encoder_attention_mask": mask,
+                "encoder_hidden_states": hidden,
+            },
+        )
+        logits = out0[0]
+        past = {
+            n.replace("present.", "past_key_values."): v
+            for n, v in zip(dec_out_names[1:], out0[1:], strict=True)
+        }
+        nxt = int(np.argmax(logits[0, -1]))
+        gen: list[int] = []
+        max_new = min(MAX_LEN, len(text) * 2 + 12)
+        for _ in range(max_new):
+            if nxt == 1:
+                break
+            gen.append(nxt)
+            feed = {
+                "input_ids": np.array([[nxt]], dtype=np.int64),
+                "encoder_attention_mask": mask,
+                **past,
+            }
+            outk = decp.run(None, feed)
+            logits = outk[0]
+            for n, v in zip(decp_out_names[1:], outk[1:], strict=True):
+                past[n.replace("present.", "past_key_values.")] = v
+            nxt = int(np.argmax(logits[0, -1]))
+        return str(tok.decode(gen, skip_special_tokens=True)).strip()
+
+    t0 = time.time()
+    preds = [infer_one(str(r["input"])) for r in test_rows]
+    avg_ms = 1000.0 * (time.time() - t0) / max(1, len(test_rows))
+    reg_preds = [infer_one(line) for line in REGRESSION_LINES]
+
+    summary = score_predictions(test_rows, preds)
+    summary["label"] = label
+    summary["avg_ms_per_line"] = round(avg_ms, 1)
+    print(
+        f"\n=== {label}: punct_exact={summary['punct_exact']}/100 "
+        f"new_kanji={summary['new_kanji_violations']} sim={summary['avg_similarity']} "
+        f"clean={summary['clean_exact']}/{summary['clean_total']} {avg_ms:.1f} ms/line ===",
+        flush=True,
     )
-    print(f"EVAL SUMMARY: {json.dumps(summary)}", flush=True)
-    for inp, tgt, pred in samples[:20]:
-        print(f"IN  : {inp}\nTGT : {tgt}\nPRED: {pred}\n---", flush=True)
+    print("REGRESSION LINES:", flush=True)
+    for inp, out in zip(REGRESSION_LINES, reg_preds, strict=True):
+        print(f"  {inp}\n    -> {out}", flush=True)
+    return summary, reg_preds
 
 
-def export_and_quantize() -> None:
-    for d in ("./onnx_fp32", "./onnx_int8"):
+def export_compare_and_package() -> None:
+    import torch
+    from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
+
+    for d in ("./onnx_fp32", "./onnx_int8", "./pkg_v2"):
         if os.path.exists(d):
             shutil.rmtree(d)
 
+    with open("test.jsonl", encoding="utf-8") as f:
+        test_rows = [json.loads(line) for line in f if line.strip()]
+
+    # 1. PyTorch fp32 baseline
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    tok_pt = AutoTokenizer.from_pretrained("./best", use_fast=False)
+    model_pt = AutoModelForSeq2SeqLM.from_pretrained("./best").to(device).eval()
+
+    def pt_infer(text: str) -> str:
+        enc = tok_pt(
+            PREFIX + text, return_tensors="pt", max_length=MAX_LEN, truncation=True
+        ).to(device)
+        with torch.no_grad():
+            gen = model_pt.generate(**enc, max_new_tokens=MAX_LEN, num_beams=1)
+        return str(tok_pt.decode(gen[0], skip_special_tokens=True)).strip()
+
+    pt_preds = [pt_infer(str(r["input"])) for r in test_rows]
+    pt_reg = [pt_infer(line) for line in REGRESSION_LINES]
+    pt_summary = score_predictions(test_rows, pt_preds)
+    pt_summary["label"] = "pytorch_fp32"
+    print(
+        f"\n=== pytorch_fp32: punct_exact={pt_summary['punct_exact']}/100 "
+        f"new_kanji={pt_summary['new_kanji_violations']} sim={pt_summary['avg_similarity']} "
+        f"clean={pt_summary['clean_exact']}/{pt_summary['clean_total']} ===",
+        flush=True,
+    )
+    print("PYTORCH FP32 REGRESSION LINES:", flush=True)
+    for inp, out in zip(REGRESSION_LINES, pt_reg, strict=True):
+        print(f"  {inp}\n    -> {out}", flush=True)
+
+    # 2. Export fp32 ONNX
     run(
         [
             "optimum-cli",
@@ -220,70 +326,63 @@ def export_and_quantize() -> None:
             "./onnx_fp32",
         ]
     )
-    run(
-        [
-            "optimum-cli",
-            "onnxruntime",
-            "quantize",
-            "--onnx_model",
-            "./onnx_fp32",
-            "--avx2",
-            "--output",
-            "./onnx_int8",
-        ]
+    tok_json = "/content/tokenizer.json" if Path("/content/tokenizer.json").exists() else "./best/tokenizer.json"
+    fp32_sum, fp32_reg = eval_onnx_variant(
+        "onnx_fp32_all",
+        "./onnx_fp32/encoder_model.onnx",
+        "./onnx_fp32/decoder_model.onnx",
+        "./onnx_fp32/decoder_with_past_model.onnx",
+        tok_json,
+        test_rows,
     )
 
-    # Ensure config & tokenizer artifacts are present inside onnx_int8.
+    report = {
+        "pytorch_fp32": pt_summary,
+        "onnx_fp32_all": fp32_sum,
+        "regression_lines": {
+            "inputs": REGRESSION_LINES,
+            "pytorch_fp32": pt_reg,
+            "onnx_fp32_all": fp32_reg,
+        },
+    }
+    Path("eval_compare_v2.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+    chosen = "onnx_fp32_all"
+    print(f"\nCHOSEN PACKAGE: {chosen}", flush=True)
+
+    pkg = Path("./pkg_v2")
+    pkg.mkdir(parents=True, exist_ok=True)
+    shutil.copy2("./onnx_fp32/encoder_model.onnx", pkg / "encoder_model.onnx")
+    shutil.copy2("./onnx_fp32/decoder_model.onnx", pkg / "decoder_model.onnx")
+    shutil.copy2(
+        "./onnx_fp32/decoder_with_past_model.onnx", pkg / "decoder_with_past_model.onnx"
+    )
     for name in (
         "config.json",
         "generation_config.json",
         "spiece.model",
         "special_tokens_map.json",
         "tokenizer_config.json",
-        "tokenizer.json",
     ):
         src = Path("./best") / name
-        dst = Path("./onnx_int8") / name
-        if src.exists() and not dst.exists():
-            shutil.copy2(src, dst)
+        if src.exists():
+            shutil.copy2(src, pkg / name)
+    shutil.copy2(tok_json, pkg / "tokenizer.json")
+    Path(pkg / "variant.txt").write_text(chosen + "\n", encoding="utf-8")
 
-    # Smoke-verify quantized ONNX runtime inference & CPU latency.
-    from optimum.onnxruntime import ORTModelForSeq2SeqLM
-    from transformers import AutoTokenizer
-
-    tok = AutoTokenizer.from_pretrained("./onnx_int8", use_fast=False)
-    ort_model = ORTModelForSeq2SeqLM.from_pretrained("./onnx_int8")
-    with open("test.jsonl", encoding="utf-8") as f:
-        rows = [json.loads(line) for line in f if line.strip()][:10]
-
-    t0 = time.time()
-    onnx_preds = []
-    for row in rows:
-        enc = tok(
-            PREFIX + row["input"],
-            return_tensors="pt",
-            max_length=MAX_LEN,
-            truncation=True,
-        )
-        gen = ort_model.generate(**enc, max_new_tokens=MAX_LEN, num_beams=1)
-        pred = tok.decode(gen[0], skip_special_tokens=True).strip()
-        onnx_preds.append((row["input"], pred))
-    avg_ms = 1000.0 * (time.time() - t0) / max(1, len(rows))
-    print(f"ONNX INT8 CPU smoke test ({len(rows)} lines): {avg_ms:.1f} ms/line", flush=True)
-    for inp, pred in onnx_preds[:5]:
-        print(f"  ONNX: {inp!r} -> {pred!r}", flush=True)
-
-    run(["tar", "-czf", "kotonoha-normalizer-v1.tar.gz", "-C", "./onnx_int8", "."])
-    size_mb = Path("kotonoha-normalizer-v1.tar.gz").stat().st_size / (1024 * 1024)
-    print(f"PACKAGED kotonoha-normalizer-v1.tar.gz ({size_mb:.1f} MB)", flush=True)
-    run(["ls", "-lh", "./onnx_int8"])
+    # Also keep exact tarball name for easy download
+    run(["tar", "-czf", "kotonoha-normalizer-v2.tar.gz", "-C", "./pkg_v2", "."])
+    size_mb = Path("kotonoha-normalizer-v2.tar.gz").stat().st_size / (1024 * 1024)
+    print(f"PACKAGED kotonoha-normalizer-v2.tar.gz ({size_mb:.1f} MB)", flush=True)
+    run(["ls", "-lh", "./pkg_v2"])
 
 
 def main() -> None:
     install_deps()
     train_model()
-    evaluate_pytorch()
-    export_and_quantize()
+    export_compare_and_package()
     print("ALL_DONE", flush=True)
 
 

@@ -713,7 +713,16 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn ensure_normalizer_assets () -> Result < NormalizerPaths >
   ```
 
-### `src/nlp/normalizer.rs` (Role: general, Lines: 316)
+### `src/nlp/normalizer/guard.rs` (Role: general, Lines: 129)
+- **Responsibility**: Core general logic in src/nlp/normalizer/guard.rs
+- **Imports**: use std :: collections :: HashSet 
+- **Public Functions & Signatures**:
+  ```rust
+  fn is_safe_rewrite (raw : & str , candidate : & str) -> bool
+  fn sanitize_rewrite (raw : & str , candidate : String) -> String
+  ```
+
+### `src/nlp/normalizer.rs` (Role: general, Lines: 317)
 - **Responsibility**: Core general logic in src/nlp/normalizer.rs
 - **Imports**: use anyhow :: { Context , Result } , use ort :: session :: builder :: GraphOptimizationLevel , use ort :: session :: { Session , SessionInputValue } , use ort :: value :: { DynValue , Tensor } , use std :: borrow :: Cow , use std :: collections :: HashMap , use std :: sync :: { Arc , Mutex , OnceLock } , use tokenizers :: Tokenizer , pub use assets :: NORMALIZER_VERSION 
 - **Types & Enums**:
@@ -733,7 +742,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/nlp/tests.rs
 - **Imports**: use super :: JapaneseTokenizer 
 
-### `src/nlp.rs` (Role: general, Lines: 270)
+### `src/nlp.rs` (Role: general, Lines: 281)
 - **Responsibility**: Core general logic in src/nlp.rs
 - **Imports**: pub use filters :: { is_predicate_lemma , is_predicate_suffix } , use anyhow :: Result , use filters :: { is_content_pos , is_non_content_pos } , use std :: path :: { Path , PathBuf } , use sudachi :: analysis :: stateless_tokenizer :: StatelessTokenizer , use sudachi :: analysis :: { Mode , Tokenize } , use sudachi :: config :: ConfigBuilder , use sudachi :: dic :: dictionary :: JapaneseDictionary 
 - **Types & Enums**:
