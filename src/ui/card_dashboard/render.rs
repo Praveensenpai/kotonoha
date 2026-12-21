@@ -22,6 +22,7 @@ pub struct DashboardRenderContext<'a> {
     pub cand: &'a CandidateSentence,
     pub dict_info: &'a LookupResult,
     pub ai_suggestion: Option<&'a str>,
+    pub ai_parsing_warning: Option<&'a str>,
     pub is_ai_selected: bool,
     pub ai_translation_natural: Option<&'a str>,
     pub ai_translation_literal: Option<&'a str>,

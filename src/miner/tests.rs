@@ -374,3 +374,12 @@ fn separates_single_word_unknowns_from_sentence_i1() {
     assert!(single_words.contains(&"コアラ"));
     assert!(!single_words.contains(&"コーヒー"));
 }
+
+#[test]
+fn skips_clipped_ellipsis_single_word_fragments() {
+    assert!(super::is_clipped_ellipsis_fragment("おいし…"));
+    assert!(super::is_clipped_ellipsis_fragment("おいし..."));
+    assert!(super::is_clipped_ellipsis_fragment("「おいし…」"));
+    assert!(!super::is_clipped_ellipsis_fragment("おいしい！"));
+    assert!(!super::is_clipped_ellipsis_fragment("コアラ"));
+}

@@ -71,6 +71,13 @@ fn insert_best_candidate(
     }
 }
 
+fn is_clipped_ellipsis_fragment(text: &str) -> bool {
+    let trimmed = text.trim_end_matches(|c: char| {
+        c.is_whitespace() || matches!(c, '」' | '』' | '）' | ')' | '"' | '\'')
+    });
+    trimmed.ends_with('…') || trimmed.ends_with("...")
+}
+
 fn sort_candidates(mut candidates: Vec<CandidateSentence>) -> Vec<CandidateSentence> {
     candidates.sort_by(|a, b| {
         b.episode_freq
@@ -169,7 +176,7 @@ impl MiningEngine {
             };
             if has_context && sub.text.chars().count() >= 4 {
                 insert_best_candidate(&mut best_i1, candidate);
-            } else if !has_context {
+            } else if !has_context && !is_clipped_ellipsis_fragment(&sub.text) {
                 insert_best_candidate(&mut best_single, candidate);
             }
         }

@@ -58,6 +58,7 @@ fn test_handle_main_dashboard_keys() {
         cand: &cand,
         dict_info: &mut dict_info,
         ai_suggestion: None,
+        ai_parsing_warning: None,
         is_ai_selected: false,
         ai_translation_natural: None,
         ai_translation_literal: None,
@@ -118,6 +119,7 @@ fn test_modal_transitions() {
         cand: &cand,
         dict_info: &mut dict_info,
         ai_suggestion: None,
+        ai_parsing_warning: None,
         is_ai_selected: false,
         ai_translation_natural: None,
         ai_translation_literal: None,
@@ -163,6 +165,7 @@ fn test_render_dashboard_visual_layout() {
         cand: &cand,
         dict_info: &dict_info,
         ai_suggestion: Some("Contextual nuance for test"),
+        ai_parsing_warning: Some("Clipped fragment misparsed"),
         is_ai_selected: true,
         ai_translation_natural: Some("Natural test translation"),
         ai_translation_literal: Some("Literal test translation"),
@@ -224,6 +227,14 @@ fn test_render_dashboard_visual_layout() {
         "Dictionary pane must contain expression"
     );
     assert!(
+        output.contains("Tokenizer Warning"),
+        "Dictionary pane must render AI parsing warning"
+    );
+    assert!(
+        output.contains("Clipped fragment misparsed"),
+        "Dictionary pane must show warning text"
+    );
+    assert!(
         output.contains("[1] HLL"),
         "Dictionary pane must show pitch accent"
     );
@@ -270,6 +281,7 @@ fn test_render_dashboard_modal_overlays() {
         cand: &cand,
         dict_info: &dict_info,
         ai_suggestion: None,
+        ai_parsing_warning: None,
         is_ai_selected: false,
         ai_translation_natural: None,
         ai_translation_literal: None,

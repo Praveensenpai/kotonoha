@@ -2,7 +2,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
+    widgets::{Block, Borders, Paragraph, Wrap},
     Frame,
 };
 
@@ -276,6 +276,20 @@ fn render_dict_pane(f: &mut Frame<'_>, area: Rect, ctx: &DashboardRenderContext<
         )));
     }
 
+    if let Some(warn) = ctx.ai_parsing_warning.filter(|w| !w.trim().is_empty()) {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            " ⚠ Tokenizer Warning:",
+            Style::default()
+                .fg(Theme::YELLOW)
+                .add_modifier(Modifier::BOLD),
+        )));
+        lines.push(Line::from(Span::styled(
+            format!("  {}", warn.trim()),
+            Style::default().fg(Theme::YELLOW),
+        )));
+    }
+
     if let Some(sug) = ctx.ai_suggestion {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
@@ -290,7 +304,7 @@ fn render_dict_pane(f: &mut Frame<'_>, area: Rect, ctx: &DashboardRenderContext<
         )));
     }
 
-    let p = Paragraph::new(lines).block(
+    let p = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
         Block::default()
             .title(" 📖 Dictionary & AI ")
             .borders(Borders::ALL)
