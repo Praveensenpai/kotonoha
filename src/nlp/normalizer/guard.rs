@@ -27,6 +27,17 @@ fn normalized_len(text: &str) -> usize {
     text.chars().map(|c| if c == '…' { 3 } else { 1 }).sum()
 }
 
+fn content_len(text: &str) -> usize {
+    text.chars()
+        .filter(|c| {
+            !matches!(
+                c,
+                '…' | '.' | ' ' | '　' | '!' | '！' | '?' | '？' | '、' | '。' | '～' | '〜' | 'ー'
+            )
+        })
+        .count()
+}
+
 pub fn is_safe_rewrite(raw: &str, candidate: &str) -> bool {
     let candidate = candidate.trim();
     if candidate.is_empty() {
@@ -51,10 +62,12 @@ pub fn is_safe_rewrite(raw: &str, candidate: &str) -> bool {
 
     let in_len = normalized_len(raw);
     let out_len = normalized_len(candidate);
-    if out_len > in_len + 4 {
+    if out_len > in_len + 3 {
         return false;
     }
-    if in_len >= 12 && out_len < in_len / 2 {
+    let in_content = content_len(raw);
+    let out_content = content_len(candidate);
+    if in_content >= 12 && out_content < in_content / 2 {
         return false;
     }
 
