@@ -67,11 +67,7 @@ pub fn is_safe_rewrite(raw: &str, candidate: &str) -> bool {
     }
     let in_content = content_len(raw);
     let out_content = content_len(candidate);
-    if in_content >= 12 && out_content < in_content / 2 {
-        return false;
-    }
-
-    true
+    !(in_content >= 12 && out_content < in_content / 2)
 }
 
 pub fn sanitize_rewrite(raw: &str, candidate: String) -> String {
