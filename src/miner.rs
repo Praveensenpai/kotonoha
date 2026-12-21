@@ -99,6 +99,7 @@ impl MiningEngine {
         Self { tokenizer }
     }
 
+    #[cfg(test)]
     pub fn find_candidates(
         &self,
         sentences: &[SubtitleSentence],
