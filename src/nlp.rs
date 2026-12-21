@@ -188,6 +188,12 @@ impl JapaneseTokenizer {
         }
     }
 
+    pub fn pre_normalize_lines(&self, lines: &[&str]) {
+        if let Some(norm) = &self.normalizer {
+            norm.pre_normalize_batch(lines);
+        }
+    }
+
     pub fn drain_pending_normalizations(&self) -> Vec<(String, String)> {
         self.normalizer
             .as_ref()

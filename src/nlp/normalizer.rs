@@ -2,12 +2,14 @@ pub mod assets;
 pub mod guard;
 
 use anyhow::{Context, Result};
+use indicatif::{ProgressBar, ProgressStyle};
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::{Session, SessionInputValue};
 use ort::value::{DynValue, Tensor};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 use tokenizers::Tokenizer;
 
 pub use assets::NORMALIZER_VERSION;
@@ -211,21 +213,42 @@ fn run_decoder_with_past(
     Ok(next_token)
 }
 
+fn make_spinner(msg: &str) -> ProgressBar {
+    let pb = ProgressBar::new_spinner();
+    let style = ProgressStyle::default_spinner()
+        .tick_strings(&["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"])
+        .template(" {spinner:.cyan} {msg}")
+        .unwrap_or_else(|_| ProgressStyle::default_spinner());
+    pb.set_style(style);
+    pb.set_message(msg.to_string());
+    pb.enable_steady_tick(Duration::from_millis(80));
+    pb
+}
+
 impl AnimeNormalizer {
     pub fn load_or_download() -> Result<Self> {
         let paths = assets::ensure_normalizer_assets()?;
+        let pb =
+            make_spinner(format!("Loading anime normalizer ({NORMALIZER_VERSION})...").as_str());
         let env = ort::init_from(&paths.dylib)
             .map_err(|err| anyhow::anyhow!("Failed to load {}: {err}", paths.dylib.display()))?
             .build()
             .map_err(|err| anyhow::anyhow!("Failed to init ORT environment: {err}"))?;
 
         let threads = optimal_intra_threads();
+        pb.set_message(format!(
+            "Loading anime normalizer ({NORMALIZER_VERSION}): encoder..."
+        ));
         let encoder = build_session(&env, &paths.encoder, threads)?;
+        pb.set_message(format!(
+            "Loading anime normalizer ({NORMALIZER_VERSION}): decoder..."
+        ));
         let decoder = build_session(&env, &paths.decoder, threads)?;
         let decoder_past = build_session(&env, &paths.decoder_past, threads)?;
 
         let tokenizer = Tokenizer::from_file(&paths.tokenizer)
             .map_err(|err| anyhow::anyhow!("Failed to load tokenizer.json: {err}"))?;
+        pb.finish_and_clear();
 
         Ok(Self {
             sessions: Mutex::new(OrtSessions {
@@ -237,6 +260,38 @@ impl AnimeNormalizer {
             tokenizer,
             cache: Mutex::new(NormalizerCache::default()),
         })
+    }
+
+    pub fn pre_normalize_batch(&self, lines: &[&str]) {
+        let uncached: Vec<String> = {
+            let Ok(cache) = self.cache.lock() else {
+                return;
+            };
+            let mut seen = HashSet::new();
+            lines
+                .iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty() && super::has_japanese_char(s))
+                .filter(|s| !cache.entries.contains_key(*s) && seen.insert(*s))
+                .map(ToOwned::to_owned)
+                .collect()
+        };
+        if uncached.is_empty() {
+            return;
+        }
+        let total = uncached.len() as u64;
+        let pb = ProgressBar::new(total);
+        let style = ProgressStyle::default_bar()
+            .template(" {spinner:.cyan} Normalizing subtitles [{bar:30.cyan/blue}] {pos}/{len} ({percent}%) • {elapsed_precise} / ETA {eta_precise}")
+            .unwrap_or_else(|_| ProgressStyle::default_bar())
+            .progress_chars("█▓▒░");
+        pb.set_style(style);
+        pb.enable_steady_tick(Duration::from_millis(120));
+        for line in &uncached {
+            let _ = self.normalize(line);
+            pb.inc(1);
+        }
+        pb.finish_and_clear();
     }
 
     pub fn preload_cache(&self, entries: HashMap<String, String>) {

@@ -271,6 +271,14 @@ pub async fn run_session(
     {
         tokenizer.preload_normalizer_cache(cached);
     }
+    let raw_lines: Vec<&str> = sentences.iter().map(|s| s.text.as_str()).collect();
+    tokenizer.pre_normalize_lines(&raw_lines);
+    let initial_norm = tokenizer.drain_pending_normalizations();
+    if !initial_norm.is_empty() {
+        let _ = db
+            .save_normalized_lines_batch(crate::nlp::normalizer::NORMALIZER_VERSION, &initial_norm)
+            .await;
+    }
     let known_words = db.get_known_words().await?;
     let ignored_words = db.get_ignored_words().await?;
 
