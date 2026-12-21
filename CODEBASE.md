@@ -28,7 +28,19 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn analyze_batch_internal (client : & reqwest :: Client , opts : & GeminiRequestOptions < '_ > , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
   ```
 
-### `src/ai/prompt.rs` (Role: general, Lines: 121)
+### `src/ai/opencode.rs` (Role: general, Lines: 129)
+- **Responsibility**: Core general logic in src/ai/opencode.rs
+- **Imports**: use anyhow :: { bail , Context , Result } , use std :: process :: Stdio , use std :: time :: Duration , use tokio :: process :: Command , use super :: prompt :: build_batch_prompt , use super :: { format_timeout , parse_analysis_results , BatchAnalysisOutcome , CardBatchInput } 
+- **Types & Enums**:
+  ```rust
+  pub struct OpenCodeAiService
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  async fn analyze_batch (model : & str , cards : & [CardBatchInput < '_ >] , warnings : Vec < String > ,) -> Result < BatchAnalysisOutcome >
+  ```
+
+### `src/ai/prompt.rs` (Role: general, Lines: 125)
 - **Responsibility**: Core general logic in src/ai/prompt.rs
 - **Imports**: use super :: CardBatchInput 
 
@@ -40,9 +52,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/ai/timeout_tests.rs
 - **Imports**: use std :: time :: Duration , use tokio :: io :: { AsyncReadExt , AsyncWriteExt } , use super :: { CardBatchInput , GeminiAiService , GeminiRequestOptions } 
 
-### `src/ai.rs` (Role: general, Lines: 167)
+### `src/ai.rs` (Role: general, Lines: 192)
 - **Responsibility**: Core general logic in src/ai.rs
-- **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , use std :: time :: Duration , # [cfg (test)] use gemini :: parse_gemini_response , pub use gemini :: { GeminiAiService , GeminiRequestOptions } , # [cfg (test)] use prompt :: build_prompt , use prompt :: clean_json_text 
+- **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , use std :: time :: Duration , # [cfg (test)] use gemini :: parse_gemini_response , pub use gemini :: { GeminiAiService , GeminiRequestOptions } , use opencode :: OpenCodeAiService , # [cfg (test)] use prompt :: build_prompt , use prompt :: clean_json_text 
 - **Types & Enums**:
   ```rust
   pub struct AiAnalysisResult
@@ -307,7 +319,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn handle_cli_flag (arg : & str) -> Result < bool >
   ```
 
-### `src/config/ai.rs` (Role: general, Lines: 115)
+### `src/config/ai.rs` (Role: general, Lines: 148)
 - **Responsibility**: Core general logic in src/config/ai.rs
 - **Imports**: use serde :: { Deserialize , Serialize } 
 - **Types & Enums**:
@@ -317,6 +329,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Public Functions & Signatures**:
   ```rust
   fn has_valid_api_key (& self) -> bool
+  fn has_opencode_cli (& self) -> bool
   fn has_valid_gemini_key (& self) -> bool
   fn primary_provider_label (& self) -> String
   fn provider_chain_labels (& self) -> Vec < String >
@@ -666,7 +679,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/miner/tests.rs
 - **Imports**: use super :: * , use crate :: srt :: SubtitleSentence 
 
-### `src/miner.rs` (Role: general, Lines: 307)
+### `src/miner.rs` (Role: general, Lines: 308)
 - **Responsibility**: Core general logic in src/miner.rs
 - **Imports**: use self :: context :: { extract_dialogue_context , DEFAULT_MAX_CONTEXT_LINES , DEFAULT_MAX_DIALOGUE_GAP_MS , } , use self :: quality :: QualityScorer , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use std :: collections :: HashSet 
 - **Types & Enums**:

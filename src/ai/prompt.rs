@@ -52,9 +52,13 @@ pub(super) fn clean_json_text(raw: &str) -> String {
     s.trim().to_string()
 }
 
-pub(super) fn build_gemini_payload(cards: &[CardBatchInput<'_>]) -> serde_json::Value {
+pub(super) fn build_batch_prompt(cards: &[CardBatchInput<'_>]) -> String {
     let cards_summary = format_cards_summary(cards);
-    let prompt = build_prompt(&cards_summary);
+    build_prompt(&cards_summary)
+}
+
+pub(super) fn build_gemini_payload(cards: &[CardBatchInput<'_>]) -> serde_json::Value {
+    let prompt = build_batch_prompt(cards);
     serde_json::json!({
         "contents": [{
             "parts": [{

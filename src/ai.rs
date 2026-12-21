@@ -3,11 +3,13 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 mod gemini;
+mod opencode;
 mod prompt;
 
 #[cfg(test)]
 use gemini::parse_gemini_response;
 pub use gemini::{GeminiAiService, GeminiRequestOptions};
+use opencode::OpenCodeAiService;
 #[cfg(test)]
 use prompt::build_prompt;
 use prompt::clean_json_text;
@@ -94,8 +96,26 @@ impl UnifiedAiService {
                 warnings: Vec::new(),
             });
         }
+        let mut warnings = Vec::new();
+        if cfg.ai.has_opencode_cli() {
+            match OpenCodeAiService::analyze_batch(&cfg.ai.opencode_model, cards, Vec::new()).await
+            {
+                Ok(outcome) if !outcome.results.is_empty() => return Ok(outcome),
+                Ok(_) => {
+                    warnings
+                        .push("OpenCode returned empty results; falling back to Gemini.".into());
+                }
+                Err(err) => {
+                    warnings.push(format!("OpenCode failed ({err}); falling back to Gemini."));
+                }
+            }
+        }
+
         let Some(ref api_key) = cfg.ai.gemini_api_key else {
-            anyhow::bail!("No AI provider available (set GEMINI_API_KEY)");
+            if let Some(last_warn) = warnings.pop() {
+                anyhow::bail!("{last_warn}");
+            }
+            anyhow::bail!("No AI provider available (install opencode or set GEMINI_API_KEY)");
         };
         let opts = GeminiRequestOptions {
             base_url: GeminiAiService::DEFAULT_BASE_URL,
@@ -106,7 +126,12 @@ impl UnifiedAiService {
             request_timeout: GeminiAiService::DEFAULT_REQUEST_TIMEOUT,
             buffer_warnings,
         };
-        GeminiAiService::analyze_batch_internal(client, &opts, cards).await
+        let mut outcome = GeminiAiService::analyze_batch_internal(client, &opts, cards).await?;
+        if !warnings.is_empty() {
+            warnings.extend(outcome.warnings);
+            outcome.warnings = warnings;
+        }
+        Ok(outcome)
     }
 }
 

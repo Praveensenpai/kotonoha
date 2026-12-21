@@ -4,6 +4,10 @@ use serde::{Deserialize, Serialize};
 pub struct AiSettings {
     #[serde(default = "default_enable_ai")]
     pub enable_ai: bool,
+    #[serde(default = "default_enable_opencode")]
+    pub enable_opencode: bool,
+    #[serde(default = "default_opencode_model")]
+    pub opencode_model: String,
     #[serde(default)]
     pub gemini_api_key: Option<String>,
     #[serde(default = "default_gemini_model")]
@@ -18,6 +22,19 @@ pub struct AiSettings {
 
 fn default_enable_ai() -> bool {
     true
+}
+fn default_enable_opencode() -> bool {
+    true
+}
+fn default_opencode_model() -> String {
+    std::env::var("OPENCODE_MODEL")
+        .unwrap_or_else(|_| "opencode/deepseek-v4.1-flash-free".to_string())
+}
+fn opencode_in_path() -> bool {
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path_var).any(|dir| dir.join("opencode").is_file())
 }
 fn default_gemini_model() -> String {
     std::env::var("GEMINI_MODEL").unwrap_or_else(|_| "gemini-3.5-flash-lite".to_string())
@@ -48,7 +65,14 @@ fn is_valid_key(key: Option<&str>, placeholders: &[&str]) -> bool {
 
 impl AiSettings {
     pub fn has_valid_api_key(&self) -> bool {
-        self.has_valid_gemini_key()
+        self.has_opencode_cli() || self.has_valid_gemini_key()
+    }
+
+    pub fn has_opencode_cli(&self) -> bool {
+        self.enable_opencode
+            && std::env::var_os("KOTONOHA_NO_OPENCODE").is_none()
+            && !self.opencode_model.trim().is_empty()
+            && opencode_in_path()
     }
 
     pub fn has_valid_gemini_key(&self) -> bool {
@@ -59,15 +83,22 @@ impl AiSettings {
     }
 
     pub fn primary_provider_label(&self) -> String {
-        format!("Gemini ({})", self.gemini_model)
+        if self.has_opencode_cli() {
+            format!("OpenCode ({})", self.opencode_model)
+        } else {
+            format!("Gemini ({})", self.gemini_model)
+        }
     }
 
     pub fn provider_chain_labels(&self) -> Vec<String> {
-        if self.has_valid_gemini_key() {
-            vec![format!("Gemini {}", self.gemini_model)]
-        } else {
-            Vec::new()
+        let mut labels = Vec::new();
+        if self.has_opencode_cli() {
+            labels.push(format!("OpenCode {}", self.opencode_model));
         }
+        if self.has_valid_gemini_key() {
+            labels.push(format!("Gemini {}", self.gemini_model));
+        }
+        labels
     }
 
     /// Promotes `winning_model` to primary and moves it to the front of `fallback_models`.
@@ -105,6 +136,8 @@ impl Default for AiSettings {
     fn default() -> Self {
         Self {
             enable_ai: default_enable_ai(),
+            enable_opencode: default_enable_opencode(),
+            opencode_model: default_opencode_model(),
             gemini_api_key: std::env::var("GEMINI_API_KEY").ok(),
             gemini_model: default_gemini_model(),
             fallback_models: default_gemini_fallback_models(),
