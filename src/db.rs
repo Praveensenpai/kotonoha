@@ -110,6 +110,12 @@ impl Database {
             .await;
         let _ = self
             .conn
+            .execute_unprepared(
+                "ALTER TABLE mined_cards ADD COLUMN anki_sync_pending BOOLEAN NOT NULL DEFAULT 0",
+            )
+            .await;
+        let _ = self
+            .conn
             .execute_unprepared("ALTER TABLE mined_cards ADD COLUMN pitch_accent TEXT")
             .await;
         let _ = self

@@ -150,7 +150,7 @@ kotonoha --queue
 | `kotonoha --bundles` | View and manage saved `.koto` bundles |
 | `kotonoha --clean-bundled` | Remove original videos after bundling |
 | `kotonoha --queue` | Review moments saved from `mpv` |
-| `kotonoha --sync` | Push locally saved cards to Anki with live progress |
+| `kotonoha --sync` | Push new or updated cards to Anki with live progress |
 | `kotonoha --config` | Edit Anki, storage, and AI settings |
 | `kotonoha --manage-known` | Manage your known words list |
 | `kotonoha --manage-mined` | Manage your mined words list |

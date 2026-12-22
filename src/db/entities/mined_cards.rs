@@ -17,6 +17,7 @@ pub struct Model {
     pub kannada_natural: Option<String>,
     pub kannada_literal: Option<String>,
     pub anki_note_id: Option<i64>,
+    pub anki_sync_pending: bool,
     pub created_at: String,
 }
 

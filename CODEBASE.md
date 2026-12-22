@@ -110,7 +110,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn format_sentence_translation_for_anki (natural : Option < & str > , literal : Option < & str > ,) -> String
   ```
 
-### `src/anki/sync.rs` (Role: general, Lines: 388)
+### `src/anki/sync.rs` (Role: general, Lines: 395)
 - **Responsibility**: Core general logic in src/anki/sync.rs
 - **Imports**: use std :: time :: Duration , use anyhow :: Result , use indicatif :: { ProgressBar , ProgressStyle } , use crate :: config :: AppConfig , use crate :: db :: { Database , MinedCard } , use crate :: nlp :: JapaneseTokenizer , use super :: client :: { anki_connected , anki_request , find_existing_anki_note , upload_anki_media } , use super :: formatter :: { format_definition_for_anki , format_sentence_translation_for_anki , pitch_pattern , sentence_with_furigana , } 
 - **Public Functions & Signatures**:
@@ -118,7 +118,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn sync_to_anki (cfg : & AppConfig , db : & Database) -> Result < () >
   ```
 
-### `src/anki/tests.rs` (Role: general, Lines: 146)
+### `src/anki/tests.rs` (Role: general, Lines: 144)
 - **Responsibility**: Core general logic in src/anki/tests.rs
 - **Imports**: use super :: client :: * , use super :: formatter :: * , use super :: sync :: { validate_model_fields , SyncOutcome , SyncStats } 
 
@@ -414,7 +414,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn query_offline_terms (& self , word : & str , exact_only : bool ,) -> Result < Vec < crate :: dict :: LookupResult > >
   ```
 
-### `src/db/cards.rs` (Role: general, Lines: 184)
+### `src/db/cards/tests.rs` (Role: general, Lines: 70)
+- **Responsibility**: Core general logic in src/db/cards/tests.rs
+- **Imports**: use std :: path :: PathBuf , use super :: * 
+
+### `src/db/cards.rs` (Role: general, Lines: 174)
 - **Responsibility**: Core general logic in src/db/cards.rs
 - **Imports**: use anyhow :: Result , use sea_orm :: { ActiveModelTrait , ColumnTrait , EntityTrait , QueryFilter , QueryOrder , Set } , use std :: collections :: HashSet , use std :: path :: PathBuf , use super :: entities :: * , use super :: Database 
 - **Types & Enums**:
@@ -425,7 +429,8 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Public Functions & Signatures**:
   ```rust
   async fn save_mined_card (& self , params : SaveMinedCardParams < '_ >) -> Result < i64 >
-  async fn get_all_mined_cards (& self) -> Result < Vec < (MinedCard , Option < i64 >) > >
+  async fn get_cards_pending_anki_sync (& self) -> Result < Vec < (MinedCard , Option < i64 >) > >
+  async fn has_mined_cards (& self) -> Result < bool >
   async fn get_unsynced_mined_cards (& self) -> Result < Vec < MinedCard > >
   async fn get_cards_missing_translations (& self) -> Result < Vec < MinedCard > >
   async fn update_card_translations (& self , card_id : i64 , english_natural : Option < & str > , english_literal : Option < & str > ,) -> Result < () >
@@ -487,7 +492,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub enum Relation
   ```
 
-### `src/db/entities/mined_cards.rs` (Role: general, Lines: 26)
+### `src/db/entities/mined_cards.rs` (Role: general, Lines: 27)
 - **Responsibility**: Core general logic in src/db/entities/mined_cards.rs
 - **Imports**: use sea_orm :: entity :: prelude :: * 
 - **Types & Enums**:
@@ -544,7 +549,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn remove_ignored_words (& self , words : & [String]) -> Result < usize >
   ```
 
-### `src/db.rs` (Role: general, Lines: 164)
+### `src/db.rs` (Role: general, Lines: 170)
 - **Responsibility**: Core general logic in src/db.rs
 - **Imports**: use anyhow :: { Context , Result } , use sea_orm :: { ConnectionTrait , Database as SeaDatabase , DatabaseConnection } , use std :: path :: Path , pub use cache :: * , pub use cards :: * , pub use entities :: * 
 - **Types & Enums**:

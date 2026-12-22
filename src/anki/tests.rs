@@ -96,19 +96,17 @@ fn test_sync_outcome_labels() {
     assert_eq!(SyncOutcome::Added.label(), "+ added");
     assert_eq!(SyncOutcome::Updated.label(), "↻ updated");
     assert_eq!(SyncOutcome::Linked.label(), "= linked");
-    assert_eq!(SyncOutcome::UpToDate.label(), "· up to date");
 }
 
 #[test]
 fn test_sync_stats_summary_counts_outcomes() {
     let mut stats = SyncStats::default();
-    assert_eq!(stats.summary(), "All cards already up to date");
+    assert_eq!(stats.summary(), "All cards already synced");
 
     stats.record(SyncOutcome::Added);
     stats.record(SyncOutcome::Added);
     stats.record(SyncOutcome::Linked);
     stats.record(SyncOutcome::Updated);
-    stats.record(SyncOutcome::UpToDate);
     assert_eq!(stats.summary(), "2 added, 1 linked, 1 updated");
 }
 

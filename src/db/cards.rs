@@ -20,6 +20,23 @@ pub struct MinedCard {
     pub english_literal: Option<String>,
 }
 
+impl From<mined_cards::Model> for MinedCard {
+    fn from(m: mined_cards::Model) -> Self {
+        Self {
+            id: m.id,
+            sentence: m.sentence,
+            target_word: m.target_word,
+            reading: m.reading.unwrap_or_default(),
+            pitch_accent: m.pitch_accent.unwrap_or_default(),
+            definition: m.definition.unwrap_or_default(),
+            audio_path: m.audio_path,
+            image_path: m.image_path,
+            english_natural: m.english_natural,
+            english_literal: m.english_literal,
+        }
+    }
+}
+
 pub struct SaveMinedCardParams<'a> {
     pub sentence: &'a str,
     pub target_word: &'a str,
@@ -50,6 +67,7 @@ impl Database {
             kannada_natural: Set(params.kannada_natural.map(str::to_string)),
             kannada_literal: Set(params.kannada_literal.map(str::to_string)),
             anki_note_id: Set(None),
+            anki_sync_pending: Set(true),
             created_at: Set(now),
             ..Default::default()
         };
@@ -60,33 +78,28 @@ impl Database {
         Ok(res.last_insert_id)
     }
 
-    pub async fn get_all_mined_cards(&self) -> Result<Vec<(MinedCard, Option<i64>)>> {
+    pub async fn get_cards_pending_anki_sync(&self) -> Result<Vec<(MinedCard, Option<i64>)>> {
         let items = MinedCards::find()
+            .filter(
+                mined_cards::Column::AnkiNoteId
+                    .is_null()
+                    .or(mined_cards::Column::AnkiSyncPending.eq(true)),
+            )
             .order_by_asc(mined_cards::Column::Id)
             .all(&self.conn)
             .await?;
 
-        let res = items
+        Ok(items
             .into_iter()
             .map(|m| {
-                (
-                    MinedCard {
-                        id: m.id,
-                        sentence: m.sentence,
-                        target_word: m.target_word,
-                        reading: m.reading.unwrap_or_default(),
-                        pitch_accent: m.pitch_accent.unwrap_or_default(),
-                        definition: m.definition.unwrap_or_default(),
-                        audio_path: m.audio_path,
-                        image_path: m.image_path,
-                        english_natural: m.english_natural,
-                        english_literal: m.english_literal,
-                    },
-                    m.anki_note_id,
-                )
+                let note_id = m.anki_note_id;
+                (MinedCard::from(m), note_id)
             })
-            .collect();
-        Ok(res)
+            .collect())
+    }
+
+    pub async fn has_mined_cards(&self) -> Result<bool> {
+        Ok(MinedCards::find().one(&self.conn).await?.is_some())
     }
 
     pub async fn get_unsynced_mined_cards(&self) -> Result<Vec<MinedCard>> {
@@ -96,21 +109,7 @@ impl Database {
             .all(&self.conn)
             .await?;
 
-        Ok(items
-            .into_iter()
-            .map(|m| MinedCard {
-                id: m.id,
-                sentence: m.sentence,
-                target_word: m.target_word,
-                reading: m.reading.unwrap_or_default(),
-                pitch_accent: m.pitch_accent.unwrap_or_default(),
-                definition: m.definition.unwrap_or_default(),
-                audio_path: m.audio_path,
-                image_path: m.image_path,
-                english_natural: m.english_natural,
-                english_literal: m.english_literal,
-            })
-            .collect())
+        Ok(items.into_iter().map(MinedCard::from).collect())
     }
 
     pub async fn get_cards_missing_translations(&self) -> Result<Vec<MinedCard>> {
@@ -124,21 +123,7 @@ impl Database {
             .all(&self.conn)
             .await?;
 
-        Ok(items
-            .into_iter()
-            .map(|m| MinedCard {
-                id: m.id,
-                sentence: m.sentence,
-                target_word: m.target_word,
-                reading: m.reading.unwrap_or_default(),
-                pitch_accent: m.pitch_accent.unwrap_or_default(),
-                definition: m.definition.unwrap_or_default(),
-                audio_path: m.audio_path,
-                image_path: m.image_path,
-                english_natural: m.english_natural,
-                english_literal: m.english_literal,
-            })
-            .collect())
+        Ok(items.into_iter().map(MinedCard::from).collect())
     }
 
     pub async fn update_card_translations(
@@ -151,6 +136,7 @@ impl Database {
             let mut active: mined_cards::ActiveModel = card.into();
             active.english_natural = Set(english_natural.map(str::to_string));
             active.english_literal = Set(english_literal.map(str::to_string));
+            active.anki_sync_pending = Set(true);
             active.update(&self.conn).await?;
         }
         Ok(())
@@ -160,6 +146,7 @@ impl Database {
         if let Some(card) = MinedCards::find_by_id(card_id).one(&self.conn).await? {
             let mut active: mined_cards::ActiveModel = card.into();
             active.anki_note_id = Set(Some(anki_note_id));
+            active.anki_sync_pending = Set(false);
             active.update(&self.conn).await?;
         }
         Ok(())
@@ -182,3 +169,6 @@ impl Database {
         Ok(set)
     }
 }
+
+#[cfg(test)]
+mod tests;

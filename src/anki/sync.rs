@@ -39,7 +39,6 @@ pub(super) enum SyncOutcome {
     Added,
     Updated,
     Linked,
-    UpToDate,
 }
 
 impl SyncOutcome {
@@ -48,7 +47,6 @@ impl SyncOutcome {
             Self::Added => "+ added",
             Self::Updated => "↻ updated",
             Self::Linked => "= linked",
-            Self::UpToDate => "· up to date",
         }
     }
 }
@@ -66,7 +64,6 @@ impl SyncStats {
             SyncOutcome::Added => self.added += 1,
             SyncOutcome::Linked => self.linked += 1,
             SyncOutcome::Updated => self.updated += 1,
-            SyncOutcome::UpToDate => {}
         }
     }
 
@@ -76,7 +73,7 @@ impl SyncStats {
 
     pub(super) fn summary(&self) -> String {
         if self.is_empty() {
-            return "All cards already up to date".to_string();
+            return "All cards already synced".to_string();
         }
         let mut parts = Vec::new();
         if self.added > 0 {
@@ -101,9 +98,9 @@ struct SyncRuntime<'a> {
 }
 
 impl SyncRuntime<'_> {
-    async fn update_english(&self, note_id: i64, sent_eng: &str) {
+    async fn update_english(&self, note_id: i64, sent_eng: &str) -> Result<()> {
         if sent_eng.is_empty() {
-            return;
+            return Ok(());
         }
         let _ = anki_request(
             self.client,
@@ -116,7 +113,8 @@ impl SyncRuntime<'_> {
                 }
             }),
         )
-        .await;
+        .await?;
+        Ok(())
     }
 }
 
@@ -129,16 +127,27 @@ pub async fn sync_to_anki(cfg: &AppConfig, db: &Database) -> Result<()> {
         );
     }
 
-    let all_cards = match db.get_all_mined_cards().await {
+    let pending_cards = match db.get_cards_pending_anki_sync().await {
         Ok(cards) => cards,
         Err(error) => {
             spinner.finish_and_clear();
             return Err(error);
         }
     };
-    if all_cards.is_empty() {
+    if pending_cards.is_empty() {
+        let has_cards = match db.has_mined_cards().await {
+            Ok(has_cards) => has_cards,
+            Err(error) => {
+                spinner.finish_and_clear();
+                return Err(error);
+            }
+        };
         spinner.finish_and_clear();
-        println!(" ✔ No locally mined cards in database.");
+        if has_cards {
+            println!(" ✔ Anki Sync Complete! (All cards already synced)");
+        } else {
+            println!(" ✔ No locally mined cards in database.");
+        }
         return Ok(());
     }
 
@@ -147,7 +156,7 @@ pub async fn sync_to_anki(cfg: &AppConfig, db: &Database) -> Result<()> {
     spinner.finish_and_clear();
     let (client, tokenizer) = prepared?;
 
-    let pb = sync_progress_bar(all_cards.len() as u64);
+    let pb = sync_progress_bar(pending_cards.len() as u64);
     let runtime = SyncRuntime {
         client: &client,
         cfg,
@@ -155,7 +164,7 @@ pub async fn sync_to_anki(cfg: &AppConfig, db: &Database) -> Result<()> {
         tokenizer: &tokenizer,
         pb: &pb,
     };
-    let result = process_cards(&runtime, all_cards).await;
+    let result = process_cards(&runtime, pending_cards).await;
     pb.finish_and_clear();
     let stats = result?;
 
@@ -240,10 +249,8 @@ async fn sync_card(
         card.english_literal.as_deref(),
     );
     if let Some(note_id) = existing_anki_id {
-        if sent_eng.is_empty() {
-            return Ok(SyncOutcome::UpToDate);
-        }
-        runtime.update_english(note_id, &sent_eng).await;
+        runtime.update_english(note_id, &sent_eng).await?;
+        runtime.db.mark_mined_card_synced(card.id, note_id).await?;
         return Ok(SyncOutcome::Updated);
     }
     sync_unsynced_card(runtime, card, &sent_eng).await
@@ -263,7 +270,7 @@ async fn sync_unsynced_card(
     )
     .await?;
     if let Some(note_id) = existing_note {
-        runtime.update_english(note_id, sent_eng).await;
+        runtime.update_english(note_id, sent_eng).await?;
         runtime.db.mark_mined_card_synced(card.id, note_id).await?;
         return Ok(SyncOutcome::Linked);
     }
