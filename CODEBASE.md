@@ -84,16 +84,15 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn build_model_rotation (primary : & str , fallbacks : & [String]) -> Vec < String >
   ```
 
-### `src/anki/client.rs` (Role: cli, Lines: 368)
+### `src/anki/client.rs` (Role: cli, Lines: 145)
 - **Responsibility**: Core cli logic in src/anki/client.rs
-- **Imports**: use anyhow :: Result , use base64 :: engine :: general_purpose :: STANDARD as BASE64 , use base64 :: Engine , use std :: path :: Path , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: nlp :: JapaneseTokenizer , use super :: formatter :: { anki_search_text , format_definition_for_anki , format_sentence_translation_for_anki , pitch_pattern , sentence_with_furigana , } 
+- **Imports**: use anyhow :: Result , use base64 :: engine :: general_purpose :: STANDARD as BASE64 , use base64 :: Engine , use std :: path :: Path , use super :: formatter :: anki_search_text 
 - **Public Functions & Signatures**:
   ```rust
   async fn anki_connected (url : & str) -> bool
   async fn anki_request (client : & reqwest :: Client , url : & str , action : & str , params : serde_json :: Value ,) -> Result < serde_json :: Value >
   async fn upload_anki_media (client : & reqwest :: Client , url : & str , card_id : i64 , path : & str , extension : & str ,) -> Result < Option < String > >
   async fn find_existing_anki_note (client : & reqwest :: Client , url : & str , model_name : & str , sentence : & str , target_word : Option < & str > ,) -> Result < Option < i64 > >
-  async fn sync_to_anki (cfg : & AppConfig , db : & Database) -> Result < () >
   ```
 
 ### `src/anki/formatter.rs` (Role: general, Lines: 195)
@@ -111,13 +110,21 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn format_sentence_translation_for_anki (natural : Option < & str > , literal : Option < & str > ,) -> String
   ```
 
-### `src/anki/tests.rs` (Role: general, Lines: 91)
-- **Responsibility**: Core general logic in src/anki/tests.rs
-- **Imports**: use super :: client :: * , use super :: formatter :: * 
+### `src/anki/sync.rs` (Role: general, Lines: 388)
+- **Responsibility**: Core general logic in src/anki/sync.rs
+- **Imports**: use std :: time :: Duration , use anyhow :: Result , use indicatif :: { ProgressBar , ProgressStyle } , use crate :: config :: AppConfig , use crate :: db :: { Database , MinedCard } , use crate :: nlp :: JapaneseTokenizer , use super :: client :: { anki_connected , anki_request , find_existing_anki_note , upload_anki_media } , use super :: formatter :: { format_definition_for_anki , format_sentence_translation_for_anki , pitch_pattern , sentence_with_furigana , } 
+- **Public Functions & Signatures**:
+  ```rust
+  async fn sync_to_anki (cfg : & AppConfig , db : & Database) -> Result < () >
+  ```
 
-### `src/anki.rs` (Role: general, Lines: 7)
+### `src/anki/tests.rs` (Role: general, Lines: 146)
+- **Responsibility**: Core general logic in src/anki/tests.rs
+- **Imports**: use super :: client :: * , use super :: formatter :: * , use super :: sync :: { validate_model_fields , SyncOutcome , SyncStats } 
+
+### `src/anki.rs` (Role: general, Lines: 9)
 - **Responsibility**: Core general logic in src/anki.rs
-- **Imports**: pub use client :: * 
+- **Imports**: pub use client :: * , pub use sync :: sync_to_anki 
 
 ### `src/bundle/archive.rs` (Role: general, Lines: 150)
 - **Responsibility**: Core general logic in src/bundle/archive.rs

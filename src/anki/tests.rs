@@ -1,5 +1,6 @@
 use super::client::*;
 use super::formatter::*;
+use super::sync::{validate_model_fields, SyncOutcome, SyncStats};
 
 #[tokio::test]
 async fn test_anki_not_connected_error() {
@@ -88,4 +89,58 @@ fn test_format_sentence_translation_for_anki() {
     // None present
     let none = format_sentence_translation_for_anki(None, None);
     assert_eq!(none, "");
+}
+
+#[test]
+fn test_sync_outcome_labels() {
+    assert_eq!(SyncOutcome::Added.label(), "+ added");
+    assert_eq!(SyncOutcome::Updated.label(), "↻ updated");
+    assert_eq!(SyncOutcome::Linked.label(), "= linked");
+    assert_eq!(SyncOutcome::UpToDate.label(), "· up to date");
+}
+
+#[test]
+fn test_sync_stats_summary_counts_outcomes() {
+    let mut stats = SyncStats::default();
+    assert_eq!(stats.summary(), "All cards already up to date");
+
+    stats.record(SyncOutcome::Added);
+    stats.record(SyncOutcome::Added);
+    stats.record(SyncOutcome::Linked);
+    stats.record(SyncOutcome::Updated);
+    stats.record(SyncOutcome::UpToDate);
+    assert_eq!(stats.summary(), "2 added, 1 linked, 1 updated");
+}
+
+#[test]
+fn test_validate_model_fields_checks_required_fields() {
+    let required = serde_json::json!([
+        "SentKanji",
+        "SentFurigana",
+        "SentEng",
+        "SentAudio",
+        "VocabKanji",
+        "VocabFurigana",
+        "VocabPitchPattern",
+        "VocabPitchNum",
+        "VocabDef",
+        "VocabAudio",
+        "Image",
+        "Notes",
+        "MakeProductionCard",
+        "Focus"
+    ]);
+    assert!(validate_model_fields(&required, "Japanese sentences+").is_ok());
+
+    let missing = serde_json::json!(["SentKanji", "SentFurigana"]);
+    let error = validate_model_fields(&missing, "Japanese sentences+").unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("does not have the required Japanese sentences+ fields"));
+
+    let invalid = serde_json::json!({"not": "a list"});
+    let error = validate_model_fields(&invalid, "My Model").unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("invalid fields for note type: My Model"));
 }
