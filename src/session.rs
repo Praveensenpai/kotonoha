@@ -219,6 +219,7 @@ struct SessionResolveCtx<'a> {
     sentences: &'a [SubtitleSentence],
     known_words: &'a HashSet<String>,
     ignored_words: &'a HashSet<String>,
+    user_dict_path: Option<&'a std::path::Path>,
     cfg: &'a AppConfig,
     db: &'a Database,
     http_client: &'a reqwest::Client,
@@ -234,7 +235,7 @@ async fn resolve_session_candidates(
         SessionMode::MineI1Candidates => Ok(buckets.sentence_i1),
         SessionMode::SingleWordUnknowns => Ok(buckets.single_word_unknowns),
         SessionMode::ReviewKnownLines => {
-            let mode_tokenizer = JapaneseTokenizer::new()?;
+            let mode_tokenizer = JapaneseTokenizer::new_for_show(ctx.user_dict_path)?;
             Ok(collect_review_known_candidates(
                 ctx.sentences,
                 &mode_tokenizer,
@@ -243,7 +244,7 @@ async fn resolve_session_candidates(
             ))
         }
         SessionMode::Explore => {
-            let mode_tokenizer = JapaneseTokenizer::new()?;
+            let mode_tokenizer = JapaneseTokenizer::new_for_show(ctx.user_dict_path)?;
             let mut known_set = ctx.known_words.clone();
             let mut ignored_set = ctx.ignored_words.clone();
             let video_path = ctx.sentences.iter().find_map(|s| s.video_path.as_deref());
@@ -262,11 +263,46 @@ async fn resolve_session_candidates(
     }
 }
 
+pub async fn resolve_show_user_dict(
+    http_client: &reqwest::Client,
+    sentences: &[SubtitleSentence],
+) -> Option<std::path::PathBuf> {
+    let video_path = sentences.iter().find_map(|s| s.video_path.as_deref())?;
+    let show_query = crate::nlp::user_dict::extract_show_query(video_path)?;
+    match crate::nlp::user_dict::ensure_show_user_dict(http_client, &show_query).await {
+        Ok(Some(info)) => {
+            if info.from_cache {
+                println!(
+                    " ✔ Loaded cached character dictionary for {}",
+                    style(&info.show_title).cyan()
+                );
+            } else {
+                println!(
+                    " ✔ Built character dictionary for {} ({} entries)",
+                    style(&info.show_title).cyan(),
+                    info.entry_count
+                );
+            }
+            Some(info.path)
+        }
+        Ok(None) => None,
+        Err(err) => {
+            eprintln!(
+                " {} Character dictionary unavailable for {}: {err}",
+                style("!").yellow(),
+                show_query
+            );
+            None
+        }
+    }
+}
+
 async fn prepare_session_tokenizer(
     db: &Database,
     sentences: &[SubtitleSentence],
+    user_dict_path: Option<&std::path::Path>,
 ) -> Result<JapaneseTokenizer> {
-    let tokenizer = JapaneseTokenizer::new()?;
+    let tokenizer = JapaneseTokenizer::new_for_show(user_dict_path)?;
     if let Ok(cached) = db
         .get_all_normalized_lines(crate::nlp::normalizer::NORMALIZER_VERSION)
         .await
@@ -285,7 +321,8 @@ pub async fn run_session(
     mut db: Database,
     http_client: reqwest::Client,
 ) -> Result<()> {
-    let tokenizer = prepare_session_tokenizer(&db, &sentences).await?;
+    let user_dict_path = resolve_show_user_dict(&http_client, &sentences).await;
+    let tokenizer = prepare_session_tokenizer(&db, &sentences, user_dict_path.as_deref()).await?;
     let (known, ignored) = (db.get_known_words().await?, db.get_ignored_words().await?);
     bootstrap_vocabulary(&sentences, &tokenizer, &mut db, &known, &ignored).await?;
     let (known_words, ignored_words) = (db.get_known_words().await?, db.get_ignored_words().await?);
@@ -314,6 +351,7 @@ pub async fn run_session(
         sentences: &sentences,
         known_words: &known_words,
         ignored_words: &ignored_words,
+        user_dict_path: user_dict_path.as_deref(),
         cfg,
         db: &db,
         http_client: &http_client,

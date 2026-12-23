@@ -271,7 +271,8 @@ async fn run_explore_mode(
     db: Database,
     http_client: &reqwest::Client,
 ) -> Result<()> {
-    let tokenizer = nlp::JapaneseTokenizer::new()?;
+    let user_dict_path = session::resolve_show_user_dict(http_client, sentences).await;
+    let tokenizer = nlp::JapaneseTokenizer::new_for_show(user_dict_path.as_deref())?;
     let mut known_words = db.get_known_words().await?;
     let mut ignored_words = db.get_ignored_words().await?;
     let video_path = sentences.iter().find_map(|s| s.video_path.as_deref());

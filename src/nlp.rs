@@ -1,6 +1,7 @@
 pub mod dictionary;
 pub mod filters;
 pub mod normalizer;
+pub mod user_dict;
 
 pub use filters::{is_predicate_lemma, is_predicate_suffix};
 
@@ -145,7 +146,7 @@ fn ensure_resource_file(path: &Path, contents: &str) {
 }
 
 impl JapaneseTokenizer {
-    fn load_dictionary() -> Result<JapaneseDictionary> {
+    pub(crate) fn load_system_dictionary(user_dict: Option<&Path>) -> Result<JapaneseDictionary> {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
         let data_dir = dirs::data_dir()
             .map(|p| p.join("kotonoha"))
@@ -169,28 +170,39 @@ impl JapaneseTokenizer {
             path
         };
 
-        let config = ConfigBuilder::from_bytes(SUDACHI_CONFIG_JSON.as_bytes())?
+        let mut builder = ConfigBuilder::from_bytes(SUDACHI_CONFIG_JSON.as_bytes())?
             .resource_path(&sudachi_dir)
-            .system_dict(&dict_path)
-            .build();
+            .system_dict(&dict_path);
+        if let Some(ud_path) = user_dict.filter(|p| p.exists()) {
+            builder = builder.user_dict(ud_path);
+        }
+        let config = builder.build();
         Ok(JapaneseDictionary::from_cfg(&config)?)
     }
 
     pub fn new() -> Result<Self> {
+        Self::new_for_show(None)
+    }
+
+    pub fn new_for_show(user_dict: Option<&Path>) -> Result<Self> {
         let normalizer = if cfg!(test) {
             None
         } else {
             normalizer::shared_normalizer()
         };
         Ok(Self {
-            dict: Self::load_dictionary()?,
+            dict: Self::load_system_dictionary(user_dict)?,
             normalizer,
         })
     }
 
     pub fn new_without_normalizer() -> Result<Self> {
+        Self::new_without_normalizer_for_show(None)
+    }
+
+    pub fn new_without_normalizer_for_show(user_dict: Option<&Path>) -> Result<Self> {
         Ok(Self {
-            dict: Self::load_dictionary()?,
+            dict: Self::load_system_dictionary(user_dict)?,
             normalizer: None,
         })
     }

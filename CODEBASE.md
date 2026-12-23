@@ -627,7 +627,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub struct LookupResult
   ```
 
-### `src/main.rs` (Role: general, Lines: 354)
+### `src/main.rs` (Role: general, Lines: 355)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use anyhow :: Result , use config :: AppConfig , use console :: style , use db :: Database , use dict :: DictionaryService , use srt :: parse_subtitle , use std :: path :: { Path , PathBuf } , use ui :: TerminalUi 
 
@@ -786,7 +786,62 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/nlp/tests.rs
 - **Imports**: use super :: JapaneseTokenizer 
 
-### `src/nlp.rs` (Role: general, Lines: 300)
+### `src/nlp/user_dict/anilist.rs` (Role: general, Lines: 265)
+- **Responsibility**: Core general logic in src/nlp/user_dict/anilist.rs
+- **Imports**: use anyhow :: Result , use serde :: Deserialize , use std :: collections :: HashSet , use super :: romaji :: { hira_to_kata , is_all_kana , romaji_to_kata } 
+- **Types & Enums**:
+  ```rust
+  pub struct NameEntry
+  pub struct MediaNode
+  pub struct MediaTitle
+  pub struct CharacterConnection
+  pub struct CharacterEdge
+  pub struct CharacterNode
+  pub struct CharacterName
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn extract_name_entries (media : & MediaNode) -> Vec < NameEntry >
+  async fn fetch_anime_characters (client : & reqwest :: Client , show_query : & str ,) -> Result < Option < MediaNode > >
+  ```
+
+### `src/nlp/user_dict/builder.rs` (Role: tui, Lines: 94)
+- **Responsibility**: Core tui logic in src/nlp/user_dict/builder.rs
+- **Imports**: use anyhow :: { Context , Result } , use std :: fs :: File , use std :: path :: Path , use sudachi :: dic :: build :: DictBuilder , use sudachi :: dic :: dictionary :: JapaneseDictionary , use super :: anilist :: NameEntry 
+- **Public Functions & Signatures**:
+  ```rust
+  fn format_user_dict_csv (entries : & [NameEntry] , given_ids : (i16 , i16) , surname_ids : (i16 , i16) ,) -> String
+  fn compile_user_dict (sys_dict : JapaneseDictionary , entries : & [NameEntry] , out_path : & Path ,) -> Result < () >
+  ```
+
+### `src/nlp/user_dict/romaji.rs` (Role: general, Lines: 166)
+- **Responsibility**: Core general logic in src/nlp/user_dict/romaji.rs
+- **Public Functions & Signatures**:
+  ```rust
+  fn romaji_to_kata (input : & str) -> Option < String >
+  fn hira_to_kata (s : & str) -> String
+  fn is_all_kana (s : & str) -> bool
+  ```
+
+### `src/nlp/user_dict/tests.rs` (Role: general, Lines: 123)
+- **Responsibility**: Core general logic in src/nlp/user_dict/tests.rs
+- **Imports**: use std :: path :: Path , use super :: anilist :: { extract_name_entries , MediaNode , NameEntry } , use super :: builder :: { compile_user_dict , format_user_dict_csv } , use super :: romaji :: romaji_to_kata , use super :: { extract_show_query , show_dict_cache_path } , use crate :: nlp :: JapaneseTokenizer 
+
+### `src/nlp/user_dict.rs` (Role: general, Lines: 108)
+- **Responsibility**: Core general logic in src/nlp/user_dict.rs
+- **Imports**: use anyhow :: Result , use std :: path :: { Path , PathBuf } , use crate :: media :: title :: extract_clean_show_context 
+- **Types & Enums**:
+  ```rust
+  pub struct ShowUserDict
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn extract_show_query (video_path : & Path) -> Option < String >
+  fn show_dict_cache_path (sudachi_dir : & Path , show_query : & str) -> PathBuf
+  async fn ensure_show_user_dict (client : & reqwest :: Client , show_query : & str ,) -> Result < Option < ShowUserDict > >
+  ```
+
+### `src/nlp.rs` (Role: general, Lines: 312)
 - **Responsibility**: Core general logic in src/nlp.rs
 - **Imports**: pub use filters :: { is_predicate_lemma , is_predicate_suffix } , use anyhow :: Result , use filters :: { is_content_pos , is_non_content_pos } , use std :: path :: { Path , PathBuf } , use sudachi :: analysis :: stateless_tokenizer :: StatelessTokenizer , use sudachi :: analysis :: { Mode , Tokenize } , use sudachi :: config :: ConfigBuilder , use sudachi :: dic :: dictionary :: JapaneseDictionary 
 - **Types & Enums**:
@@ -799,7 +854,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn find_surface_for_lemma (tokens : & [TokenInfo] , lemma : & str) -> Option < String >
   fn kata_to_hira (s : & str) -> String
   fn new () -> Result < Self >
+  fn new_for_show (user_dict : Option < & Path >) -> Result < Self >
   fn new_without_normalizer () -> Result < Self >
+  fn new_without_normalizer_for_show (user_dict : Option < & Path >) -> Result < Self >
   fn preload_normalizer_cache (& self , entries : std :: collections :: HashMap < String , String >)
   fn pre_normalize_lines (& self , lines : & [& str])
   fn drain_pending_normalizations (& self) -> Vec < (String , String) >
@@ -896,7 +953,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn collect_review_known_candidates (sentences : & [SubtitleSentence] , tokenizer : & JapaneseTokenizer , known_words : & HashSet < String > , ignored_words : & HashSet < String > ,) -> Vec < CandidateSentence >
   ```
 
-### `src/session.rs` (Role: general, Lines: 328)
+### `src/session.rs` (Role: general, Lines: 366)
 - **Responsibility**: Core general logic in src/session.rs
 - **Imports**: pub use review :: collect_review_known_candidates , use anyhow :: Result , use console :: style , use std :: collections :: { HashMap , HashSet } , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: miner :: { CandidateSentence , MiningEngine } , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use crate :: ui :: { SessionMode , TerminalUi } 
 - **Types & Enums**:
@@ -907,6 +964,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   ```rust
   async fn bootstrap_vocabulary (sentences : & [SubtitleSentence] , tokenizer : & JapaneseTokenizer , db : & mut Database , known_words : & HashSet < String > , ignored_words : & HashSet < String > ,) -> Result < () >
   async fn calculate_comprehension_stats (sentences : & [SubtitleSentence] , tokenizer : & JapaneseTokenizer , db : & Database , ignored_words : & HashSet < String > ,) -> Result < ComprehensionStats >
+  async fn resolve_show_user_dict (http_client : & reqwest :: Client , sentences : & [SubtitleSentence] ,) -> Option < std :: path :: PathBuf >
   async fn run_session (sentences : Vec < SubtitleSentence > , cfg : & AppConfig , mut db : Database , http_client : reqwest :: Client ,) -> Result < () >
   ```
 

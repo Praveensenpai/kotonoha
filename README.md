@@ -41,6 +41,7 @@ Review one new word at a time, surrounded by real dialogue context, pitch accent
 | :---: | :--- | :--- |
 | <img src="https://api.iconify.design/lucide/sparkles.svg?color=%23cba6f7" width="18" height="18" /> | **Smart Sentence Picking** | Skips messy cut-off fragments and separates standalone single-word unknowns from full `i+1` sentences. |
 | <img src="https://api.iconify.design/lucide/message-circle.svg?color=%2389b4fa" width="18" height="18" /> | **Built for Real Anime Speech** | Handles casual slang, stretched vowels, sound effects, and noisy subtitle cues offline with progress tracking. |
+| <img src="https://api.iconify.design/lucide/users.svg?color=%23f5c2e7" width="18" height="18" /> | **Automatic Character Names** | Fetches cast names from AniList and caches them locally so anime character readings and nicknames tokenize properly. |
 | <img src="https://api.iconify.design/lucide/zap.svg?color=%23f9e2af" width="18" height="18" /> | **Fast Multi-Provider AI** | Uses `agy` first, then automatically races `OpenCode` and `Gemini API` on fallback so you don't wait on rate limits. |
 | <img src="https://api.iconify.design/lucide/headphones.svg?color=%23a6e3a1" width="18" height="18" /> | **Audio & Screenshots Included** | Plays lines smoothly and attaches clip audio and a screenshot to every Anki card. |
 | <img src="https://api.iconify.design/lucide/book-open.svg?color=%23f9e2af" width="18" height="18" /> | **Offline Dictionary & Pitch** | Shows meanings and pitch accents instantly without waiting on the internet. |
