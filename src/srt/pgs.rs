@@ -111,17 +111,20 @@ pub(super) fn decode_sup_cues(bytes: &[u8]) -> Result<Vec<PgsCue>> {
     Ok(state.finished_cues)
 }
 
+fn handle_pcs_segment(state: &mut PgsDecoderState, pts_ms: u64, payload: &[u8]) {
+    let Some(pcs) = parse_pcs(pts_ms, payload) else {
+        return;
+    };
+    if pcs.composition_state == 0x80 {
+        state.palettes.clear();
+        state.objects.clear();
+    }
+    state.current_pcs = Some(pcs);
+}
+
 fn process_segment(state: &mut PgsDecoderState, seg_type: u8, pts_ms: u64, payload: &[u8]) {
     match seg_type {
-        SEG_PCS => {
-            if let Some(pcs) = parse_pcs(pts_ms, payload) {
-                if pcs.composition_state == 0x80 {
-                    state.palettes.clear();
-                    state.objects.clear();
-                }
-                state.current_pcs = Some(pcs);
-            }
-        }
+        SEG_PCS => handle_pcs_segment(state, pts_ms, payload),
         SEG_PDS => parse_pds(payload, &mut state.palettes),
         SEG_ODS => parse_ods(payload, &mut state.objects),
         SEG_END => finalize_display_set(state),

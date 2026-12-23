@@ -37,22 +37,7 @@ pub struct CardActionContext<'a> {
     pub http_client: &'a Arc<reqwest::Client>,
 }
 
-pub async fn handle_card_interaction(mut ctx: CardActionContext<'_>) -> Result<CardActionResult> {
-    let media_stem = MediaExtractor::card_media_stem(
-        &ctx.cand.target_word,
-        ctx.video_path,
-        ctx.cand.sentence.start_ms,
-        ctx.cand.sentence.index,
-    );
-    let audio_path = ctx.cfg.media_dir.join(format!("{}.opus", media_stem));
-
-    let _ = MediaExtractor::ensure_preview_audio(
-        ctx.video_path,
-        ctx.cand.sentence.start_ms,
-        ctx.cand.sentence.end_ms,
-        &audio_path,
-    );
-
+async fn load_sorted_candidates(ctx: &CardActionContext<'_>) -> Vec<LookupResult> {
     let mut all_candidates = DictionaryService::lookup_all_candidates_cached(
         ctx.http_client,
         Some(ctx.db),
@@ -69,42 +54,29 @@ pub async fn handle_card_interaction(mut ctx: CardActionContext<'_>) -> Result<C
         &ctx.cand.target_word,
         &ctx.cand.target_reading,
     );
+    all_candidates
+}
 
-    let ai_suggestion: Option<String> = ctx.ai_analysis.and_then(|r| {
-        if let Some(ref sug) = r.custom_definition_suggestion {
-            Some(sug.clone())
-        } else if let Some(cand_idx) = r.recommended_candidate_index {
-            all_candidates.get(cand_idx).map(|c| c.definition.clone())
-        } else {
-            None
-        }
-    });
+fn resolve_ai_suggestion(
+    ai_analysis: Option<&AiAnalysisResult>,
+    all_candidates: &[LookupResult],
+) -> Option<String> {
+    let r = ai_analysis?;
+    r.custom_definition_suggestion.clone().or_else(|| {
+        r.recommended_candidate_index
+            .and_then(|idx| all_candidates.get(idx).map(|c| c.definition.clone()))
+    })
+}
 
-    let action = TerminalUi::run_card_dashboard(DashboardParams {
-        card_index: ctx.card_idx,
-        total_cards: ctx.total_cards,
-        mined_count: ctx.mined_count,
-        known_count: ctx.known_count,
-        skipped_count: ctx.skipped_count,
-        ignored_count: ctx.ignored_count,
-        cand: ctx.cand,
-        dict_info: ctx.dict_info,
-        ai_suggestion: ai_suggestion.as_deref(),
-        ai_parsing_warning: ctx.ai_analysis.and_then(|r| r.parsing_warning.as_deref()),
-        is_ai_selected: ctx.is_ai_selected,
-        ai_translation_natural: ctx.ai_analysis.and_then(|r| r.english_natural.as_deref()),
-        ai_translation_literal: ctx.ai_analysis.and_then(|r| r.english_literal.as_deref()),
-        audio_path: if audio_path.exists() {
-            Some(&audio_path)
-        } else {
-            None
-        },
-        all_candidates,
-    })?;
-
+async fn apply_dashboard_action(
+    action: DashboardAction,
+    ctx: &mut CardActionContext<'_>,
+    media_stem: &str,
+    audio_path: &Path,
+) -> Result<CardActionResult> {
     match action {
         DashboardAction::Mine => {
-            save_card_on_mine(&mut ctx, &media_stem, &audio_path).await?;
+            save_card_on_mine(ctx, media_stem, audio_path).await?;
             Ok(CardActionResult::Mined)
         }
         DashboardAction::Known => {
@@ -126,6 +98,43 @@ pub async fn handle_card_interaction(mut ctx: CardActionContext<'_>) -> Result<C
         DashboardAction::Skip => Ok(CardActionResult::Skipped),
         DashboardAction::Quit => Ok(CardActionResult::Quit),
     }
+}
+
+pub async fn handle_card_interaction(mut ctx: CardActionContext<'_>) -> Result<CardActionResult> {
+    let media_stem = MediaExtractor::card_media_stem(
+        &ctx.cand.target_word,
+        ctx.video_path,
+        ctx.cand.sentence.start_ms,
+        ctx.cand.sentence.index,
+    );
+    let audio_path = ctx.cfg.media_dir.join(format!("{media_stem}.opus"));
+    let _ = MediaExtractor::ensure_preview_audio(
+        ctx.video_path,
+        ctx.cand.sentence.start_ms,
+        ctx.cand.sentence.end_ms,
+        &audio_path,
+    );
+    let all_candidates = load_sorted_candidates(&ctx).await;
+    let ai_suggestion = resolve_ai_suggestion(ctx.ai_analysis, &all_candidates);
+
+    let action = TerminalUi::run_card_dashboard(DashboardParams {
+        card_index: ctx.card_idx,
+        total_cards: ctx.total_cards,
+        mined_count: ctx.mined_count,
+        known_count: ctx.known_count,
+        skipped_count: ctx.skipped_count,
+        ignored_count: ctx.ignored_count,
+        cand: ctx.cand,
+        dict_info: ctx.dict_info,
+        ai_suggestion: ai_suggestion.as_deref(),
+        ai_parsing_warning: ctx.ai_analysis.and_then(|r| r.parsing_warning.as_deref()),
+        is_ai_selected: ctx.is_ai_selected,
+        ai_translation_natural: ctx.ai_analysis.and_then(|r| r.english_natural.as_deref()),
+        ai_translation_literal: ctx.ai_analysis.and_then(|r| r.english_literal.as_deref()),
+        audio_path: audio_path.exists().then_some(audio_path.as_path()),
+        all_candidates,
+    })?;
+    apply_dashboard_action(action, &mut ctx, &media_stem, &audio_path).await
 }
 
 async fn save_card_on_mine(

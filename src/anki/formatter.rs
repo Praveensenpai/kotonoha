@@ -59,6 +59,25 @@ fn format_ruby_token(token: &crate::nlp::TokenInfo) -> String {
     }
 }
 
+fn collect_target_html(
+    tokens: &[crate::nlp::TokenInfo],
+    start: usize,
+    is_predicate: bool,
+) -> (String, usize) {
+    let mut target_html = format_ruby_token(&tokens[start]);
+    let mut j = start + 1;
+    if !is_predicate {
+        return (target_html, j);
+    }
+    while j < tokens.len()
+        && crate::nlp::is_predicate_suffix(tokens[j].is_content_word, &tokens[j].surface)
+    {
+        target_html.push_str(&format_ruby_token(&tokens[j]));
+        j += 1;
+    }
+    (target_html, j)
+}
+
 pub fn sentence_with_furigana(
     tokenizer: &JapaneseTokenizer,
     sentence: &str,
@@ -76,24 +95,11 @@ pub fn sentence_with_furigana(
         let token = &tokens[i];
         let is_target = token.surface == target_word || token.dictionary_form == target_word;
         if is_target {
-            let mut target_html = format_ruby_token(token);
-            let mut j = i + 1;
-            if is_predicate {
-                while j < tokens.len()
-                    && crate::nlp::is_predicate_suffix(
-                        tokens[j].is_content_word,
-                        &tokens[j].surface,
-                    )
-                {
-                    target_html.push_str(&format_ruby_token(&tokens[j]));
-                    j += 1;
-                }
-            }
+            let (target_html, next_idx) = collect_target_html(&tokens, i, is_predicate);
             out.push_str(&format!("<b>{target_html}</b>"));
-            i = j;
+            i = next_idx;
             continue;
         }
-
         out.push_str(&format_ruby_token(token));
         i += 1;
     }

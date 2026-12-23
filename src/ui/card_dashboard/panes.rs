@@ -244,38 +244,7 @@ fn render_context_pane(f: &mut Frame<'_>, area: Rect, ctx: &DashboardRenderConte
     f.render_widget(p, area);
 }
 
-fn render_dict_pane(f: &mut Frame<'_>, area: Rect, ctx: &DashboardRenderContext<'_>) {
-    let mut lines = Vec::new();
-    let pitch_display = if let Ok(num) = ctx.dict_info.pitch_accent.parse::<usize>() {
-        let (_, label, _) = crate::dict::pitch::format_pitch_accent(&ctx.dict_info.reading, num);
-        format!(" • {}", label)
-    } else if !ctx.dict_info.pitch_accent.is_empty() {
-        format!(" • [{}]", ctx.dict_info.pitch_accent)
-    } else {
-        String::new()
-    };
-
-    lines.push(Line::from(vec![
-        Span::styled(
-            format!(" 語彙: {} ", ctx.dict_info.expression),
-            Style::default()
-                .fg(Theme::PINK)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            format!("({}){}", ctx.dict_info.reading, pitch_display),
-            Style::default().fg(Theme::CYAN),
-        ),
-    ]));
-    lines.push(Line::from(""));
-
-    for d_line in ctx.dict_info.definition.lines() {
-        lines.push(Line::from(Span::styled(
-            format!("  {}", d_line),
-            Style::default().fg(Theme::TEXT),
-        )));
-    }
-
+fn push_ai_dict_lines(lines: &mut Vec<Line<'static>>, ctx: &DashboardRenderContext<'_>) {
     if let Some(warn) = ctx.ai_parsing_warning.filter(|w| !w.trim().is_empty()) {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
@@ -289,7 +258,6 @@ fn render_dict_pane(f: &mut Frame<'_>, area: Rect, ctx: &DashboardRenderContext<
             Style::default().fg(Theme::YELLOW),
         )));
     }
-
     if let Some(sug) = ctx.ai_suggestion {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
@@ -303,7 +271,38 @@ fn render_dict_pane(f: &mut Frame<'_>, area: Rect, ctx: &DashboardRenderContext<
             Style::default().fg(Theme::LAVENDER),
         )));
     }
+}
 
+fn render_dict_pane(f: &mut Frame<'_>, area: Rect, ctx: &DashboardRenderContext<'_>) {
+    let mut lines = Vec::new();
+    let pitch_display = if let Ok(num) = ctx.dict_info.pitch_accent.parse::<usize>() {
+        let (_, label, _) = crate::dict::pitch::format_pitch_accent(&ctx.dict_info.reading, num);
+        format!(" • {}", label)
+    } else if !ctx.dict_info.pitch_accent.is_empty() {
+        format!(" • [{}]", ctx.dict_info.pitch_accent)
+    } else {
+        String::new()
+    };
+    lines.push(Line::from(vec![
+        Span::styled(
+            format!(" 語彙: {} ", ctx.dict_info.expression),
+            Style::default()
+                .fg(Theme::PINK)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!("({}){}", ctx.dict_info.reading, pitch_display),
+            Style::default().fg(Theme::CYAN),
+        ),
+    ]));
+    lines.push(Line::from(""));
+    for d_line in ctx.dict_info.definition.lines() {
+        lines.push(Line::from(Span::styled(
+            format!("  {}", d_line),
+            Style::default().fg(Theme::TEXT),
+        )));
+    }
+    push_ai_dict_lines(&mut lines, ctx);
     let p = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
         Block::default()
             .title(" 📖 Dictionary & AI ")
@@ -314,99 +313,39 @@ fn render_dict_pane(f: &mut Frame<'_>, area: Rect, ctx: &DashboardRenderContext<
     f.render_widget(p, area);
 }
 
-struct ToolbarItem {
-    key: &'static str,
-    compact_key: &'static str,
-    full_label: &'static str,
-    compact_label: &'static str,
-    color: ratatui::style::Color,
-}
-
-const TOOLBAR_ITEMS: &[ToolbarItem] = &[
-    ToolbarItem {
-        key: " [M] ",
-        compact_key: " [M] ",
-        full_label: "Mine   ",
-        compact_label: "Mine  ",
-        color: Theme::GREEN,
-    },
-    ToolbarItem {
-        key: " [N/Space] ",
-        compact_key: " [N] ",
-        full_label: "Skip   ",
-        compact_label: "Skip  ",
-        color: Theme::YELLOW,
-    },
-    ToolbarItem {
-        key: " [K] ",
-        compact_key: " [K] ",
-        full_label: "Known   ",
-        compact_label: "Known  ",
-        color: Theme::CYAN,
-    },
-    ToolbarItem {
-        key: " [R] ",
-        compact_key: " [R] ",
-        full_label: "Audio   ",
-        compact_label: "Audio  ",
-        color: Theme::PINK,
-    },
-    ToolbarItem {
-        key: " [C] ",
-        compact_key: " [C] ",
-        full_label: "Candidate   ",
-        compact_label: "Dict  ",
-        color: Theme::LAVENDER,
-    },
-    ToolbarItem {
-        key: " [F] ",
-        compact_key: " [F] ",
-        full_label: "Furigana   ",
-        compact_label: "Furi  ",
-        color: Theme::LAVENDER,
-    },
-    ToolbarItem {
-        key: " [I] ",
-        compact_key: " [I] ",
-        full_label: "Ignore   ",
-        compact_label: "Ignore  ",
-        color: Theme::RED,
-    },
-    ToolbarItem {
-        key: " [Q] ",
-        compact_key: " [Q] ",
-        full_label: "Quit",
-        compact_label: "Quit",
-        color: Theme::SUBTEXT,
-    },
+const TOOLBAR_ITEMS: &[(&str, &str, &str, &str, ratatui::style::Color)] = &[
+    (" [M] ", " [M] ", "Mine   ", "Mine  ", Theme::GREEN),
+    (" [N/Space] ", " [N] ", "Skip   ", "Skip  ", Theme::YELLOW),
+    (" [K] ", " [K] ", "Known   ", "Known  ", Theme::CYAN),
+    (" [R] ", " [R] ", "Audio   ", "Audio  ", Theme::PINK),
+    (" [C] ", " [C] ", "Candidate   ", "Dict  ", Theme::LAVENDER),
+    (" [F] ", " [F] ", "Furigana   ", "Furi  ", Theme::LAVENDER),
+    (" [I] ", " [I] ", "Ignore   ", "Ignore  ", Theme::RED),
+    (" [Q] ", " [Q] ", "Quit", "Quit", Theme::SUBTEXT),
 ];
 
 fn build_toolbar_line(compact: bool) -> Line<'static> {
     let mut spans = Vec::with_capacity(TOOLBAR_ITEMS.len() * 2);
-    for item in TOOLBAR_ITEMS {
-        let key_str = if compact { item.compact_key } else { item.key };
-        let label = if compact {
-            item.compact_label
-        } else {
-            item.full_label
-        };
+    for &(key, c_key, label, c_label, color) in TOOLBAR_ITEMS {
         spans.push(Span::styled(
-            key_str,
-            Style::default().fg(item.color).add_modifier(Modifier::BOLD),
+            if compact { c_key } else { key },
+            Style::default().fg(color).add_modifier(Modifier::BOLD),
         ));
-        let text_color = if item.key == " [Q] " {
+        let text_color = if key == " [Q] " {
             Theme::SUBTEXT
         } else {
             Theme::TEXT
         };
-        spans.push(Span::styled(label, Style::default().fg(text_color)));
+        spans.push(Span::styled(
+            if compact { c_label } else { label },
+            Style::default().fg(text_color),
+        ));
     }
     Line::from(spans)
 }
 
 pub fn render_footer_toolbar(f: &mut Frame<'_>, area: Rect) {
-    let is_compact = area.width < 115;
-    let p = Paragraph::new(build_toolbar_line(is_compact))
+    let p = Paragraph::new(build_toolbar_line(area.width < 115))
         .alignment(ratatui::layout::Alignment::Center)
         .block(
             Block::default()

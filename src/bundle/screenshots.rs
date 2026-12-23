@@ -7,9 +7,18 @@ use std::process::{Command, Stdio};
 use crate::media::MediaExtractor;
 use crate::srt::SubtitleSentence;
 
+fn parse_fps_text(text: &str) -> Option<f64> {
+    if let Some((num, den)) = text.split_once('/') {
+        let n = num.parse::<f64>().ok()?;
+        let d = den.parse::<f64>().ok()?;
+        return (d > 0.0).then_some(n / d);
+    }
+    text.parse::<f64>().ok().filter(|&fps| fps > 0.0)
+}
+
 /// Detects the video framerate using ffprobe, defaulting to 23.976 on failure.
 pub fn detect_video_fps(video_path: &Path) -> f64 {
-    let output = Command::new("ffprobe")
+    let Ok(out) = Command::new("ffprobe")
         .args([
             "-v",
             "error",
@@ -21,23 +30,12 @@ pub fn detect_video_fps(video_path: &Path) -> f64 {
             "default=noprint_wrappers=1:nokey=1",
             &video_path.to_string_lossy(),
         ])
-        .output();
-
-    if let Ok(out) = output {
-        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if let Some((num, den)) = text.split_once('/') {
-            if let (Ok(n), Ok(d)) = (num.parse::<f64>(), den.parse::<f64>()) {
-                if d > 0.0 {
-                    return n / d;
-                }
-            }
-        } else if let Ok(fps) = text.parse::<f64>() {
-            if fps > 0.0 {
-                return fps;
-            }
-        }
-    }
-    23.976
+        .output()
+    else {
+        return 23.976;
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    parse_fps_text(text.trim()).unwrap_or(23.976)
 }
 
 /// Attempts hardware-accelerated VAAPI keyframe extraction.
@@ -126,17 +124,14 @@ pub fn find_best_keyframe(target_frame: u64, kf_frames: &[u64]) -> u64 {
     match kf_frames.binary_search(&target_frame) {
         Ok(idx) => kf_frames[idx],
         Err(0) => kf_frames[0],
+        Err(idx) if idx >= kf_frames.len() => kf_frames[idx - 1],
         Err(idx) => {
             let prev = kf_frames[idx - 1];
-            if idx < kf_frames.len() {
-                let next = kf_frames[idx];
-                if target_frame - prev <= next - target_frame {
-                    prev
-                } else {
-                    next
-                }
-            } else {
+            let next = kf_frames[idx];
+            if target_frame - prev <= next - target_frame {
                 prev
+            } else {
+                next
             }
         }
     }

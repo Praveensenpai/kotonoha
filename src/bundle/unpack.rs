@@ -37,27 +37,29 @@ fn unpack_tar_zstd(koto_path: &Path, cache_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+fn extract_zip_entry(zip_file: &mut zip::read::ZipFile<'_>, cache_dir: &Path) -> Result<()> {
+    let Some(path) = zip_file.enclosed_name() else {
+        return Ok(());
+    };
+    let outpath = cache_dir.join(path);
+    if zip_file.is_dir() {
+        std::fs::create_dir_all(&outpath)?;
+        return Ok(());
+    }
+    if let Some(parent) = outpath.parent().filter(|p| !p.exists()) {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut outfile = File::create(&outpath)?;
+    std::io::copy(zip_file, &mut outfile)?;
+    Ok(())
+}
+
 fn unpack_zip(koto_path: &Path, cache_dir: &Path) -> Result<()> {
     let file = File::open(koto_path)?;
     let mut archive = ZipArchive::new(file)?;
     for i in 0..archive.len() {
         let mut zip_file = archive.by_index(i)?;
-        let outpath = match zip_file.enclosed_name() {
-            Some(path) => cache_dir.join(path),
-            None => continue,
-        };
-
-        if zip_file.is_dir() {
-            std::fs::create_dir_all(&outpath)?;
-        } else {
-            if let Some(p) = outpath.parent() {
-                if !p.exists() {
-                    std::fs::create_dir_all(p)?;
-                }
-            }
-            let mut outfile = File::create(&outpath)?;
-            std::io::copy(&mut zip_file, &mut outfile)?;
-        }
+        extract_zip_entry(&mut zip_file, cache_dir)?;
     }
     Ok(())
 }
@@ -123,37 +125,40 @@ pub fn unpack_bundle(koto_path: &Path) -> Result<UnpackedBundle> {
     })
 }
 
+fn read_tar_zstd_manifest(koto_path: &Path) -> Result<BundleManifest> {
+    let file = File::open(koto_path)?;
+    let decoder = zstd::Decoder::new(file)?;
+    let mut tar_archive = tar::Archive::new(decoder);
+    for entry in tar_archive.entries()? {
+        let mut entry = entry?;
+        if !entry.path()?.ends_with("manifest.json") {
+            continue;
+        }
+        let mut contents = String::new();
+        entry.read_to_string(&mut contents)?;
+        return Ok(serde_json::from_str(&contents)?);
+    }
+    anyhow::bail!(
+        "manifest.json not found in bundle archive: {}",
+        koto_path.display()
+    )
+}
+
+fn read_zip_manifest(koto_path: &Path) -> Result<BundleManifest> {
+    let file = File::open(koto_path)?;
+    let mut archive = ZipArchive::new(file)?;
+    let mut manifest_file = archive
+        .by_name("manifest.json")
+        .with_context(|| "manifest.json not found in bundle archive")?;
+    let mut contents = String::new();
+    manifest_file.read_to_string(&mut contents)?;
+    Ok(serde_json::from_str(&contents)?)
+}
+
 /// Read manifest.json directly from a .koto archive without unpacking everything.
 pub fn read_bundle_manifest(koto_path: &Path) -> Result<BundleManifest> {
     match detect_archive_format(koto_path)? {
-        ArchiveFormat::TarZstd => {
-            let file = File::open(koto_path)?;
-            let decoder = zstd::Decoder::new(file)?;
-            let mut tar_archive = tar::Archive::new(decoder);
-            for entry in tar_archive.entries()? {
-                let mut entry = entry?;
-                if entry.path()?.ends_with("manifest.json") {
-                    let mut contents = String::new();
-                    entry.read_to_string(&mut contents)?;
-                    let manifest: BundleManifest = serde_json::from_str(&contents)?;
-                    return Ok(manifest);
-                }
-            }
-            anyhow::bail!(
-                "manifest.json not found in bundle archive: {}",
-                koto_path.display()
-            )
-        }
-        ArchiveFormat::Zip => {
-            let file = File::open(koto_path)?;
-            let mut archive = ZipArchive::new(file)?;
-            let mut manifest_file = archive
-                .by_name("manifest.json")
-                .with_context(|| "manifest.json not found in bundle archive")?;
-            let mut contents = String::new();
-            manifest_file.read_to_string(&mut contents)?;
-            let manifest: BundleManifest = serde_json::from_str(&contents)?;
-            Ok(manifest)
-        }
+        ArchiveFormat::TarZstd => read_tar_zstd_manifest(koto_path),
+        ArchiveFormat::Zip => read_zip_manifest(koto_path),
     }
 }

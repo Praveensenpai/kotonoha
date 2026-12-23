@@ -53,38 +53,34 @@ pub fn ask_next_batch(
     Ok(choice.contains("Continue"))
 }
 
+fn parse_sense_choice(ans_str: &str, senses: &[String]) -> Option<String> {
+    if ans_str.contains("Cancel / Go back") {
+        return None;
+    }
+    let parsed_idx = ans_str
+        .split_whitespace()
+        .next()
+        .and_then(|s| s.strip_prefix('#'))
+        .and_then(|s| s.parse::<usize>().ok());
+    if let Some(sense) = parsed_idx.and_then(|num| senses.get(num.saturating_sub(1))) {
+        return Some(sense.clone());
+    }
+    senses.first().cloned()
+}
+
 pub fn select_sense(senses: &[String], target_word: &str) -> Result<Option<String>> {
     if senses.len() <= 1 {
         return Ok(senses.first().cloned());
     }
-
     let mut options: Vec<String> = senses
         .iter()
         .enumerate()
         .map(|(idx, s)| format!("#{:<2} {}", idx + 1, s))
         .collect();
     options.push("🔙 Cancel / Go back to card menu".to_string());
-
     let prompt = format!("Select sense for 【{}】:", target_word);
-    let ans = Select::new(&prompt, options).prompt();
-
-    match ans {
-        Ok(ans_str) => {
-            if ans_str.contains("Cancel / Go back") {
-                return Ok(None);
-            }
-            if let Some(rank_str) = ans_str.split_whitespace().next() {
-                if let Some(num) = rank_str
-                    .strip_prefix('#')
-                    .and_then(|s| s.parse::<usize>().ok())
-                {
-                    if let Some(sense) = senses.get(num.saturating_sub(1)) {
-                        return Ok(Some(sense.clone()));
-                    }
-                }
-            }
-            Ok(senses.first().cloned())
-        }
-        Err(_) => Ok(None),
-    }
+    Ok(Select::new(&prompt, options)
+        .prompt()
+        .ok()
+        .and_then(|ans| parse_sense_choice(&ans, senses)))
 }

@@ -167,87 +167,68 @@ impl FileSelectorState {
         }
     }
 
+    fn move_cursor(&mut self, next: usize, visible_height: usize) {
+        let max_idx = self.filtered_indices.len().saturating_sub(1);
+        self.cursor = next.min(max_idx);
+        self.ensure_cursor_visible(visible_height);
+    }
+
     pub fn handle_key(&mut self, key: KeyEvent, visible_height: usize) -> SelectorAction {
         match (key.modifiers, key.code) {
             (KeyModifiers::CONTROL, KeyCode::Char('c')) | (_, KeyCode::Esc) => {
-                SelectorAction::Cancel
+                return SelectorAction::Cancel;
             }
-            (_, KeyCode::Enter) => SelectorAction::Confirm,
+            (_, KeyCode::Enter) => return SelectorAction::Confirm,
             (KeyModifiers::NONE, KeyCode::Tab) => {
                 self.toggle_and_advance();
                 self.ensure_cursor_visible(visible_height);
-                SelectorAction::Continue
             }
-            (KeyModifiers::SHIFT, KeyCode::BackTab)
-            | (KeyModifiers::NONE, KeyCode::BackTab)
+            (KeyModifiers::SHIFT | KeyModifiers::NONE, KeyCode::BackTab)
             | (KeyModifiers::SHIFT, KeyCode::Tab) => {
                 self.toggle_and_retreat();
                 self.ensure_cursor_visible(visible_height);
-                SelectorAction::Continue
             }
             (KeyModifiers::NONE, KeyCode::Up) | (KeyModifiers::CONTROL, KeyCode::Char('p')) => {
-                self.cursor = self.cursor.saturating_sub(1);
-                self.ensure_cursor_visible(visible_height);
-                SelectorAction::Continue
+                self.move_cursor(self.cursor.saturating_sub(1), visible_height);
             }
             (KeyModifiers::NONE, KeyCode::Down) | (KeyModifiers::CONTROL, KeyCode::Char('n')) => {
-                let max_idx = self.filtered_indices.len().saturating_sub(1);
-                self.cursor = (self.cursor + 1).min(max_idx);
-                self.ensure_cursor_visible(visible_height);
-                SelectorAction::Continue
+                self.move_cursor(self.cursor + 1, visible_height);
             }
             (KeyModifiers::NONE, KeyCode::PageUp) => {
-                self.cursor = self.cursor.saturating_sub(visible_height);
-                self.ensure_cursor_visible(visible_height);
-                SelectorAction::Continue
+                self.move_cursor(self.cursor.saturating_sub(visible_height), visible_height);
             }
             (KeyModifiers::NONE, KeyCode::PageDown) => {
-                let max_idx = self.filtered_indices.len().saturating_sub(1);
-                self.cursor = (self.cursor + visible_height).min(max_idx);
-                self.ensure_cursor_visible(visible_height);
-                SelectorAction::Continue
+                self.move_cursor(self.cursor + visible_height, visible_height);
             }
             (KeyModifiers::NONE, KeyCode::Home) => {
                 self.cursor = 0;
                 self.scroll_offset = 0;
-                SelectorAction::Continue
             }
             (KeyModifiers::NONE, KeyCode::End) => {
-                self.cursor = self.filtered_indices.len().saturating_sub(1);
-                self.ensure_cursor_visible(visible_height);
-                SelectorAction::Continue
+                self.move_cursor(self.filtered_indices.len(), visible_height);
             }
-            (KeyModifiers::CONTROL, KeyCode::Char('a')) => {
-                if self.multi {
-                    for &idx in &self.filtered_indices {
-                        self.selected_indices.insert(idx);
-                    }
-                }
-                SelectorAction::Continue
+            (KeyModifiers::CONTROL, KeyCode::Char('a')) if self.multi => {
+                self.selected_indices
+                    .extend(self.filtered_indices.iter().copied());
             }
-            (KeyModifiers::CONTROL, KeyCode::Char('d')) => {
-                if self.multi {
-                    self.selected_indices.clear();
-                }
-                SelectorAction::Continue
+            (KeyModifiers::CONTROL, KeyCode::Char('d')) if self.multi => {
+                self.selected_indices.clear();
             }
             (KeyModifiers::CONTROL, KeyCode::Char('f')) | (_, KeyCode::F(2)) => {
                 self.category_filter = self.category_filter.next();
                 self.recompute_filter();
-                SelectorAction::Continue
             }
             (_, KeyCode::Backspace) => {
                 self.search_query.pop();
                 self.recompute_filter();
-                SelectorAction::Continue
             }
             (_, KeyCode::Char(c)) => {
                 self.search_query.push(c);
                 self.recompute_filter();
-                SelectorAction::Continue
             }
-            _ => SelectorAction::Continue,
+            _ => {}
         }
+        SelectorAction::Continue
     }
 
     pub fn build_result(self) -> Vec<PathBuf> {

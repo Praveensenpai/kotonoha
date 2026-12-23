@@ -99,6 +99,31 @@ pub fn format_size(bytes: u64) -> String {
     }
 }
 
+fn resolve_source_path(bundle_dir: &Path, raw: &str) -> PathBuf {
+    let raw_path = PathBuf::from(raw);
+    if raw_path.is_absolute() && raw_path.exists() {
+        return raw_path;
+    }
+    let joined = bundle_dir.join(&raw_path);
+    if joined.exists() {
+        return joined;
+    }
+    if let Some(file_name) = raw_path.file_name() {
+        let candidate = bundle_dir.join(file_name);
+        if candidate.exists() {
+            return candidate;
+        }
+    }
+    raw_path
+}
+
+fn file_size_if_exists(path: &Path, exists: bool) -> u64 {
+    if !exists {
+        return 0;
+    }
+    std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+}
+
 pub async fn get_bundled_items_with_existing_sources(
     db: &Database,
 ) -> Result<Vec<BundledSourceCleanupItem>> {
@@ -107,77 +132,23 @@ pub async fn get_bundled_items_with_existing_sources(
 
     for record in records {
         let bundle_path = PathBuf::from(&record.bundle_path);
-        // Only consider valid bundles that exist on disk
         if !bundle_path.exists() {
             continue;
         }
-
         let bundle_dir = bundle_path.parent().unwrap_or_else(|| Path::new("."));
-
-        // Resolve video path: 1) absolute/literal path, 2) bundle_dir.join, 3) bundle_path.with_file_name
-        let raw_video = PathBuf::from(&record.source_video);
-        let resolved_video = if raw_video.is_absolute() && raw_video.exists() {
-            raw_video
-        } else if bundle_dir.join(&raw_video).exists() {
-            bundle_dir.join(&raw_video)
-        } else if let Some(file_name) = raw_video.file_name() {
-            let candidate = bundle_dir.join(file_name);
-            if candidate.exists() {
-                candidate
-            } else {
-                raw_video
-            }
-        } else {
-            raw_video
-        };
-
-        // Resolve subtitle path: 1) absolute/literal path, 2) bundle_dir.join, 3) bundle_path.with_file_name
-        let raw_sub = PathBuf::from(&record.source_subtitle);
-        let resolved_sub = if raw_sub.is_absolute() && raw_sub.exists() {
-            raw_sub
-        } else if bundle_dir.join(&raw_sub).exists() {
-            bundle_dir.join(&raw_sub)
-        } else if let Some(file_name) = raw_sub.file_name() {
-            let candidate = bundle_dir.join(file_name);
-            if candidate.exists() {
-                candidate
-            } else {
-                raw_sub
-            }
-        } else {
-            raw_sub
-        };
-
-        let video_exists = resolved_video.exists();
-        let subtitle_exists = resolved_sub.exists();
-
-        // If neither source exists on disk, nothing to clean
+        let source_video = resolve_source_path(bundle_dir, &record.source_video);
+        let source_subtitle = resolve_source_path(bundle_dir, &record.source_subtitle);
+        let video_exists = source_video.exists();
+        let subtitle_exists = source_subtitle.exists();
         if !video_exists && !subtitle_exists {
             continue;
         }
-
-        let video_size = if video_exists {
-            std::fs::metadata(&resolved_video)
-                .map(|m| m.len())
-                .unwrap_or(0)
-        } else {
-            0
-        };
-
-        let subtitle_size = if subtitle_exists {
-            std::fs::metadata(&resolved_sub)
-                .map(|m| m.len())
-                .unwrap_or(0)
-        } else {
-            0
-        };
-
         items.push(BundledSourceCleanupItem {
+            video_size: file_size_if_exists(&source_video, video_exists),
+            subtitle_size: file_size_if_exists(&source_subtitle, subtitle_exists),
             bundle_path,
-            source_video: resolved_video,
-            source_subtitle: resolved_sub,
-            video_size,
-            subtitle_size,
+            source_video,
+            source_subtitle,
             video_exists,
             subtitle_exists,
         });
@@ -189,7 +160,6 @@ pub async fn get_bundled_items_with_existing_sources(
             &b.bundle_path.to_string_lossy(),
         )
     });
-
     Ok(items)
 }
 

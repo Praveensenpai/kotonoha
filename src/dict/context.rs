@@ -120,6 +120,37 @@ pub fn is_placeholder_definition(definition: &str) -> bool {
     definition.trim() == "1. [def] vocabulary word"
 }
 
+fn format_truncated_sense(clean: &str, num: usize, max_glosses: usize) -> Option<(String, bool)> {
+    let Some(dot_idx) = clean.find(". [") else {
+        return Some((clean.to_string(), false));
+    };
+    let rest = &clean[dot_idx + 2..];
+    let Some(close_bracket) = rest.find(']') else {
+        return Some((clean.to_string(), false));
+    };
+    let pos_part = &rest[..close_bracket + 1];
+    let glosses_part = rest[close_bracket + 1..].trim();
+    let truncated_glosses: Vec<&str> = glosses_part
+        .split(", ")
+        .filter(|g| {
+            let t = g.trim();
+            !t.is_empty()
+                && !t.starts_with("see:")
+                && !t.starts_with("antonym:")
+                && !t.starts_with('（')
+                && !t.ends_with('）')
+        })
+        .take(max_glosses)
+        .collect();
+    if truncated_glosses.is_empty() {
+        return None;
+    }
+    Some((
+        format!("{num}. {pos_part} {}", truncated_glosses.join(", ")),
+        true,
+    ))
+}
+
 pub fn truncate_definition(def: &str, max_senses: usize, max_glosses: usize) -> String {
     if def.is_empty() || is_placeholder_definition(def) || def == "No dictionary definition found" {
         return def.to_string();
@@ -132,46 +163,15 @@ pub fn truncate_definition(def: &str, max_senses: usize, max_glosses: usize) -> 
         if num > max_senses {
             break;
         }
-
         let clean = line.trim();
         let clean = clean.strip_prefix('│').unwrap_or(clean).trim();
-
-        if let Some(dot_idx) = clean.find(". [") {
-            let rest = &clean[dot_idx + 2..];
-            if let Some(close_bracket) = rest.find(']') {
-                let pos_part = &rest[..close_bracket + 1];
-                let glosses_part = rest[close_bracket + 1..].trim();
-                let glosses: Vec<&str> = glosses_part.split(", ").collect();
-                let clean_glosses: Vec<&str> = glosses
-                    .into_iter()
-                    .filter(|g| {
-                        let t = g.trim();
-                        !t.is_empty()
-                            && !t.starts_with("see:")
-                            && !t.starts_with("antonym:")
-                            && t != "see:"
-                            && t != "antonym:"
-                            && !t.starts_with('（')
-                            && !t.ends_with('）')
-                    })
-                    .collect();
-                let truncated_glosses: Vec<&str> =
-                    clean_glosses.into_iter().take(max_glosses).collect();
-                if truncated_glosses.is_empty() {
-                    continue;
-                }
-                new_senses.push(format!(
-                    "{}. {} {}",
-                    num,
-                    pos_part,
-                    truncated_glosses.join(", ")
-                ));
-                num += 1;
-                continue;
-            }
+        let Some((formatted, counted)) = format_truncated_sense(clean, num, max_glosses) else {
+            continue;
+        };
+        if counted {
+            num += 1;
         }
-
-        new_senses.push(clean.to_string());
+        new_senses.push(formatted);
     }
 
     if new_senses.is_empty() {

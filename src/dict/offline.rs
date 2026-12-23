@@ -33,6 +33,102 @@ fn locate_or_migrate_dict_dir() -> std::path::PathBuf {
     dict_dir
 }
 
+type PitchMap = std::collections::HashMap<(String, String), String>;
+type TermRow = (String, String, String, String, String, i64);
+
+const JMDICT_URL: &str =
+    "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMdict_english.zip";
+const PITCH_URL: &str =
+    "https://github.com/Ajatt-Tools/rikaitan/raw/dictionaries/kanjium_pitch_accents.zip";
+
+async fn download_if_missing(
+    client: &reqwest::Client,
+    url: &str,
+    path: &std::path::Path,
+    label: &str,
+) {
+    if path.exists() {
+        return;
+    }
+    println!(" 📥 Downloading {label}...");
+    if let Err(e) = download_file_with_progress(client, url, path).await {
+        eprintln!(" ⚠️ Download warning ({label}): {e}");
+    }
+}
+
+fn read_zip_json_entries(zip_path: &std::path::Path, prefix: &str) -> Vec<serde_json::Value> {
+    let Ok(file) = std::fs::File::open(zip_path) else {
+        return Vec::new();
+    };
+    let Ok(mut archive) = zip::ZipArchive::new(file) else {
+        return Vec::new();
+    };
+    let mut entries = Vec::new();
+    for i in 0..archive.len() {
+        let Ok(mut zip_file) = archive.by_index(i) else {
+            continue;
+        };
+        let name = zip_file.name();
+        if !name.starts_with(prefix) || !name.ends_with(".json") {
+            continue;
+        }
+        let mut contents = String::new();
+        if zip_file.read_to_string(&mut contents).is_err() {
+            continue;
+        }
+        if let Ok(arr) = serde_json::from_str::<Vec<serde_json::Value>>(&contents) {
+            entries.extend(arr);
+        }
+    }
+    entries
+}
+
+fn parse_pitch_entry(entry: serde_json::Value, pitch_map: &mut PitchMap) {
+    let Some(item_arr) = entry.as_array().filter(|arr| arr.len() >= 3) else {
+        return;
+    };
+    if item_arr[1].as_str() != Some("pitch") {
+        return;
+    }
+    let expr = item_arr[0].as_str().unwrap_or("").to_string();
+    let pitch_data = &item_arr[2];
+    let reading = pitch_data["reading"].as_str().unwrap_or(&expr).to_string();
+    let pos = pitch_data["pitches"]
+        .as_array()
+        .and_then(|a| a.first())
+        .and_then(|p| p["position"].as_u64())
+        .unwrap_or(0) as usize;
+    let label = match pos {
+        0 => "Heiban [0]".to_string(),
+        1 => "Atamadaka [1]".to_string(),
+        n => format!("Nakadaka [{n}]"),
+    };
+    pitch_map.insert((expr, reading), label);
+}
+
+fn parse_jmdict_entry(entry: serde_json::Value, pitch_map: &PitchMap) -> Option<TermRow> {
+    let item_arr = entry.as_array().filter(|arr| arr.len() >= 6)?;
+    let pos_tag = item_arr[2].as_str().unwrap_or("Vocab");
+    if pos_tag.contains("forms") {
+        return None;
+    }
+    let mut glosses = Vec::new();
+    extract_text_from_yomitan_json(&item_arr[5], &mut glosses);
+    if glosses.is_empty() {
+        return None;
+    }
+    let expr = item_arr[0].as_str().unwrap_or("").to_string();
+    let reading = item_arr[1].as_str().unwrap_or("").to_string();
+    let score = item_arr[4].as_i64().unwrap_or(0);
+    let def = format!("1. [{pos_tag}] {}", glosses.join(", "));
+    let pitch = pitch_map
+        .get(&(expr.clone(), reading.clone()))
+        .or_else(|| pitch_map.get(&(expr.clone(), expr.clone())))
+        .cloned()
+        .unwrap_or_else(|| "LH".to_string());
+    Some((expr, reading, def, pitch, "JMdict".to_string(), score))
+}
+
 pub async fn ensure_offline_dictionaries_ready(
     client: &reqwest::Client,
     db: &mut crate::db::Database,
@@ -43,158 +139,38 @@ pub async fn ensure_offline_dictionaries_ready(
 
     let dict_dir = locate_or_migrate_dict_dir();
     std::fs::create_dir_all(&dict_dir)?;
-
     let jmdict_path = dict_dir.join("JMdict_english.zip");
     let pitch_path = dict_dir.join("kanjium_pitch_accents.zip");
 
-    let jmdict_url =
-        "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMdict_english.zip";
-    let pitch_url =
-        "https://github.com/Ajatt-Tools/rikaitan/raw/dictionaries/kanjium_pitch_accents.zip";
-
-    if !jmdict_path.exists() {
-        println!(" 📥 Downloading offline bilingual dictionary (JMdict ~15 MB)...");
-        if let Err(e) = download_file_with_progress(client, jmdict_url, &jmdict_path).await {
-            eprintln!(" ⚠️ JMdict download warning: {}", e);
-        }
-    }
-
-    if !pitch_path.exists() {
-        println!(" 📥 Downloading pitch accent dictionary (Kanjium ~1 MB)...");
-        if let Err(e) = download_file_with_progress(client, pitch_url, &pitch_path).await {
-            eprintln!(" ⚠️ Pitch accent dictionary download warning: {}", e);
-        }
-    }
+    download_if_missing(
+        client,
+        JMDICT_URL,
+        &jmdict_path,
+        "offline bilingual dictionary (JMdict ~15 MB)",
+    )
+    .await;
+    download_if_missing(
+        client,
+        PITCH_URL,
+        &pitch_path,
+        "pitch accent dictionary (Kanjium ~1 MB)",
+    )
+    .await;
 
     println!(" ⚡ Indexing offline Yomitan dictionaries into local SQLite database...");
-    let mut all_terms = Vec::new();
-    let mut pitch_map: std::collections::HashMap<(String, String), String> =
-        std::collections::HashMap::new();
-
-    // Parse Pitch Accents
-    if pitch_path.exists() {
-        if let Ok(file) = std::fs::File::open(&pitch_path) {
-            if let Ok(mut archive) = zip::ZipArchive::new(file) {
-                for i in 0..archive.len() {
-                    if let Ok(mut zip_file) = archive.by_index(i) {
-                        let name = zip_file.name().to_string();
-                        if name.starts_with("term_meta_bank_") && name.ends_with(".json") {
-                            let mut contents = String::new();
-                            if zip_file.read_to_string(&mut contents).is_ok() {
-                                if let Ok(arr) =
-                                    serde_json::from_str::<Vec<serde_json::Value>>(&contents)
-                                {
-                                    for entry in arr {
-                                        if let Some(item_arr) = entry.as_array() {
-                                            if item_arr.len() >= 3 {
-                                                let expr =
-                                                    item_arr[0].as_str().unwrap_or("").to_string();
-                                                let tag = item_arr[1].as_str().unwrap_or("");
-                                                if tag == "pitch" {
-                                                    let pitch_data = &item_arr[2];
-                                                    let reading = pitch_data["reading"]
-                                                        .as_str()
-                                                        .unwrap_or(&expr)
-                                                        .to_string();
-                                                    let pos = pitch_data["pitches"]
-                                                        .as_array()
-                                                        .and_then(|a| a.first())
-                                                        .and_then(|p| p["position"].as_u64())
-                                                        .unwrap_or(0)
-                                                        as usize;
-                                                    let label = match pos {
-                                                        0 => "Heiban [0]".to_string(),
-                                                        1 => "Atamadaka [1]".to_string(),
-                                                        n => format!("Nakadaka [{}]", n),
-                                                    };
-                                                    pitch_map.insert((expr, reading), label);
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    let mut pitch_map = PitchMap::new();
+    for entry in read_zip_json_entries(&pitch_path, "term_meta_bank_") {
+        parse_pitch_entry(entry, &mut pitch_map);
     }
-
-    // Parse JMdict terms
-    if jmdict_path.exists() {
-        if let Ok(file) = std::fs::File::open(&jmdict_path) {
-            if let Ok(mut archive) = zip::ZipArchive::new(file) {
-                for i in 0..archive.len() {
-                    if let Ok(mut zip_file) = archive.by_index(i) {
-                        let name = zip_file.name().to_string();
-                        if name.starts_with("term_bank_") && name.ends_with(".json") {
-                            let mut contents = String::new();
-                            if zip_file.read_to_string(&mut contents).is_ok() {
-                                if let Ok(arr) =
-                                    serde_json::from_str::<Vec<serde_json::Value>>(&contents)
-                                {
-                                    for entry in arr {
-                                        if let Some(item_arr) = entry.as_array() {
-                                            if item_arr.len() >= 6 {
-                                                let expr =
-                                                    item_arr[0].as_str().unwrap_or("").to_string();
-                                                let reading =
-                                                    item_arr[1].as_str().unwrap_or("").to_string();
-                                                let pos_tag =
-                                                    item_arr[2].as_str().unwrap_or("Vocab");
-                                                if pos_tag == "forms" || pos_tag.contains("forms") {
-                                                    continue;
-                                                }
-                                                let score = item_arr[4].as_i64().unwrap_or(0);
-
-                                                let mut glosses = Vec::new();
-                                                extract_text_from_yomitan_json(
-                                                    &item_arr[5],
-                                                    &mut glosses,
-                                                );
-
-                                                if !glosses.is_empty() {
-                                                    let def = format!(
-                                                        "1. [{}] {}",
-                                                        pos_tag,
-                                                        glosses.join(", ")
-                                                    );
-                                                    let pitch = pitch_map
-                                                        .get(&(expr.clone(), reading.clone()))
-                                                        .or_else(|| {
-                                                            pitch_map
-                                                                .get(&(expr.clone(), expr.clone()))
-                                                        })
-                                                        .cloned()
-                                                        .unwrap_or_else(|| "LH".to_string());
-
-                                                    all_terms.push((
-                                                        expr,
-                                                        reading,
-                                                        def,
-                                                        pitch,
-                                                        "JMdict".to_string(),
-                                                        score,
-                                                    ));
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    let all_terms: Vec<TermRow> = read_zip_json_entries(&jmdict_path, "term_bank_")
+        .into_iter()
+        .filter_map(|entry| parse_jmdict_entry(entry, &pitch_map))
+        .collect();
 
     if !all_terms.is_empty() {
         let inserted = db.insert_offline_terms_batch(&all_terms).await?;
-        println!(" ✨ Successfully indexed {} offline vocabulary terms into local SQLite (< 1ms queries)!", inserted);
+        println!(" ✨ Successfully indexed {inserted} offline vocabulary terms into local SQLite (< 1ms queries)!");
     }
-
     Ok(())
 }
 
@@ -223,6 +199,15 @@ pub async fn download_file_with_progress(
     Ok(())
 }
 
+fn is_skipped_yomitan_object(obj: &serde_json::Map<String, serde_json::Value>) -> bool {
+    let data_content = obj
+        .get("data")
+        .and_then(|d| d.get("content"))
+        .and_then(|c| c.as_str());
+    let obj_type = obj.get("type").and_then(|t| t.as_str());
+    matches!(data_content, Some("forms" | "notes")) || obj_type == Some("forms")
+}
+
 pub fn extract_text_from_yomitan_json(v: &serde_json::Value, out: &mut Vec<String>) {
     match v {
         serde_json::Value::String(s) => {
@@ -240,19 +225,7 @@ pub fn extract_text_from_yomitan_json(v: &serde_json::Value, out: &mut Vec<Strin
                 extract_text_from_yomitan_json(item, out);
             }
         }
-        serde_json::Value::Object(obj) => {
-            if let Some(data) = obj.get("data") {
-                if let Some(c) = data.get("content").and_then(|c| c.as_str()) {
-                    if c == "forms" || c == "notes" {
-                        return;
-                    }
-                }
-            }
-            if let Some(t) = obj.get("type").and_then(|t| t.as_str()) {
-                if t == "forms" {
-                    return;
-                }
-            }
+        serde_json::Value::Object(obj) if !is_skipped_yomitan_object(obj) => {
             if let Some(content) = obj.get("content") {
                 extract_text_from_yomitan_json(content, out);
             }

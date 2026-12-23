@@ -64,15 +64,52 @@ impl Drop for TerminalGuard {
     }
 }
 
+fn poll_dashboard_action(
+    p: &mut DashboardParams<'_>,
+    state: &mut DashboardState,
+) -> Result<Option<DashboardAction>> {
+    if !event::poll(Duration::from_millis(100))? {
+        return Ok(None);
+    }
+    let Event::Key(key) = event::read()? else {
+        return Ok(None);
+    };
+    if key.kind != KeyEventKind::Press {
+        return Ok(None);
+    }
+    Ok(handle_dashboard_key(p, state, key.code, key.modifiers))
+}
+
+fn build_render_ctx<'a>(
+    p: &'a DashboardParams<'a>,
+    state: &'a DashboardState,
+) -> DashboardRenderContext<'a> {
+    DashboardRenderContext {
+        card_index: p.card_index,
+        total_cards: p.total_cards,
+        mined_count: p.mined_count,
+        known_count: p.known_count,
+        skipped_count: p.skipped_count,
+        ignored_count: p.ignored_count,
+        cand: p.cand,
+        dict_info: p.dict_info,
+        ai_suggestion: p.ai_suggestion,
+        ai_parsing_warning: p.ai_parsing_warning,
+        is_ai_selected: p.is_ai_selected,
+        ai_translation_natural: p.ai_translation_natural,
+        ai_translation_literal: p.ai_translation_literal,
+        audio_playing: state.audio_playing,
+        modal: &state.modal,
+    }
+}
+
 pub fn run_card_dashboard(mut p: DashboardParams<'_>) -> Result<DashboardAction> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
     let _guard = TerminalGuard;
 
-    let backend = CrosstermBackend::new(stdout);
-    let mut terminal = Terminal::new(backend)?;
-
+    let mut terminal = Terminal::new(CrosstermBackend::new(stdout))?;
     let mut state = DashboardState {
         modal: ActiveModal::None,
         audio_child: p.audio_path.and_then(MediaExtractor::play_preview_audio),
@@ -80,48 +117,19 @@ pub fn run_card_dashboard(mut p: DashboardParams<'_>) -> Result<DashboardAction>
     };
 
     loop {
-        terminal.draw(|f| {
-            render_dashboard(
-                f,
-                &DashboardRenderContext {
-                    card_index: p.card_index,
-                    total_cards: p.total_cards,
-                    mined_count: p.mined_count,
-                    known_count: p.known_count,
-                    skipped_count: p.skipped_count,
-                    ignored_count: p.ignored_count,
-                    cand: p.cand,
-                    dict_info: p.dict_info,
-                    ai_suggestion: p.ai_suggestion,
-                    ai_parsing_warning: p.ai_parsing_warning,
-                    is_ai_selected: p.is_ai_selected,
-                    ai_translation_natural: p.ai_translation_natural,
-                    ai_translation_literal: p.ai_translation_literal,
-                    audio_playing: state.audio_playing,
-                    modal: &state.modal,
-                },
-            );
-        })?;
-
-        if event::poll(Duration::from_millis(100))? {
-            if let Event::Key(key) = event::read()? {
-                if key.kind == KeyEventKind::Press {
-                    if let Some(action) =
-                        handle_dashboard_key(&mut p, &mut state, key.code, key.modifiers)
-                    {
-                        if let Some(mut child) = state.audio_child.take() {
-                            let _ = child.kill();
-                        }
-                        return Ok(action);
-                    }
-                }
+        terminal.draw(|f| render_dashboard(f, &build_render_ctx(&p, &state)))?;
+        if let Some(action) = poll_dashboard_action(&mut p, &mut state)? {
+            if let Some(mut child) = state.audio_child.take() {
+                let _ = child.kill();
             }
+            return Ok(action);
         }
-
-        if let Some(ref mut child) = state.audio_child {
-            if let Ok(Some(_)) = child.try_wait() {
-                state.audio_playing = false;
-            }
+        if state
+            .audio_child
+            .as_mut()
+            .is_some_and(|c| matches!(c.try_wait(), Ok(Some(_))))
+        {
+            state.audio_playing = false;
         }
     }
 }
@@ -133,6 +141,37 @@ enum ModalOutcome {
     UpdateReading(String),
 }
 
+fn handle_candidate_modal_event(
+    code: KeyCode,
+    candidates: &[LookupResult],
+    selected_index: &mut usize,
+    dict_info: &mut LookupResult,
+) -> bool {
+    match handle_candidate_modal_key(code, candidates, selected_index) {
+        ModalOutcome::SelectCandidate(chosen) => {
+            *dict_info = chosen;
+            true
+        }
+        ModalOutcome::Close => true,
+        ModalOutcome::Continue | ModalOutcome::UpdateReading(_) => false,
+    }
+}
+
+fn handle_reading_modal_event(
+    code: KeyCode,
+    buffer: &mut String,
+    dict_info: &mut LookupResult,
+) -> bool {
+    match handle_reading_modal_key(code, buffer) {
+        ModalOutcome::UpdateReading(reading) => {
+            dict_info.reading = reading;
+            true
+        }
+        ModalOutcome::Close => true,
+        ModalOutcome::Continue | ModalOutcome::SelectCandidate(_) => false,
+    }
+}
+
 fn handle_dashboard_key(
     p: &mut DashboardParams<'_>,
     state: &mut DashboardState,
@@ -142,39 +181,20 @@ fn handle_dashboard_key(
     if modifiers.contains(KeyModifiers::CONTROL) && code == KeyCode::Char('c') {
         return Some(DashboardAction::Quit);
     }
-
-    match state.modal {
+    let close_modal = match state.modal {
         ActiveModal::SelectCandidate {
             ref candidates,
             ref mut selected_index,
-        } => {
-            match handle_candidate_modal_key(code, candidates, selected_index) {
-                ModalOutcome::SelectCandidate(chosen) => {
-                    *p.dict_info = chosen;
-                    state.modal = ActiveModal::None;
-                }
-                ModalOutcome::Close => {
-                    state.modal = ActiveModal::None;
-                }
-                ModalOutcome::Continue | ModalOutcome::UpdateReading(_) => {}
-            }
-            None
-        }
+        } => handle_candidate_modal_event(code, candidates, selected_index, p.dict_info),
         ActiveModal::EditReading { ref mut buffer } => {
-            match handle_reading_modal_key(code, buffer) {
-                ModalOutcome::UpdateReading(reading) => {
-                    p.dict_info.reading = reading;
-                    state.modal = ActiveModal::None;
-                }
-                ModalOutcome::Close => {
-                    state.modal = ActiveModal::None;
-                }
-                ModalOutcome::Continue | ModalOutcome::SelectCandidate(_) => {}
-            }
-            None
+            handle_reading_modal_event(code, buffer, p.dict_info)
         }
-        ActiveModal::None => handle_main_dashboard_key(p, state, code),
+        ActiveModal::None => return handle_main_dashboard_key(p, state, code),
+    };
+    if close_modal {
+        state.modal = ActiveModal::None;
     }
+    None
 }
 
 fn handle_main_dashboard_key(

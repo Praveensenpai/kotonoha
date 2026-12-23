@@ -114,6 +114,64 @@ impl MiningEngine {
             .sentence_i1
     }
 
+    fn record_candidate_line(
+        &self,
+        sub: &SubtitleSentence,
+        tokens: &[crate::nlp::TokenInfo],
+        ctx: &CandidateBuildCtx<'_>,
+        best_i1: &mut std::collections::HashMap<String, CandidateSentence>,
+        best_single: &mut std::collections::HashMap<String, CandidateSentence>,
+    ) {
+        let (unknown_words, known_context, ignored_context, readings) =
+            Self::classify_tokens(tokens, ctx.known_words, ctx.ignored_words);
+        if unknown_words.len() != 1 {
+            return;
+        }
+        let target_word = unknown_words[0].clone();
+        let target_surface = crate::nlp::find_surface_for_lemma(tokens, &target_word)
+            .unwrap_or_else(|| target_word.clone());
+        let target_reading = readings
+            .get(&target_word)
+            .cloned()
+            .unwrap_or_else(|| target_word.clone());
+        let (before_context, after_context) = extract_dialogue_context(
+            ctx.sentences,
+            ctx.idx,
+            DEFAULT_MAX_CONTEXT_LINES,
+            DEFAULT_MAX_CONTEXT_LINES,
+            DEFAULT_MAX_DIALOGUE_GAP_MS,
+        );
+        let has_context = !known_context.is_empty();
+        let candidate = CandidateSentence {
+            sentence: sub.clone(),
+            episode_freq: ctx
+                .episode_word_freq
+                .get(&target_word)
+                .copied()
+                .unwrap_or(1),
+            density_tier: compute_density_tier(known_context.len()),
+            quality_score: QualityScorer::score(&sub.text, &target_word, tokens),
+            series_title: sub
+                .video_path
+                .as_deref()
+                .map(crate::media::extract_clean_show_context),
+            video_path: sub.video_path.clone().unwrap_or_default(),
+            target_word,
+            target_surface,
+            target_reading,
+            known_context_words: known_context,
+            unknown_context_words: Vec::new(),
+            ignored_context_words: ignored_context,
+            before_context,
+            after_context,
+        };
+        if has_context && sub.text.chars().count() >= 4 {
+            insert_best_candidate(best_i1, candidate);
+        } else if !has_context && !is_clipped_ellipsis_fragment(&sub.text) {
+            insert_best_candidate(best_single, candidate);
+        }
+    }
+
     pub fn find_candidate_buckets(
         &self,
         sentences: &[SubtitleSentence],
@@ -128,54 +186,14 @@ impl MiningEngine {
             let Ok(tokens) = self.tokenizer.tokenize(&sub.text) else {
                 continue;
             };
-            let (unknown_words, known_context, ignored_context, readings) =
-                Self::classify_tokens(&tokens, known_words, ignored_words);
-            if unknown_words.len() != 1 {
-                continue;
-            }
-            let target_word = unknown_words[0].clone();
-            let target_surface = crate::nlp::find_surface_for_lemma(&tokens, &target_word)
-                .unwrap_or_else(|| target_word.clone());
-            let target_reading = readings
-                .get(&target_word)
-                .cloned()
-                .unwrap_or_else(|| target_word.clone());
-            let episode_freq = episode_word_freq.get(&target_word).copied().unwrap_or(1);
-            let density_tier = compute_density_tier(known_context.len());
-            let quality_score = QualityScorer::score(&sub.text, &target_word, &tokens);
-            let (before_context, after_context) = extract_dialogue_context(
+            let ctx = CandidateBuildCtx {
                 sentences,
                 idx,
-                DEFAULT_MAX_CONTEXT_LINES,
-                DEFAULT_MAX_CONTEXT_LINES,
-                DEFAULT_MAX_DIALOGUE_GAP_MS,
-            );
-            let series_title = sub
-                .video_path
-                .as_deref()
-                .map(crate::media::extract_clean_show_context);
-            let has_context = !known_context.is_empty();
-            let candidate = CandidateSentence {
-                sentence: sub.clone(),
-                target_word,
-                target_surface,
-                target_reading,
-                known_context_words: known_context,
-                unknown_context_words: Vec::new(),
-                ignored_context_words: ignored_context,
-                episode_freq,
-                density_tier,
-                quality_score,
-                video_path: sub.video_path.clone().unwrap_or_default(),
-                before_context,
-                after_context,
-                series_title,
+                known_words,
+                ignored_words,
+                episode_word_freq: &episode_word_freq,
             };
-            if has_context && sub.text.chars().count() >= 4 {
-                insert_best_candidate(&mut best_i1, candidate);
-            } else if !has_context && !is_clipped_ellipsis_fragment(&sub.text) {
-                insert_best_candidate(&mut best_single, candidate);
-            }
+            self.record_candidate_line(sub, &tokens, &ctx, &mut best_i1, &mut best_single);
         }
 
         best_single.retain(|word, _| !best_i1.contains_key(word));
@@ -193,18 +211,25 @@ impl MiningEngine {
     ) -> std::collections::HashMap<String, usize> {
         let mut word_freq = std::collections::HashMap::new();
         for sub in sentences {
-            if let Ok(tokens) = self.tokenizer.tokenize(&sub.text) {
-                for t in &tokens {
-                    if t.is_content_word
-                        && !known_words.contains(&t.dictionary_form)
-                        && !ignored_words.contains(&t.dictionary_form)
-                    {
-                        *word_freq.entry(t.dictionary_form.clone()).or_insert(0) += 1;
-                    }
+            let Ok(tokens) = self.tokenizer.tokenize(&sub.text) else {
+                continue;
+            };
+            for t in &tokens {
+                let is_unknown = t.is_content_word
+                    && !known_words.contains(&t.dictionary_form)
+                    && !ignored_words.contains(&t.dictionary_form);
+                if is_unknown {
+                    *word_freq.entry(t.dictionary_form.clone()).or_insert(0) += 1;
                 }
             }
         }
         word_freq
+    }
+
+    fn push_unique(list: &mut Vec<String>, value: String) {
+        if !list.contains(&value) {
+            list.push(value);
+        }
     }
 
     fn classify_tokens(
@@ -225,39 +250,23 @@ impl MiningEngine {
         for t in tokens {
             let dict_form = &t.dictionary_form;
             readings.insert(dict_form.clone(), t.reading.clone());
-
             if ignored_words.contains(dict_form) {
-                let entry = if t.is_proper_noun {
-                    format!("{} (Name)", dict_form)
-                } else {
-                    format!("{} (Ignored)", dict_form)
-                };
-                if !ignored_context.contains(&entry) {
-                    ignored_context.push(entry);
-                }
+                let tag = if t.is_proper_noun { "Name" } else { "Ignored" };
+                Self::push_unique(&mut ignored_context, format!("{dict_form} ({tag})"));
                 continue;
             }
-
             if !t.is_content_word {
-                if matches!(
-                    dict_form.as_str(),
-                    "ちゃん" | "さん" | "君" | "様" | "殿" | "氏" | "たん" | "先輩"
-                ) {
-                    let entry = format!("{} (Suffix)", dict_form);
-                    if !ignored_context.contains(&entry) {
-                        ignored_context.push(entry);
-                    }
+                if is_honorific_suffix(dict_form) {
+                    Self::push_unique(&mut ignored_context, format!("{dict_form} (Suffix)"));
                 }
                 continue;
             }
-
-            if known_words.contains(dict_form) {
-                if !known_context.contains(dict_form) {
-                    known_context.push(dict_form.clone());
-                }
-            } else if !unknown_words.contains(dict_form) {
-                unknown_words.push(dict_form.clone());
-            }
+            let target_list = if known_words.contains(dict_form) {
+                &mut known_context
+            } else {
+                &mut unknown_words
+            };
+            Self::push_unique(target_list, dict_form.clone());
         }
 
         (unknown_words, known_context, ignored_context, readings)
@@ -297,6 +306,21 @@ impl MiningEngine {
     }
 }
 
+struct CandidateBuildCtx<'a> {
+    sentences: &'a [SubtitleSentence],
+    idx: usize,
+    known_words: &'a HashSet<String>,
+    ignored_words: &'a HashSet<String>,
+    episode_word_freq: &'a std::collections::HashMap<String, usize>,
+}
+
+fn is_honorific_suffix(word: &str) -> bool {
+    matches!(
+        word,
+        "ちゃん" | "さん" | "君" | "様" | "殿" | "氏" | "たん" | "先輩"
+    )
+}
+
 pub struct BuildCandidateParams<'a> {
     pub sentence: &'a SubtitleSentence,
     pub target_word: &'a str,
@@ -308,5 +332,7 @@ pub struct BuildCandidateParams<'a> {
     pub series_title: Option<String>,
 }
 
+#[cfg(test)]
+mod bucket_tests;
 #[cfg(test)]
 mod tests;

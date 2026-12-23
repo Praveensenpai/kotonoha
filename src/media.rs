@@ -8,6 +8,51 @@ pub use title::extract_clean_show_context;
 
 pub struct MediaExtractor;
 
+fn strip_cache_hash_suffix(name: &str) -> &str {
+    if name.len() <= 9 {
+        return name;
+    }
+    let split = name.len() - 9;
+    let Some(rest) = name.get(split..) else {
+        return name;
+    };
+    if rest.starts_with('_') && rest[1..].chars().all(|c| c.is_ascii_hexdigit()) {
+        &name[..split]
+    } else {
+        name
+    }
+}
+
+fn run_ffmpeg_audio_extract(
+    video_path: &Path,
+    start_sec: f64,
+    duration_sec: f64,
+    output_path: &Path,
+    copy_codec: bool,
+) -> Result<std::process::ExitStatus> {
+    let mut cmd = Command::new("ffmpeg");
+    cmd.args([
+        "-y",
+        "-ss",
+        &format!("{start_sec:.3}"),
+        "-i",
+        &video_path.to_string_lossy(),
+        "-t",
+        &format!("{duration_sec:.3}"),
+        "-vn",
+    ]);
+    if copy_codec {
+        cmd.args(["-c:a", "copy"]);
+    } else {
+        cmd.args(["-c:a", "libopus", "-b:a", "64k", "-ar", "48000"]);
+    }
+    cmd.arg(output_path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .context("Failed to spawn ffmpeg for audio extraction")
+}
+
 impl MediaExtractor {
     pub fn media_source_stem(video_path: &Path) -> String {
         let cache_dir = crate::bundle::get_bundles_cache_dir();
@@ -17,16 +62,7 @@ impl MediaExtractor {
                 .and_then(|p| p.file_name())
                 .and_then(|s| s.to_str())
             {
-                if parent.len() > 9 {
-                    let split = parent.len() - 9;
-                    if let Some(rest) = parent.get(split..) {
-                        if rest.starts_with('_') && rest[1..].chars().all(|c| c.is_ascii_hexdigit())
-                        {
-                            return parent[..split].to_string();
-                        }
-                    }
-                }
-                return parent.to_string();
+                return strip_cache_hash_suffix(parent).to_string();
             }
         }
         video_path
@@ -84,71 +120,24 @@ impl MediaExtractor {
 
         let start_sec = (start_ms as f64 / 1000.0 - 0.25).max(0.0);
         let duration_sec = ((end_ms.saturating_sub(start_ms)) as f64 / 1000.0 + 0.5).max(0.5);
-
         let is_opus = video_path
             .extension()
             .and_then(|s| s.to_str())
-            .map(|s| s.eq_ignore_ascii_case("opus"))
-            .unwrap_or(false);
+            .is_some_and(|s| s.eq_ignore_ascii_case("opus"));
 
-        let mut cmd = Command::new("ffmpeg");
-        cmd.args([
-            "-y",
-            "-ss",
-            &format!("{:.3}", start_sec),
-            "-i",
-            &video_path.to_string_lossy(),
-            "-t",
-            &format!("{:.3}", duration_sec),
-            "-vn",
-        ]);
-
-        if is_opus {
-            cmd.args(["-c:a", "copy"]);
-        } else {
-            cmd.args(["-c:a", "libopus", "-b:a", "64k", "-ar", "48000"]);
+        let status =
+            run_ffmpeg_audio_extract(video_path, start_sec, duration_sec, output_path, is_opus)?;
+        if status.success() {
+            return Ok(());
         }
-
-        cmd.arg(output_path);
-        cmd.stdout(Stdio::null()).stderr(Stdio::null());
-
-        let status = cmd
-            .status()
-            .context("Failed to spawn ffmpeg for audio extraction")?;
-
-        if !status.success() {
-            // If copy failed on opus, retry with re-encode
-            if is_opus {
-                let status_retry = Command::new("ffmpeg")
-                    .args([
-                        "-y",
-                        "-ss",
-                        &format!("{:.3}", start_sec),
-                        "-i",
-                        &video_path.to_string_lossy(),
-                        "-t",
-                        &format!("{:.3}", duration_sec),
-                        "-vn",
-                        "-c:a",
-                        "libopus",
-                        "-b:a",
-                        "64k",
-                        "-ar",
-                        "48000",
-                        &output_path.to_string_lossy(),
-                    ])
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status()
-                    .context("Failed to spawn ffmpeg for audio extraction retry")?;
-                if !status_retry.success() {
-                    anyhow::bail!("ffmpeg failed to extract preview audio from opus source");
-                }
-            } else {
-                anyhow::bail!("ffmpeg failed to extract preview audio");
-            }
+        if !is_opus {
+            anyhow::bail!("ffmpeg failed to extract preview audio");
         }
-
+        let retry =
+            run_ffmpeg_audio_extract(video_path, start_sec, duration_sec, output_path, false)?;
+        if !retry.success() {
+            anyhow::bail!("ffmpeg failed to extract preview audio from opus source");
+        }
         Ok(())
     }
 

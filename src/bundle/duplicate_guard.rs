@@ -13,6 +13,70 @@ pub struct DuplicateSubtitleMatch {
     pub existing_sub: String,
 }
 
+fn is_different_video(
+    video_name: &str,
+    video_fp: &str,
+    other_name: &str,
+    other_fp: Option<&str>,
+) -> bool {
+    let fp_diff = !video_fp.is_empty() && other_fp != Some(video_fp);
+    let name_diff = !video_name.is_empty() && other_name != video_name;
+    fp_diff || name_diff
+}
+
+fn match_bundle_file(
+    path: &std::path::Path,
+    video_name: &str,
+    video_fp: &str,
+    sub_fp: &str,
+) -> Option<DuplicateSubtitleMatch> {
+    if !crate::bundle::is_bundle_file(path) {
+        return None;
+    }
+    let manifest = read_bundle_manifest(path).ok()?;
+    if manifest.subtitle_fingerprint.as_deref() != Some(sub_fp) {
+        return None;
+    }
+    if !is_different_video(
+        video_name,
+        video_fp,
+        &manifest.source_video,
+        manifest.video_fingerprint.as_deref(),
+    ) {
+        return None;
+    }
+    Some(DuplicateSubtitleMatch {
+        existing_bundle: path.to_string_lossy().to_string(),
+        existing_video: manifest.source_video,
+        existing_sub: manifest.source_subtitle,
+    })
+}
+
+async fn find_duplicate_in_db(
+    db: Option<&Database>,
+    video_name: &str,
+    video_fp: &str,
+    sub_fp: &str,
+) -> Option<DuplicateSubtitleMatch> {
+    let record = db?
+        .find_bundle_by_subtitle_fingerprint(sub_fp)
+        .await
+        .ok()??;
+    if !is_different_video(
+        video_name,
+        video_fp,
+        &record.source_video,
+        Some(record.video_fingerprint.as_str()),
+    ) {
+        return None;
+    }
+    Some(DuplicateSubtitleMatch {
+        existing_bundle: record.bundle_path,
+        existing_video: record.source_video,
+        existing_sub: record.source_subtitle,
+    })
+}
+
 /// Checks if a subtitle fingerprint was already bundled for a different video/episode.
 pub async fn check_duplicate_subtitle(
     video_name: &str,
@@ -24,51 +88,20 @@ pub async fn check_duplicate_subtitle(
     if sub_fp.is_empty() {
         return None;
     }
-
-    // 1. Check SQLite database
-    if let Some(database) = db {
-        if let Ok(Some(record)) = database.find_bundle_by_subtitle_fingerprint(sub_fp).await {
-            let is_diff_video = (!video_fp.is_empty() && record.video_fingerprint != video_fp)
-                || (!video_name.is_empty() && record.source_video != video_name);
-            if is_diff_video {
-                return Some(DuplicateSubtitleMatch {
-                    existing_bundle: record.bundle_path,
-                    existing_video: record.source_video,
-                    existing_sub: record.source_subtitle,
-                });
-            }
-        }
+    if let Some(hit) = find_duplicate_in_db(db, video_name, video_fp, sub_fp).await {
+        return Some(hit);
     }
-
-    // 2. Scan directories for existing .koto files
     for dir in search_dirs {
-        if !dir.is_dir() {
-            continue;
-        }
         let Ok(entries) = std::fs::read_dir(dir) else {
             continue;
         };
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if crate::bundle::is_bundle_file(&p) {
-                if let Ok(manifest) = read_bundle_manifest(&p) {
-                    if manifest.subtitle_fingerprint.as_deref() == Some(sub_fp) {
-                        let is_diff_video = (!video_fp.is_empty()
-                            && manifest.video_fingerprint.as_deref() != Some(video_fp))
-                            || (!video_name.is_empty() && manifest.source_video != video_name);
-                        if is_diff_video {
-                            return Some(DuplicateSubtitleMatch {
-                                existing_bundle: p.to_string_lossy().to_string(),
-                                existing_video: manifest.source_video,
-                                existing_sub: manifest.source_subtitle,
-                            });
-                        }
-                    }
-                }
-            }
+        if let Some(hit) = entries
+            .flatten()
+            .find_map(|entry| match_bundle_file(&entry.path(), video_name, video_fp, sub_fp))
+        {
+            return Some(hit);
         }
     }
-
     None
 }
 

@@ -87,6 +87,25 @@ fn discover_central_bundles(allowed_exts: &[&str]) -> Vec<PathBuf> {
         .collect()
 }
 
+fn scan_dir_for_media(dir: &Path, max_depth: usize, allowed_exts: &[&str]) -> Vec<PathBuf> {
+    if !dir.exists() {
+        return Vec::new();
+    }
+    WalkDir::new(dir)
+        .max_depth(max_depth)
+        .into_iter()
+        .filter_entry(is_hidden_or_ignored_entry)
+        .filter_map(|e| e.ok())
+        .map(|e| e.into_path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|ext| allowed_exts.contains(&ext.to_lowercase().as_str()))
+        })
+        .collect()
+}
+
 pub fn discover_media_files(allowed_exts: &[&str], spinner_msg: &str) -> Result<Vec<PathBuf>> {
     let pb = ProgressBar::new_spinner();
     if let Ok(style) = ProgressStyle::default_spinner().template(" {spinner:.green} {msg}") {
@@ -99,45 +118,21 @@ pub fn discover_media_files(allowed_exts: &[&str], spinner_msg: &str) -> Result<
     let is_cwd_home = std::env::current_dir()
         .map(|cwd| cwd == home)
         .unwrap_or(false);
-    let search_dirs = resolve_search_dirs(&home);
     let mut files = Vec::new();
-
-    for dir in search_dirs {
-        if !dir.exists() {
-            continue;
-        }
-
+    for dir in resolve_search_dirs(&home) {
         let max_depth = if dir == Path::new(".") && is_cwd_home {
             2
         } else {
             6
         };
-
-        for entry in WalkDir::new(&dir)
-            .max_depth(max_depth)
-            .into_iter()
-            .filter_entry(is_hidden_or_ignored_entry)
-            .filter_map(|e| e.ok())
-        {
-            let p = entry.path();
-            if p.is_file() {
-                if let Some(ext) = p.extension().and_then(|s| s.to_str()) {
-                    let ext = ext.to_lowercase();
-                    if allowed_exts.contains(&ext.as_str()) {
-                        files.push(p.to_path_buf());
-                    }
-                }
-            }
-        }
+        files.extend(scan_dir_for_media(&dir, max_depth, allowed_exts));
     }
 
     files.extend(discover_central_bundles(allowed_exts));
     pb.finish_and_clear();
-
     let mut files = deduplicate_canonical_paths(files);
     files.sort_by(|left, right| natural_cmp(&left.to_string_lossy(), &right.to_string_lossy()));
     files.dedup();
-
     Ok(files)
 }
 

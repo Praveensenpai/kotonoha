@@ -87,6 +87,31 @@ pub async fn upload_anki_media(
     Ok(Some(filename))
 }
 
+fn note_matches(
+    note: &serde_json::Value,
+    model_name: &str,
+    sentence: &str,
+    target_word: Option<&str>,
+) -> Option<i64> {
+    if note.get("modelName").and_then(serde_json::Value::as_str) != Some(model_name) {
+        return None;
+    }
+    let fields = note.get("fields")?;
+    let field_val = |name: &str| {
+        fields
+            .get(name)
+            .and_then(|f| f.get("value"))
+            .and_then(serde_json::Value::as_str)
+    };
+    if field_val("SentKanji") != Some(sentence) {
+        return None;
+    }
+    if target_word.is_some_and(|target| field_val("VocabKanji") != Some(target)) {
+        return None;
+    }
+    note.get("noteId").and_then(serde_json::Value::as_i64)
+}
+
 pub async fn find_existing_anki_note(
     client: &reqwest::Client,
     url: &str,
@@ -94,14 +119,13 @@ pub async fn find_existing_anki_note(
     sentence: &str,
     target_word: Option<&str>,
 ) -> Result<Option<i64>> {
-    let query = if let Some(target) = target_word {
-        format!(
+    let query = match target_word {
+        Some(target) => format!(
             "SentKanji:\"{}\" VocabKanji:\"{}\"",
             anki_search_text(sentence),
             anki_search_text(target)
-        )
-    } else {
-        format!("SentKanji:\"{}\"", anki_search_text(sentence))
+        ),
+        None => format!("SentKanji:\"{}\"", anki_search_text(sentence)),
     };
     let note_ids = anki_request(
         client,
@@ -110,17 +134,10 @@ pub async fn find_existing_anki_note(
         serde_json::json!({"query": query}),
     )
     .await?;
-    let Some(note_ids) = note_ids.as_array() else {
+    let Some(ids) = note_ids.as_array() else {
         return Ok(None);
     };
-    if note_ids.is_empty() {
-        return Ok(None);
-    }
-
-    let note_ids: Vec<i64> = note_ids
-        .iter()
-        .filter_map(serde_json::Value::as_i64)
-        .collect();
+    let note_ids: Vec<i64> = ids.iter().filter_map(serde_json::Value::as_i64).collect();
     if note_ids.is_empty() {
         return Ok(None);
     }
@@ -131,31 +148,9 @@ pub async fn find_existing_anki_note(
         serde_json::json!({"notes": note_ids}),
     )
     .await?;
-    let Some(notes) = notes.as_array() else {
-        return Ok(None);
-    };
-
-    Ok(notes.iter().find_map(|note| {
-        if note.get("modelName").and_then(serde_json::Value::as_str) != Some(model_name) {
-            return None;
-        }
-        let sent_matches = note
-            .get("fields")
-            .and_then(|fields| fields.get("SentKanji"))
-            .and_then(|field| field.get("value"))
-            .and_then(serde_json::Value::as_str)
-            == Some(sentence);
-        let vocab_matches = if let Some(target) = target_word {
-            note.get("fields")
-                .and_then(|fields| fields.get("VocabKanji"))
-                .and_then(|field| field.get("value"))
-                .and_then(serde_json::Value::as_str)
-                == Some(target)
-        } else {
-            true
-        };
-        (sent_matches && vocab_matches)
-            .then(|| note.get("noteId").and_then(serde_json::Value::as_i64))
-            .flatten()
+    Ok(notes.as_array().and_then(|items| {
+        items
+            .iter()
+            .find_map(|note| note_matches(note, model_name, sentence, target_word))
     }))
 }

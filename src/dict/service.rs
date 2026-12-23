@@ -12,10 +12,186 @@ pub struct LookupLimits {
 
 pub struct DictionaryService;
 
+const GRAMMAR_DIRECT_FALLBACKS: &[(&str, &str)] = &[
+    ("だけで", "だけ"),
+    ("についての", "について"),
+    ("につきまして", "について"),
+    ("に関する", "に関して"),
+    ("にかんして", "に関して"),
+    ("による", "によって"),
+    ("により", "によって"),
+    ("によっては", "によって"),
+    ("における", "において"),
+    ("にあたり", "にあたって"),
+    ("にわたり", "にわたって"),
+    ("にわたる", "にわたって"),
+    ("をはじめとする", "をはじめ"),
+    ("をつうじて", "を通じて"),
+    ("を通して", "を通じて"),
+    ("をとおして", "を通じて"),
+    ("にもとづいて", "に基づいて"),
+    ("に基づく", "に基づいて"),
+    ("と共に", "とともに"),
+    ("にはんして", "に反して"),
+    ("をこめて", "を込めて"),
+    ("に関わらず", "にかかわらず"),
+    ("にさきだって", "に先立って"),
+    ("を基に", "をもとに"),
+    ("を契機に", "をきっかけに"),
+    ("にかけては", "にかける"),
+    ("に応えて", "に答えて"),
+    ("にそって", "に沿って"),
+    ("にそくして", "に即して"),
+];
+
+const COMPLEX_FALLBACKS: &[(&str, &str)] = &[
+    ("させられる", "る"),
+    ("せられる", "る"),
+    ("さされる", "す"),
+    ("わされる", "う"),
+    ("らされる", "る"),
+    ("させられ", "る"),
+    ("ちゃった", "つ"),
+    ("ちゃう", "つ"),
+    ("じゃった", "ぐ"),
+    ("じゃう", "ぐ"),
+    ("てしまう", "つ"),
+    ("でしまう", "ぐ"),
+    ("ざるを得ない", "う"),
+    ("ざるをえない", "う"),
+    ("わけにはいかない", ""),
+    ("わけにはいかぬ", ""),
+];
+
+const STEM_FALLBACKS: &[(&str, &str)] = &[
+    ("り", "る"),
+    ("い", "う"),
+    ("ち", "つ"),
+    ("き", "く"),
+    ("ぎ", "ぐ"),
+    ("み", "む"),
+    ("び", "ぶ"),
+    ("し", "す"),
+];
+
+fn is_usable_definition(def: &str) -> bool {
+    !is_placeholder_definition(def) && def != "No dictionary definition found"
+}
+
+fn form_field<'a>(
+    data: &'a serde_json::Value,
+    matching: Option<&'a serde_json::Value>,
+    field: &str,
+    fallback: &'a str,
+) -> String {
+    matching
+        .and_then(|v| v[field].as_str())
+        .or_else(|| {
+            data["japanese"]
+                .as_array()
+                .and_then(|a| a.first())
+                .and_then(|v| v[field].as_str())
+        })
+        .unwrap_or(fallback)
+        .to_string()
+}
+
+fn format_sense_lines(
+    senses: &[serde_json::Value],
+    max_senses: usize,
+    max_glosses: usize,
+) -> Vec<String> {
+    let mut defs = Vec::new();
+    for sense in senses {
+        if defs.len() >= max_senses {
+            break;
+        }
+        let pos_str = sense["parts_of_speech"]
+            .as_array()
+            .and_then(|a| a.first())
+            .and_then(|v| v.as_str())
+            .unwrap_or("Vocab");
+        if pos_str == "Wikipedia definition" {
+            continue;
+        }
+        let Some(defs_arr) = sense["english_definitions"].as_array() else {
+            continue;
+        };
+        let def_list: Vec<&str> = defs_arr
+            .iter()
+            .filter_map(|d| d.as_str())
+            .take(max_glosses)
+            .collect();
+        if !def_list.is_empty() {
+            defs.push(format!(
+                "{}. [{}] {}",
+                defs.len() + 1,
+                pos_str,
+                def_list.join(", ")
+            ));
+        }
+    }
+    defs
+}
+
+fn parse_jisho_items(
+    items: &[serde_json::Value],
+    word: &str,
+    max_senses: usize,
+    max_glosses: usize,
+) -> Vec<LookupResult> {
+    items
+        .iter()
+        .map(|item| DictionaryService::parse_entry(item, word, max_senses, max_glosses))
+        .filter(|res| is_usable_definition(&res.definition))
+        .collect()
+}
+
 impl DictionaryService {
     #[cfg(test)]
     pub async fn lookup(client: &reqwest::Client, word: &str) -> Result<LookupResult> {
         Self::lookup_with_limits(client, word, 3, 4).await
+    }
+
+    async fn try_fallback_word(
+        client: &reqwest::Client,
+        word: &str,
+        fallback_word: &str,
+        limits: LookupLimits,
+    ) -> Option<LookupResult> {
+        let fallback_res = Self::lookup_internal(
+            client,
+            fallback_word,
+            true,
+            limits.max_senses,
+            limits.max_glosses,
+        )
+        .await
+        .ok()?;
+        is_usable_definition(&fallback_res.definition).then_some(LookupResult {
+            expression: word.to_string(),
+            reading: fallback_res.reading,
+            definition: fallback_res.definition,
+            pitch_accent: fallback_res.pitch_accent,
+        })
+    }
+
+    async fn try_suffix_fallbacks(
+        client: &reqwest::Client,
+        word: &str,
+        table: &[(&str, &str)],
+        limits: LookupLimits,
+    ) -> Option<LookupResult> {
+        for &(suffix, verb_end) in table {
+            let Some(stem) = word.strip_suffix(suffix) else {
+                continue;
+            };
+            let verb_form = format!("{stem}{verb_end}");
+            if let Some(hit) = Self::try_fallback_word(client, word, &verb_form, limits).await {
+                return Some(hit);
+            }
+        }
+        None
     }
 
     pub async fn lookup_with_limits(
@@ -24,151 +200,33 @@ impl DictionaryService {
         max_senses: usize,
         max_glosses: usize,
     ) -> Result<LookupResult> {
+        let limits = LookupLimits {
+            max_senses,
+            max_glosses,
+        };
         let res = Self::lookup_internal(client, word, true, max_senses, max_glosses).await?;
-        if !is_placeholder_definition(&res.definition)
-            && res.definition != "No dictionary definition found"
-            && !res.definition.contains("[Noun] serif")
-        {
+        if is_usable_definition(&res.definition) && !res.definition.contains("[Noun] serif") {
             return Ok(res);
         }
-
-        let grammar_direct_fallbacks = [
-            ("だけで", "だけ"),
-            ("についての", "について"),
-            ("につきまして", "について"),
-            ("に関する", "に関して"),
-            ("にかんして", "に関して"),
-            ("による", "によって"),
-            ("により", "によって"),
-            ("によっては", "によって"),
-            ("における", "において"),
-            ("にあたり", "にあたって"),
-            ("にわたり", "にわたって"),
-            ("にわたる", "にわたって"),
-            ("をはじめとする", "をはじめ"),
-            ("をつうじて", "を通じて"),
-            ("を通して", "を通じて"),
-            ("をとおして", "を通じて"),
-            ("にもとづいて", "に基づいて"),
-            ("に基づく", "に基づいて"),
-            ("と共に", "とともに"),
-            ("にはんして", "に反して"),
-            ("をこめて", "を込めて"),
-            ("に関わらず", "にかかわらず"),
-            ("にさきだって", "に先立って"),
-            ("を基に", "をもとに"),
-            ("を契機に", "をきっかけに"),
-            ("にかけては", "にかける"),
-            ("に応えて", "に答えて"),
-            ("にそって", "に沿って"),
-            ("にそくして", "に即して"),
-        ];
-
-        for (target, fallback_word) in grammar_direct_fallbacks {
-            if word == target {
-                if let Ok(fallback_res) =
-                    Self::lookup_internal(client, fallback_word, true, max_senses, max_glosses)
-                        .await
-                {
-                    if !is_placeholder_definition(&fallback_res.definition)
-                        && fallback_res.definition != "No dictionary definition found"
-                    {
-                        return Ok(LookupResult {
-                            expression: word.to_string(),
-                            reading: fallback_res.reading,
-                            definition: fallback_res.definition,
-                            pitch_accent: fallback_res.pitch_accent,
-                        });
-                    }
-                }
+        if let Some((_, fallback)) = GRAMMAR_DIRECT_FALLBACKS.iter().find(|(t, _)| *t == word) {
+            if let Some(hit) = Self::try_fallback_word(client, word, fallback, limits).await {
+                return Ok(hit);
             }
         }
-
-        let complex_fallbacks = [
-            ("させられる", "る"),
-            ("せられる", "る"),
-            ("さされる", "す"),
-            ("わされる", "う"),
-            ("らされる", "る"),
-            ("させられ", "る"),
-            ("ちゃった", "つ"),
-            ("ちゃう", "つ"),
-            ("じゃった", "ぐ"),
-            ("じゃう", "ぐ"),
-            ("てしまう", "つ"),
-            ("でしまう", "ぐ"),
-            ("ざるを得ない", "う"),
-            ("ざるをえない", "う"),
-            ("わけにはいかない", ""),
-            ("わけにはいかぬ", ""),
-        ];
-
-        for (suffix, verb_end) in complex_fallbacks {
-            if let Some(stem) = word.strip_suffix(suffix) {
-                let verb_form = format!("{}{}", stem, verb_end);
-                if let Ok(fallback_res) =
-                    Self::lookup_internal(client, &verb_form, true, max_senses, max_glosses).await
-                {
-                    if !is_placeholder_definition(&fallback_res.definition)
-                        && fallback_res.definition != "No dictionary definition found"
-                    {
-                        return Ok(LookupResult {
-                            expression: word.to_string(),
-                            reading: fallback_res.reading,
-                            definition: fallback_res.definition,
-                            pitch_accent: fallback_res.pitch_accent,
-                        });
-                    }
-                }
-            }
-        }
-
-        let stem_fallbacks = [
-            ("り", "る"),
-            ("い", "う"),
-            ("ち", "つ"),
-            ("き", "く"),
-            ("ぎ", "ぐ"),
-            ("み", "む"),
-            ("び", "ぶ"),
-            ("し", "す"),
-        ];
-
-        for (stem_end, verb_end) in stem_fallbacks {
-            if let Some(stem) = word.strip_suffix(stem_end) {
-                let verb_form = format!("{}{}", stem, verb_end);
-                if let Ok(fallback_res) =
-                    Self::lookup_internal(client, &verb_form, true, max_senses, max_glosses).await
-                {
-                    if !is_placeholder_definition(&fallback_res.definition)
-                        && fallback_res.definition != "No dictionary definition found"
-                    {
-                        return Ok(LookupResult {
-                            expression: word.to_string(),
-                            reading: fallback_res.reading,
-                            definition: fallback_res.definition,
-                            pitch_accent: fallback_res.pitch_accent,
-                        });
-                    }
-                }
-            }
-        }
-
-        // If no exact match and no verb stem match, try inexact candidate lookup (e.g. 月曜 -> 月曜日)
-        if res.definition == "No dictionary definition found"
-            || is_placeholder_definition(&res.definition)
+        if let Some(hit) = Self::try_suffix_fallbacks(client, word, COMPLEX_FALLBACKS, limits).await
         {
-            if let Ok(inexact_res) =
-                Self::lookup_internal(client, word, false, max_senses, max_glosses).await
-            {
-                if !is_placeholder_definition(&inexact_res.definition)
-                    && inexact_res.definition != "No dictionary definition found"
-                {
-                    return Ok(inexact_res);
-                }
+            return Ok(hit);
+        }
+        if let Some(hit) = Self::try_suffix_fallbacks(client, word, STEM_FALLBACKS, limits).await {
+            return Ok(hit);
+        }
+        if let Ok(inexact) =
+            Self::lookup_internal(client, word, false, max_senses, max_glosses).await
+        {
+            if is_usable_definition(&inexact.definition) {
+                return Ok(inexact);
             }
         }
-
         Ok(res)
     }
 
@@ -179,30 +237,26 @@ impl DictionaryService {
         max_senses: usize,
         max_glosses: usize,
     ) -> Result<LookupResult> {
-        let cfg = crate::config::AppConfig::load().ok();
-        if let Some(c) = cfg {
-            if let Ok(db) = crate::db::Database::open(&c.db_path).await {
-                let offline = db.query_offline_terms(word, exact_only).await;
-                let _ = db.close().await;
-                if let Ok(offline) = offline {
-                    if let Some(mut first) = offline.into_iter().next() {
-                        first.definition = super::context::truncate_definition(
-                            &first.definition,
-                            max_senses,
-                            max_glosses,
-                        );
-                        return Ok(first);
-                    }
-                }
-            }
-        }
-
-        Ok(LookupResult {
+        let missing = || LookupResult {
             expression: word.to_string(),
             reading: word.to_string(),
             definition: "No dictionary definition found".to_string(),
             pitch_accent: "LH".to_string(),
-        })
+        };
+        let Some(cfg) = crate::config::AppConfig::load().ok() else {
+            return Ok(missing());
+        };
+        let Ok(db) = crate::db::Database::open(&cfg.db_path).await else {
+            return Ok(missing());
+        };
+        let offline = db.query_offline_terms(word, exact_only).await;
+        let _ = db.close().await;
+        let Some(mut first) = offline.ok().and_then(|v| v.into_iter().next()) else {
+            return Ok(missing());
+        };
+        first.definition =
+            super::context::truncate_definition(&first.definition, max_senses, max_glosses);
+        Ok(first)
     }
 
     pub fn parse_entry(
@@ -219,70 +273,18 @@ impl DictionaryService {
                 w_str == word || r_str == word || crate::nlp::kata_to_hira(r_str) == word_hira
             })
         });
-
-        let kanji_expr = matching_form
-            .and_then(|v| v["word"].as_str())
-            .or_else(|| {
-                data["japanese"]
-                    .as_array()
-                    .and_then(|a| a.first())
-                    .and_then(|v| v["word"].as_str())
-            })
-            .unwrap_or(word)
-            .to_string();
-
-        let reading = matching_form
-            .and_then(|v| v["reading"].as_str())
-            .or_else(|| {
-                data["japanese"]
-                    .as_array()
-                    .and_then(|a| a.first())
-                    .and_then(|v| v["reading"].as_str())
-            })
-            .unwrap_or(word)
-            .to_string();
-
-        let mut defs = Vec::new();
-        if let Some(senses) = data["senses"].as_array() {
-            let mut num = 1;
-            for sense in senses {
-                if num > max_senses {
-                    break;
-                }
-
-                let pos_str = sense["parts_of_speech"]
-                    .as_array()
-                    .and_then(|a| a.first())
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("Vocab");
-
-                if pos_str == "Wikipedia definition" {
-                    continue;
-                }
-
-                if let Some(defs_arr) = sense["english_definitions"].as_array() {
-                    let def_list: Vec<&str> = defs_arr
-                        .iter()
-                        .filter_map(|d| d.as_str())
-                        .take(max_glosses)
-                        .collect();
-                    if !def_list.is_empty() {
-                        defs.push(format!("{}. [{}] {}", num, pos_str, def_list.join(", ")));
-                        num += 1;
-                    }
-                }
-            }
-        }
-
+        let defs = data["senses"]
+            .as_array()
+            .map(|senses| format_sense_lines(senses, max_senses, max_glosses))
+            .unwrap_or_default();
         let definition = if defs.is_empty() {
             "No dictionary definition found".to_string()
         } else {
             defs.join("\n│                 ")
         };
-
         LookupResult {
-            expression: kanji_expr,
-            reading,
+            expression: form_field(data, matching_form, "word", word),
+            reading: form_field(data, matching_form, "reading", word),
             definition,
             pitch_accent: "LH".to_string(),
         }
@@ -304,20 +306,15 @@ impl DictionaryService {
             .send()
             .await?;
 
-        let mut results = Vec::new();
-        if resp.status().is_success() {
+        let mut results = if resp.status().is_success() {
             let json: serde_json::Value = resp.json().await?;
-            if let Some(items) = json["data"].as_array() {
-                for item in items {
-                    let res = Self::parse_entry(item, word, max_senses, max_glosses);
-                    if !is_placeholder_definition(&res.definition)
-                        && res.definition != "No dictionary definition found"
-                    {
-                        results.push(res);
-                    }
-                }
-            }
-        }
+            json["data"]
+                .as_array()
+                .map(|items| parse_jisho_items(items, word, max_senses, max_glosses))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
 
         results.sort_by_key(|res| {
             let is_exact = res.expression == word || res.reading == word;
@@ -326,7 +323,6 @@ impl DictionaryService {
                 (res.expression.chars().count() as i32 - word.chars().count() as i32).abs(),
             )
         });
-
         Ok(results)
     }
 

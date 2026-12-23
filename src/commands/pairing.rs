@@ -102,13 +102,75 @@ pub fn find_paired_subtitle_for_video(vid_path: &Path) -> Option<PathBuf> {
     best.map(|(_, path)| path)
 }
 
+fn is_media_ext(path: &Path, include_audio: bool) -> bool {
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if matches!(ext.as_str(), "mkv" | "mp4" | "webm" | "avi") {
+        return true;
+    }
+    include_audio && matches!(ext.as_str(), "opus" | "mp3" | "m4a")
+}
+
+fn match_entry_in_dir(
+    search_dir: &Path,
+    stem: &str,
+    clean_stem: &str,
+    allow_bundles: bool,
+) -> Result<Option<PathBuf>> {
+    let Ok(entries) = std::fs::read_dir(search_dir) else {
+        return Ok(None);
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let p_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        if !stems_match(p_stem, strip_lang_suffix(p_stem), stem, clean_stem) {
+            continue;
+        }
+        if allow_bundles && crate::bundle::is_bundle_file(&p) {
+            return Ok(Some(crate::bundle::unpack_bundle(&p)?.audio_path));
+        }
+        if is_media_ext(&p, allow_bundles) {
+            return Ok(Some(p));
+        }
+    }
+    Ok(None)
+}
+
+fn find_media_for_subtitle(
+    input_path: &Path,
+    parent: &Path,
+    stem: &str,
+    clean_stem: &str,
+) -> Result<PathBuf> {
+    let mut candidate_dirs = vec![parent.to_path_buf()];
+    let subfolder = parent.join(".koto");
+    if subfolder.is_dir() {
+        candidate_dirs.push(subfolder);
+    }
+    let cfg = crate::config::AppConfig::load().unwrap_or_default();
+    if cfg.bundles_dir.is_dir() && !candidate_dirs.contains(&cfg.bundles_dir) {
+        candidate_dirs.push(cfg.bundles_dir);
+    }
+    for dir in candidate_dirs {
+        if let Some(found) = match_entry_in_dir(&dir, stem, clean_stem, true)? {
+            return Ok(found);
+        }
+    }
+    anyhow::bail!(
+        "No matching video file (.mkv, .mp4, .koto) found for subtitle: {}\n   Place the video file in the same folder to mine cards.",
+        input_path.display()
+    )
+}
+
 /// Find paired subtitle and audio/video file for normal playback/mining.
 pub fn find_paired_media(input_path: &Path) -> Result<(PathBuf, PathBuf)> {
     if crate::bundle::is_bundle_file(input_path) {
         let unpacked = crate::bundle::unpack_bundle(input_path)?;
         return Ok((unpacked.subtitle_path, unpacked.audio_path));
     }
-
     if crate::bundle::is_bundle_dir(input_path) {
         let manifest_data = std::fs::read_to_string(input_path.join("manifest.json"))?;
         let manifest: crate::bundle::BundleManifest = serde_json::from_str(&manifest_data)?;
@@ -117,71 +179,23 @@ pub fn find_paired_media(input_path: &Path) -> Result<(PathBuf, PathBuf)> {
             input_path.join(manifest.audio_file),
         ));
     }
-
     let parent = input_path.parent().unwrap_or_else(|| Path::new("."));
     let ext = input_path
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or("")
-        .to_lowercase();
-
-    let is_sub = crate::srt::is_subtitle_extension(&ext);
-    let is_vid = matches!(
-        ext.as_str(),
-        "mkv" | "mp4" | "webm" | "avi" | "opus" | "mp3" | "m4a"
-    );
-
+        .to_ascii_lowercase();
     let stem = input_path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("");
     let clean_stem = strip_lang_suffix(stem);
 
-    if is_sub {
-        let sub_path = input_path.to_path_buf();
-        let mut candidate_dirs = vec![parent.to_path_buf()];
-        let subfolder = parent.join(".koto");
-        if subfolder.is_dir() {
-            candidate_dirs.push(subfolder);
-        }
-        let cfg = crate::config::AppConfig::load().unwrap_or_default();
-        if cfg.bundles_dir.is_dir() && !candidate_dirs.contains(&cfg.bundles_dir) {
-            candidate_dirs.push(cfg.bundles_dir.clone());
-        }
-
-        for search_dir in candidate_dirs {
-            if let Ok(entries) = std::fs::read_dir(&search_dir) {
-                for entry in entries.flatten() {
-                    let p = entry.path();
-                    if crate::bundle::is_bundle_file(&p) {
-                        let p_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                        if stems_match(p_stem, strip_lang_suffix(p_stem), stem, clean_stem) {
-                            let unpacked = crate::bundle::unpack_bundle(&p)?;
-                            return Ok((sub_path, unpacked.audio_path));
-                        }
-                    }
-                    let p_ext = p
-                        .extension()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("")
-                        .to_lowercase();
-                    if matches!(
-                        p_ext.as_str(),
-                        "mkv" | "mp4" | "webm" | "avi" | "opus" | "mp3" | "m4a"
-                    ) {
-                        let p_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                        if stems_match(p_stem, strip_lang_suffix(p_stem), stem, clean_stem) {
-                            return Ok((sub_path, p));
-                        }
-                    }
-                }
-            }
-        }
-        anyhow::bail!(
-            "No matching video file (.mkv, .mp4, .koto) found for subtitle: {}\n   Place the video file in the same folder to mine cards.",
-            input_path.display()
-        );
-    } else if is_vid {
+    if crate::srt::is_subtitle_extension(&ext) {
+        let media = find_media_for_subtitle(input_path, parent, stem, clean_stem)?;
+        return Ok((input_path.to_path_buf(), media));
+    }
+    if is_media_ext(input_path, true) {
         if let Some(sub_path) = find_paired_subtitle_for_video(input_path) {
             return Ok((sub_path, input_path.to_path_buf()));
         }
@@ -189,9 +203,8 @@ pub fn find_paired_media(input_path: &Path) -> Result<(PathBuf, PathBuf)> {
             "No matching Japanese subtitle file (.srt, .ass, .sup) found for video: {}\n   Place the subtitle file in the same folder to mine cards.\n\n   Need to generate an .srt subtitle? Try SubSink:\n   https://github.com/Praveensenpai/subsink",
             input_path.display()
         );
-    } else {
-        anyhow::bail!("Unsupported file format: {}", input_path.display());
     }
+    anyhow::bail!("Unsupported file format: {}", input_path.display());
 }
 
 /// Find paired media specifically for bundle creation (requires full video, not just audio).
@@ -201,40 +214,23 @@ pub fn find_paired_media_for_bundling(input_path: &Path) -> Result<(PathBuf, Pat
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or("")
-        .to_lowercase();
-
-    let is_sub = crate::srt::is_subtitle_extension(&ext);
-    let is_vid = matches!(ext.as_str(), "mkv" | "mp4" | "webm" | "avi");
-
+        .to_ascii_lowercase();
     let stem = input_path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("");
     let clean_stem = strip_lang_suffix(stem);
 
-    if is_sub {
-        let sub_path = input_path.to_path_buf();
-        if let Ok(entries) = std::fs::read_dir(parent) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                let p_ext = p
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_lowercase();
-                if matches!(p_ext.as_str(), "mkv" | "mp4" | "webm" | "avi") {
-                    let p_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                    if stems_match(p_stem, strip_lang_suffix(p_stem), stem, clean_stem) {
-                        return Ok((sub_path, p));
-                    }
-                }
-            }
+    if crate::srt::is_subtitle_extension(&ext) {
+        if let Some(video) = match_entry_in_dir(parent, stem, clean_stem, false)? {
+            return Ok((input_path.to_path_buf(), video));
         }
         anyhow::bail!(
             "No matching video file (.mkv, .mp4) found for subtitle: {}\n   A video file is required to pre-save audio and screenshots into a .koto bundle.",
             input_path.display()
         );
-    } else if is_vid {
+    }
+    if is_media_ext(input_path, false) {
         if let Some(sub_path) = find_paired_subtitle_for_video(input_path) {
             return Ok((sub_path, input_path.to_path_buf()));
         }
@@ -242,12 +238,11 @@ pub fn find_paired_media_for_bundling(input_path: &Path) -> Result<(PathBuf, Pat
             "No matching Japanese subtitle file (.srt, .ass, .sup) found for video: {}\n   A subtitle file is required to pre-save into a .koto bundle.",
             input_path.display()
         );
-    } else {
-        anyhow::bail!(
-            "Unsupported file format for bundling: {}",
-            input_path.display()
-        );
     }
+    anyhow::bail!(
+        "Unsupported file format for bundling: {}",
+        input_path.display()
+    );
 }
 
 #[cfg(test)]

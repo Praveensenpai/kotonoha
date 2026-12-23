@@ -77,114 +77,96 @@ fn score_termination(text: &str) -> f32 {
     base_score
 }
 
+const DANGLING_CONNECTIVES: &[&str] = &[
+    "て",
+    "で",
+    "けど",
+    "けれど",
+    "けれども",
+    "からさ",
+    "のに",
+    "たら",
+    "なら",
+    "ば",
+    "たり",
+    "だり",
+    "ながら",
+    "つつ",
+    "し",
+];
+const DANGLING_PARTICLES: &[&str] = &[
+    "は", "が", "を", "に", "で", "へ", "と", "も", "より", "って",
+];
+const COMPLETE_PREDICATES: &[&str] = &[
+    "です",
+    "でした",
+    "でしょう",
+    "ます",
+    "ました",
+    "ません",
+    "ませんでした",
+    "だ",
+    "である",
+    "だろう",
+    "だった",
+    "ではない",
+    "じゃない",
+    "たい",
+    "たかった",
+    "たくない",
+    "ない",
+    "なかった",
+    "まい",
+    "よう",
+    "ろう",
+    "ましょう",
+    "ろ",
+];
+const FINAL_PARTICLES: &[&str] = &[
+    "よ",
+    "ね",
+    "わ",
+    "ぞ",
+    "ぜ",
+    "な",
+    "さ",
+    "もん",
+    "っけ",
+    "かい",
+    "かしら",
+    "か",
+    "の",
+    "んだ",
+    "のだ",
+];
+
+fn ends_with_any(text: &str, endings: &[&str]) -> bool {
+    endings.iter().any(|ending| text.ends_with(ending))
+}
+
 /// Matches sentence suffix against grammatical termination patterns.
 fn match_termination_pattern(clean: &str) -> f32 {
-    // Severe penalties for dangling connective/subordinate endings
-    const DANGLING_CONNECTIVES: &[&str] = &[
-        "て",
-        "で",
-        "けど",
-        "けれど",
-        "けれども",
-        "からさ",
-        "のに",
-        "たら",
-        "なら",
-        "ば",
-        "たり",
-        "だり",
-        "ながら",
-        "つつ",
-        "し",
-    ];
-    for ending in DANGLING_CONNECTIVES {
-        if clean.ends_with(ending) {
-            return 0.10;
-        }
+    if ends_with_any(clean, DANGLING_CONNECTIVES) {
+        return 0.10;
     }
-
-    // Severe penalties for dangling case/topic particles
-    const DANGLING_PARTICLES: &[&str] = &[
-        "は", "が", "を", "に", "で", "へ", "と", "も", "より", "って",
-    ];
-    for ending in DANGLING_PARTICLES {
-        if clean.ends_with(ending) {
-            return 0.08;
-        }
+    if ends_with_any(clean, DANGLING_PARTICLES) {
+        return 0.08;
     }
-
-    // High score for polite predicates, copulas, and conclusive endings
-    const COMPLETE_PREDICATES: &[&str] = &[
-        "です",
-        "でした",
-        "でしょう",
-        "ます",
-        "ました",
-        "ません",
-        "ませんでした",
-        "だ",
-        "である",
-        "だろう",
-        "だった",
-        "ではない",
-        "じゃない",
-        "たい",
-        "たかった",
-        "たくない",
-        "ない",
-        "なかった",
-        "まい",
-        "よう",
-        "ろう",
-        "ましょう",
-        "ろ",
-    ];
-    for ending in COMPLETE_PREDICATES {
-        if clean.ends_with(ending) {
-            return 1.00;
-        }
+    if ends_with_any(clean, COMPLETE_PREDICATES) {
+        return 1.00;
     }
-
-    // Sentence-ending particles (終助詞)
-    const FINAL_PARTICLES: &[&str] = &[
-        "よ",
-        "ね",
-        "わ",
-        "ぞ",
-        "ぜ",
-        "な",
-        "さ",
-        "もん",
-        "っけ",
-        "かい",
-        "かしら",
-        "か",
-        "の",
-        "んだ",
-        "のだ",
-    ];
-    for ending in FINAL_PARTICLES {
-        if clean.ends_with(ending) {
-            return 0.95;
-        }
+    if ends_with_any(clean, FINAL_PARTICLES) {
+        return 0.95;
     }
-
-    // Plain past/completed forms (た / だ)
     if clean.ends_with('た') || clean.ends_with('だ') {
         return 0.90;
     }
-
-    // Plain non-past verb endings (u-row hiragana)
     if clean.ends_with(['る', 'う', 'く', 'ぐ', 'す', 'つ', 'ぬ', 'ぶ', 'む']) {
         return 0.85;
     }
-
-    // Plain i-adjective ending (い)
     if clean.ends_with('い') {
         return 0.80;
     }
-
-    // Noun-ending (体言止め) without copula
     0.35
 }
 

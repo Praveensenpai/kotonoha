@@ -22,6 +22,34 @@ use srt::parse_subtitle;
 use std::path::{Path, PathBuf};
 use ui::TerminalUi;
 
+fn print_ai_status(cfg: &AppConfig) {
+    if !cfg.ai.enable_ai {
+        return;
+    }
+    let chain = cfg.ai.provider_chain_labels();
+    if chain.is_empty() {
+        println!(
+            " {}  AI API key not set — AI disambiguation & translations disabled.\n    Set {} env var or run {} to configure.",
+            style("⚠").yellow().bold(),
+            style("GEMINI_API_KEY").yellow().bold(),
+            style("kotonoha --config").cyan()
+        );
+        return;
+    }
+    let primary = &chain[0];
+    let fallback = if chain.len() > 1 {
+        format!(" (fallback: {})", chain[1..].join(" → "))
+    } else {
+        String::new()
+    };
+    println!(
+        " {}  AI ready: {}{}",
+        style("✔").green().bold(),
+        style(primary).cyan().bold(),
+        style(fallback).dim()
+    );
+}
+
 fn print_service_status(cfg: &AppConfig, anki_connected: bool, unsynced_count: usize) {
     if anki_connected {
         println!(
@@ -37,37 +65,15 @@ fn print_service_status(cfg: &AppConfig, anki_connected: bool, unsynced_count: u
         );
     }
 
-    if cfg.ai.enable_ai {
-        let chain = cfg.ai.provider_chain_labels();
-        if chain.is_empty() {
-            println!(
-                " {}  AI API key not set — AI disambiguation & translations disabled.\n    Set {} env var or run {} to configure.",
-                style("⚠").yellow().bold(),
-                style("GEMINI_API_KEY").yellow().bold(),
-                style("kotonoha --config").cyan()
-            );
-        } else {
-            let primary = &chain[0];
-            let fallback = if chain.len() > 1 {
-                format!(" (fallback: {})", chain[1..].join(" → "))
-            } else {
-                String::new()
-            };
-            println!(
-                " {}  AI ready: {}{}",
-                style("✔").green().bold(),
-                style(primary).cyan().bold(),
-                style(fallback).dim()
-            );
-        }
-    }
+    print_ai_status(cfg);
 
     if unsynced_count > 0 {
+        let suffix = if unsynced_count == 1 { "" } else { "s" };
         println!(
             " {}  {} unsynced card{} in database. Please run {} so old media can be cleaned up.",
             style("⚠").yellow().bold(),
             style(unsynced_count).yellow().bold(),
-            if unsynced_count == 1 { "" } else { "s" },
+            suffix,
             style("kotonoha --sync").cyan()
         );
     }
@@ -75,11 +81,12 @@ fn print_service_status(cfg: &AppConfig, anki_connected: bool, unsynced_count: u
     let queue_path = crate::queue::queue_file_path();
     if let Ok(entries) = crate::queue::read_queue(&queue_path) {
         if !entries.is_empty() {
+            let suffix = if entries.len() == 1 { "" } else { "s" };
             println!(
                 " {}  {} queued timestamp{} from mpv. Run {} to mine.",
                 style("📥").cyan(),
                 style(entries.len()).cyan().bold(),
-                if entries.len() == 1 { "" } else { "s" },
+                suffix,
                 style("kotonoha --queue").cyan().bold()
             );
         }
@@ -175,42 +182,48 @@ fn print_parsed_log(input_path: &Path, sub_path: &Path, vid_path: &Path, line_co
     }
 }
 
+fn load_single_input(input_path: &Path) -> Option<Vec<srt::SubtitleSentence>> {
+    let (sub_path, vid_path) = match commands::find_paired_media(input_path) {
+        Ok(pair) => pair,
+        Err(e) => {
+            eprintln!(
+                " {} Skipping {}: {}",
+                style("⚠").yellow(),
+                input_path.display(),
+                e
+            );
+            return None;
+        }
+    };
+    let mut sentences = match parse_subtitle(&sub_path) {
+        Ok(items) => items,
+        Err(e) => {
+            eprintln!(
+                " {} Failed to parse subtitle {}: {}",
+                style("⚠").yellow(),
+                sub_path.display(),
+                e
+            );
+            return None;
+        }
+    };
+    for s in &mut sentences {
+        s.video_path = Some(vid_path.clone());
+    }
+    print_parsed_log(input_path, &sub_path, &vid_path, sentences.len());
+    Some(sentences)
+}
+
 fn load_and_pair_inputs(input_paths: &[PathBuf]) -> Result<Vec<srt::SubtitleSentence>> {
     let mut all_sentences = Vec::new();
     let mut paired_count = 0;
 
     for input_path in input_paths {
-        let (sub_path, vid_path) = match commands::find_paired_media(input_path) {
-            Ok(pair) => pair,
-            Err(e) => {
-                eprintln!(
-                    " {} Skipping {}: {}",
-                    style("⚠").yellow(),
-                    input_path.display(),
-                    e
-                );
-                continue;
-            }
+        let Some(sentences) = load_single_input(input_path) else {
+            continue;
         };
-
-        match parse_subtitle(&sub_path) {
-            Ok(mut sentences) => {
-                for s in &mut sentences {
-                    s.video_path = Some(vid_path.clone());
-                }
-                print_parsed_log(input_path, &sub_path, &vid_path, sentences.len());
-                all_sentences.extend(sentences);
-                paired_count += 1;
-            }
-            Err(e) => {
-                eprintln!(
-                    " {} Failed to parse subtitle {}: {}",
-                    style("⚠").yellow(),
-                    sub_path.display(),
-                    e
-                );
-            }
-        }
+        all_sentences.extend(sentences);
+        paired_count += 1;
     }
 
     if all_sentences.is_empty() {
@@ -228,6 +241,54 @@ fn load_and_pair_inputs(input_paths: &[PathBuf]) -> Result<Vec<srt::SubtitleSent
     Ok(all_sentences)
 }
 
+fn parse_session_args() -> Result<(bool, Vec<PathBuf>)> {
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let is_explore = raw_args.iter().any(|a| a == "--explore" || a == "-e");
+    let input_paths: Vec<PathBuf> = raw_args
+        .into_iter()
+        .filter(|a| a != "--explore" && a != "-e")
+        .map(PathBuf::from)
+        .collect();
+    for path in &input_paths {
+        if path.to_string_lossy().starts_with('-') {
+            anyhow::bail!(
+                "Unknown option '{}'. Run 'kotonoha --help' for usage.",
+                path.display()
+            );
+        }
+    }
+    let resolved = if input_paths.is_empty() {
+        TerminalUi::select_media_files()?
+    } else {
+        input_paths
+    };
+    Ok((is_explore, resolved))
+}
+
+async fn run_explore_mode(
+    sentences: &[srt::SubtitleSentence],
+    cfg: &AppConfig,
+    db: Database,
+    http_client: &reqwest::Client,
+) -> Result<()> {
+    let tokenizer = nlp::JapaneseTokenizer::new()?;
+    let mut known_words = db.get_known_words().await?;
+    let mut ignored_words = db.get_ignored_words().await?;
+    let video_path = sentences.iter().find_map(|s| s.video_path.as_deref());
+    TerminalUi::run_explorer(ui::explorer::ExplorerParams {
+        sentences,
+        tokenizer: &tokenizer,
+        known_words: &mut known_words,
+        ignored_words: &mut ignored_words,
+        video_path,
+        cfg,
+        db: &db,
+        http_client,
+    })
+    .await?;
+    db.close().await
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let _ = crate::queue::ensure_mpv_companion_script_installed();
@@ -242,7 +303,6 @@ async fn main() -> Result<()> {
     }
 
     TerminalUi::print_banner();
-
     let cfg = AppConfig::load()?;
     let mut db = Database::open(&cfg.db_path).await?;
     let http_client = ai::build_http_client();
@@ -250,57 +310,16 @@ async fn main() -> Result<()> {
     let anki_connected = anki::anki_connected(&cfg.anki.connect_url).await;
     let unsynced = db.get_cards_pending_anki_sync().await.unwrap_or_default();
     print_service_status(&cfg, anki_connected, unsynced.len());
-
     clean_cache_if_needed(&cfg, &db).await;
     println!();
 
     let _ = DictionaryService::ensure_offline_dictionaries_ready(&http_client, &mut db).await;
-
-    let raw_args: Vec<String> = std::env::args().skip(1).collect();
-    let is_explore = raw_args.iter().any(|a| a == "--explore" || a == "-e");
-    let input_paths: Vec<PathBuf> = raw_args
-        .into_iter()
-        .filter(|a| a != "--explore" && a != "-e")
-        .map(PathBuf::from)
-        .collect();
-
-    for path in &input_paths {
-        if path.to_string_lossy().starts_with('-') {
-            anyhow::bail!(
-                "Unknown option '{}'. Run 'kotonoha --help' for usage.",
-                path.display()
-            );
-        }
-    }
-
-    let input_paths = if input_paths.is_empty() {
-        TerminalUi::select_media_files()?
-    } else {
-        input_paths
-    };
-
+    let (is_explore, input_paths) = parse_session_args()?;
     let sentences = load_and_pair_inputs(&input_paths)?;
 
     if is_explore {
-        let tokenizer = nlp::JapaneseTokenizer::new()?;
-        let mut known_words = db.get_known_words().await?;
-        let mut ignored_words = db.get_ignored_words().await?;
-        let video_path = sentences.iter().find_map(|s| s.video_path.as_deref());
-        TerminalUi::run_explorer(ui::explorer::ExplorerParams {
-            sentences: &sentences,
-            tokenizer: &tokenizer,
-            known_words: &mut known_words,
-            ignored_words: &mut ignored_words,
-            video_path,
-            cfg: &cfg,
-            db: &db,
-            http_client: &http_client,
-        })
-        .await?;
-        db.close().await?;
-        return Ok(());
+        return run_explore_mode(&sentences, &cfg, db, &http_client).await;
     }
-
     session::run_session(sentences, &cfg, db, http_client).await
 }
 

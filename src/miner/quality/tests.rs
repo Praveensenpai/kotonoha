@@ -168,22 +168,81 @@ fn test_real_world_anime_subtitles_quality_scoring() {
     }
 }
 
-#[test]
-fn test_before_vs_after_comparison() {
-    let koto_path = std::path::Path::new("/home/paisen/Videos/Anime/Yuru Camp/Yuru Camp - 01.koto");
-    if !koto_path.exists() {
-        return;
+fn collect_candidates_by_word(
+    sentences: &[crate::srt::SubtitleSentence],
+    tokenizer: &crate::nlp::JapaneseTokenizer,
+    known: &std::collections::HashSet<String>,
+    ignored: &std::collections::HashSet<String>,
+) -> std::collections::HashMap<String, Vec<crate::miner::CandidateSentence>> {
+    let mut by_word: std::collections::HashMap<String, Vec<crate::miner::CandidateSentence>> =
+        std::collections::HashMap::new();
+    for sub in sentences {
+        if sub.text.chars().count() < 4 {
+            continue;
+        }
+        let Ok(tokens) = tokenizer.tokenize(&sub.text) else {
+            continue;
+        };
+        let (_, known_ctx, ignored_ctx, readings) =
+            crate::miner::MiningEngine::classify_tokens(&tokens, known, ignored);
+        for t in tokens
+            .iter()
+            .filter(|t| t.is_content_word && t.dictionary_form.chars().count() >= 2)
+        {
+            let target_word = t.dictionary_form.clone();
+            let density_tier = match known_ctx.len() + 1 {
+                2 => 1,
+                3 => 2,
+                4 => 3,
+                1 => 4,
+                n => n,
+            };
+            let cand = crate::miner::CandidateSentence {
+                sentence: sub.clone(),
+                target_reading: readings
+                    .get(&target_word)
+                    .cloned()
+                    .unwrap_or_else(|| t.reading.clone()),
+                target_surface: t.surface.clone(),
+                known_context_words: known_ctx.clone(),
+                unknown_context_words: vec![target_word.clone()],
+                ignored_context_words: ignored_ctx.clone(),
+                episode_freq: 1,
+                density_tier,
+                quality_score: QualityScorer::score(&sub.text, &target_word, &tokens),
+                video_path: sub.video_path.clone().unwrap_or_default(),
+                before_context: Vec::new(),
+                after_context: Vec::new(),
+                series_title: None,
+                target_word: target_word.clone(),
+            };
+            by_word.entry(target_word).or_default().push(cand);
+        }
     }
+    by_word
+}
 
-    let unpacked =
-        crate::bundle::unpack_bundle(koto_path).expect("failed to unpack Yuru Camp bundle");
-    let sentences =
-        crate::srt::parse_subtitle(&unpacked.subtitle_path).expect("failed to parse Yuru Camp sub");
-    let tokenizer = crate::nlp::JapaneseTokenizer::new().expect("failed to load tokenizer");
+fn pick_best_by_quality(
+    cands: &[crate::miner::CandidateSentence],
+) -> &crate::miner::CandidateSentence {
+    let mut best = &cands[0];
+    for c in cands {
+        let diff = c.quality_score - best.quality_score;
+        let is_better = if diff.abs() > 0.05 {
+            diff > 0.0
+        } else {
+            (c.sentence.text.chars().count() as isize - 22).abs()
+                < (best.sentence.text.chars().count() as isize - 22).abs()
+        };
+        if is_better {
+            best = c;
+        }
+    }
+    best
+}
 
-    // Group all valid candidate sentences per target word across the entire episode
-    let mut known = std::collections::HashSet::new();
-    for w in &[
+fn sample_known_words() -> std::collections::HashSet<String> {
+    [
         "行く",
         "見る",
         "する",
@@ -201,127 +260,49 @@ fn test_before_vs_after_comparison() {
         "まだ",
         "はい",
         "うん",
-    ] {
-        known.insert(w.to_string());
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect()
+}
+
+#[test]
+fn test_before_vs_after_comparison() {
+    let koto_path = std::path::Path::new("/home/paisen/Videos/Anime/Yuru Camp/Yuru Camp - 01.koto");
+    if !koto_path.exists() {
+        return;
     }
-    let ignored = std::collections::HashSet::new();
-
-    let mut candidates_by_word: std::collections::HashMap<
-        String,
-        Vec<crate::miner::CandidateSentence>,
-    > = std::collections::HashMap::new();
-
-    for sub in &sentences {
-        if sub.text.chars().count() < 4 {
-            continue;
-        }
-        if let Ok(tokens) = tokenizer.tokenize(&sub.text) {
-            let (_, known_context, ignored_context, readings) =
-                crate::miner::MiningEngine::classify_tokens(&tokens, &known, &ignored);
-
-            for t in &tokens {
-                if !t.is_content_word || t.dictionary_form.chars().count() < 2 {
-                    continue;
-                }
-                let target_word = t.dictionary_form.clone();
-                let target_reading = readings
-                    .get(&target_word)
-                    .cloned()
-                    .unwrap_or_else(|| t.reading.clone());
-                let density_tier = match known_context.len() + 1 {
-                    2 => 1,
-                    3 => 2,
-                    4 => 3,
-                    1 => 4,
-                    n => n,
-                };
-                let quality_score = QualityScorer::score(&sub.text, &target_word, &tokens);
-
-                let cand = crate::miner::CandidateSentence {
-                    sentence: sub.clone(),
-                    target_word: target_word.clone(),
-                    target_surface: t.surface.clone(),
-                    target_reading,
-                    known_context_words: known_context.clone(),
-                    unknown_context_words: vec![target_word.clone()],
-                    ignored_context_words: ignored_context.clone(),
-                    episode_freq: 1,
-                    density_tier,
-                    quality_score,
-                    video_path: sub.video_path.clone().unwrap_or_default(),
-                    before_context: Vec::new(),
-                    after_context: Vec::new(),
-                    series_title: None,
-                };
-                candidates_by_word
-                    .entry(target_word)
-                    .or_default()
-                    .push(cand);
-            }
-        }
-    }
-
-    println!("\n╔═════════════════════════════════════════════════════════════════════════════════════════════════╗");
-    println!("║                           BEFORE vs NOW: REAL ANIME SENTENCE MINING                             ║");
-    println!("║                                 (Yuru Camp Episode 01 Dataset)                                  ║");
-    println!("╚═════════════════════════════════════════════════════════════════════════════════════════════════╝");
+    let unpacked =
+        crate::bundle::unpack_bundle(koto_path).expect("failed to unpack Yuru Camp bundle");
+    let sentences =
+        crate::srt::parse_subtitle(&unpacked.subtitle_path).expect("failed to parse Yuru Camp sub");
+    let tokenizer = crate::nlp::JapaneseTokenizer::new().expect("failed to load tokenizer");
+    let by_word = collect_candidates_by_word(
+        &sentences,
+        &tokenizer,
+        &sample_known_words(),
+        &std::collections::HashSet::new(),
+    );
 
     let mut count = 0;
-    for (word, cands) in &candidates_by_word {
-        if cands.len() < 2 {
+    for (word, cands) in by_word.iter().filter(|(_, c)| c.len() >= 2) {
+        let Some(old_best) = cands.iter().min_by_key(|c| c.sentence.text.chars().count()) else {
+            continue;
+        };
+        let new_best = pick_best_by_quality(cands);
+        if old_best.sentence.text == new_best.sentence.text {
             continue;
         }
-
-        // Old Algorithm: Shortest character count
-        let mut old_best = &cands[0];
-        for c in cands {
-            if c.sentence.text.chars().count() < old_best.sentence.text.chars().count() {
-                old_best = c;
-            }
-        }
-
-        // New Algorithm: Quality Scorer
-        let mut new_best = &cands[0];
-        for c in cands {
-            let score_diff = c.quality_score - new_best.quality_score;
-            if score_diff.abs() > 0.05 {
-                if score_diff > 0.0 {
-                    new_best = c;
-                }
-            } else {
-                let dist_c = (c.sentence.text.chars().count() as isize - 22).abs();
-                let dist_best = (new_best.sentence.text.chars().count() as isize - 22).abs();
-                if dist_c < dist_best {
-                    new_best = c;
-                }
-            }
-        }
-
-        if old_best.sentence.text != new_best.sentence.text {
-            count += 1;
-            println!("\n─────────────────────────────────────────────────────────────────────────────────────────────────");
-            println!(
-                "🎯 TARGET VOCABULARY: 【{}】 (Appears {} times in episode)",
-                word,
-                cands.len()
-            );
-            println!("─────────────────────────────────────────────────────────────────────────────────────────────────");
-            println!(
-                "  ❌ BEFORE (Naive Shortest, {} chars, Quality: {:.2}):\n     \"{}\"",
-                old_best.sentence.text.chars().count(),
-                old_best.quality_score,
-                old_best.sentence.text
-            );
-            println!(
-                "  ✅ NOW    (Quality Scorer, {} chars, Quality: {:.2}):\n     \"{}\"",
-                new_best.sentence.text.chars().count(),
-                new_best.quality_score,
-                new_best.sentence.text
-            );
-            if count >= 6 {
-                break;
-            }
+        count += 1;
+        println!(
+            "TARGET 【{word}】: old={:.2} {:?} -> new={:.2} {:?}",
+            old_best.quality_score,
+            old_best.sentence.text,
+            new_best.quality_score,
+            new_best.sentence.text
+        );
+        if count >= 6 {
+            break;
         }
     }
-    println!("\n═════════════════════════════════════════════════════════════════════════════════════════════════\n");
 }

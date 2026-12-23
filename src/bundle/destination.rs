@@ -30,6 +30,25 @@ pub fn is_directory_writable(dir: &Path) -> bool {
     }
 }
 
+fn fallback_to_central(parent: &Path, central_dir: &Path, clean_stem: &str) -> Result<PathBuf> {
+    println!(
+        " ⚠️  {} ({})\n    {} {}",
+        style("Source directory is read-only; falling back to central bundles directory:")
+            .yellow()
+            .bold(),
+        style(parent.display()).dim(),
+        style("Saving to:").cyan(),
+        style(central_dir.display()).cyan().bold()
+    );
+    std::fs::create_dir_all(central_dir).with_context(|| {
+        format!(
+            "Failed to create bundles directory: {}",
+            central_dir.display()
+        )
+    })?;
+    Ok(central_dir.join(format!("{clean_stem}.koto")))
+}
+
 /// Resolves the destination `.koto` file path based on storage strategy.
 /// If the target directory is not writable, gracefully falls back to `central_dir`.
 pub fn resolve_bundle_destination(
@@ -39,59 +58,19 @@ pub fn resolve_bundle_destination(
     central_dir: &Path,
 ) -> Result<PathBuf> {
     let parent = source_path.parent().unwrap_or_else(|| Path::new("."));
-
     match strategy {
-        BundleStorageStrategy::Colocated => {
-            if is_directory_writable(parent) {
-                Ok(parent.join(format!("{clean_stem}.koto")))
-            } else {
-                println!(
-                    " ⚠️  {} ({})\n    {} {}",
-                    style(
-                        "Source directory is read-only; falling back to central bundles directory:"
-                    )
-                    .yellow()
-                    .bold(),
-                    style(parent.display()).dim(),
-                    style("Saving to:").cyan(),
-                    style(central_dir.display()).cyan().bold()
-                );
-                std::fs::create_dir_all(central_dir).with_context(|| {
-                    format!(
-                        "Failed to create bundles directory: {}",
-                        central_dir.display()
-                    )
-                })?;
-                Ok(central_dir.join(format!("{clean_stem}.koto")))
-            }
+        BundleStorageStrategy::Colocated if is_directory_writable(parent) => {
+            Ok(parent.join(format!("{clean_stem}.koto")))
         }
-        BundleStorageStrategy::Subfolder => {
+        BundleStorageStrategy::Subfolder if is_directory_writable(parent) => {
             let sub_dir = parent.join(".koto");
-            if is_directory_writable(parent) {
-                std::fs::create_dir_all(&sub_dir).with_context(|| {
-                    format!("Failed to create .koto subfolder: {}", sub_dir.display())
-                })?;
-                Ok(sub_dir.join(format!("{clean_stem}.koto")))
-            } else {
-                println!(
-                    " ⚠️  {} ({})\n    {} {}",
-                    style(
-                        "Source directory is read-only; falling back to central bundles directory:"
-                    )
-                    .yellow()
-                    .bold(),
-                    style(parent.display()).dim(),
-                    style("Saving to:").cyan(),
-                    style(central_dir.display()).cyan().bold()
-                );
-                std::fs::create_dir_all(central_dir).with_context(|| {
-                    format!(
-                        "Failed to create bundles directory: {}",
-                        central_dir.display()
-                    )
-                })?;
-                Ok(central_dir.join(format!("{clean_stem}.koto")))
-            }
+            std::fs::create_dir_all(&sub_dir).with_context(|| {
+                format!("Failed to create .koto subfolder: {}", sub_dir.display())
+            })?;
+            Ok(sub_dir.join(format!("{clean_stem}.koto")))
+        }
+        BundleStorageStrategy::Colocated | BundleStorageStrategy::Subfolder => {
+            fallback_to_central(parent, central_dir, clean_stem)
         }
         BundleStorageStrategy::Central => {
             std::fs::create_dir_all(central_dir).with_context(|| {

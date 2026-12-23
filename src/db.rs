@@ -48,9 +48,22 @@ impl Database {
     }
 
     async fn init_schema(&self) -> Result<()> {
+        self.create_tables().await?;
+        self.conn.execute_unprepared(
+            "
+            CREATE INDEX IF NOT EXISTS idx_offline_terms_expr ON offline_terms(expression);
+            CREATE INDEX IF NOT EXISTS idx_offline_terms_reading ON offline_terms(reading);
+            CREATE INDEX IF NOT EXISTS idx_bundled_media_fps ON bundled_media(video_fingerprint, subtitle_fingerprint);
+            DELETE FROM dictionary_cache WHERE definition LIKE '%[Noun] serif%' OR definition LIKE '%[Wikipedia definition] Serif%';
+            ",
+        ).await?;
+        self.run_legacy_migrations().await;
+        Ok(())
+    }
+
+    async fn create_tables(&self) -> Result<()> {
         let builder = self.conn.get_database_backend();
         let schema = sea_orm::Schema::new(builder);
-
         let table_stmts = [
             schema
                 .create_table_from_entity(KnownWords)
@@ -89,82 +102,30 @@ impl Database {
                 .if_not_exists()
                 .take(),
         ];
-
         for stmt in table_stmts {
             self.conn.execute(builder.build(&stmt)).await?;
         }
-
-        self.conn.execute_unprepared(
-            "
-            CREATE INDEX IF NOT EXISTS idx_offline_terms_expr ON offline_terms(expression);
-            CREATE INDEX IF NOT EXISTS idx_offline_terms_reading ON offline_terms(reading);
-            CREATE INDEX IF NOT EXISTS idx_bundled_media_fps ON bundled_media(video_fingerprint, subtitle_fingerprint);
-            DELETE FROM dictionary_cache WHERE definition LIKE '%[Noun] serif%' OR definition LIKE '%[Wikipedia definition] Serif%';
-            ",
-        ).await?;
-
-        // Run migrations for any existing databases that might miss new columns
-        let _ = self
-            .conn
-            .execute_unprepared("ALTER TABLE mined_cards ADD COLUMN anki_note_id INTEGER")
-            .await;
-        let _ = self
-            .conn
-            .execute_unprepared(
-                "ALTER TABLE mined_cards ADD COLUMN anki_sync_pending BOOLEAN NOT NULL DEFAULT 0",
-            )
-            .await;
-        let _ = self
-            .conn
-            .execute_unprepared("ALTER TABLE mined_cards ADD COLUMN pitch_accent TEXT")
-            .await;
-        let _ = self
-            .conn
-            .execute_unprepared("ALTER TABLE mined_cards ADD COLUMN english_natural TEXT")
-            .await;
-        let _ = self
-            .conn
-            .execute_unprepared("ALTER TABLE mined_cards ADD COLUMN english_literal TEXT")
-            .await;
-        let _ = self
-            .conn
-            .execute_unprepared("ALTER TABLE mined_cards ADD COLUMN kannada_natural TEXT")
-            .await;
-        let _ = self
-            .conn
-            .execute_unprepared("ALTER TABLE mined_cards ADD COLUMN kannada_literal TEXT")
-            .await;
-        let _ = self
-            .conn
-            .execute_unprepared(
-                "ALTER TABLE ai_analysis_cache ADD COLUMN recommended_candidate_index INTEGER",
-            )
-            .await;
-        let _ = self
-            .conn
-            .execute_unprepared(
-                "ALTER TABLE ai_analysis_cache ADD COLUMN recommended_sense_index INTEGER",
-            )
-            .await;
-        let _ = self
-            .conn
-            .execute_unprepared(
-                "ALTER TABLE ai_analysis_cache ADD COLUMN custom_definition_suggestion TEXT",
-            )
-            .await;
-        let _ = self
-            .conn
-            .execute_unprepared("ALTER TABLE ai_analysis_cache ADD COLUMN explanation TEXT")
-            .await;
-        let _ = self
-            .conn
-            .execute_unprepared("ALTER TABLE ai_analysis_cache ADD COLUMN recommended_reading TEXT")
-            .await;
-        let _ = self
-            .conn
-            .execute_unprepared("ALTER TABLE known_words ADD COLUMN source TEXT DEFAULT 'known'")
-            .await;
-
         Ok(())
+    }
+
+    async fn run_legacy_migrations(&self) {
+        const MIGRATIONS: &[&str] = &[
+            "ALTER TABLE mined_cards ADD COLUMN anki_note_id INTEGER",
+            "ALTER TABLE mined_cards ADD COLUMN anki_sync_pending BOOLEAN NOT NULL DEFAULT 0",
+            "ALTER TABLE mined_cards ADD COLUMN pitch_accent TEXT",
+            "ALTER TABLE mined_cards ADD COLUMN english_natural TEXT",
+            "ALTER TABLE mined_cards ADD COLUMN english_literal TEXT",
+            "ALTER TABLE mined_cards ADD COLUMN kannada_natural TEXT",
+            "ALTER TABLE mined_cards ADD COLUMN kannada_literal TEXT",
+            "ALTER TABLE ai_analysis_cache ADD COLUMN recommended_candidate_index INTEGER",
+            "ALTER TABLE ai_analysis_cache ADD COLUMN recommended_sense_index INTEGER",
+            "ALTER TABLE ai_analysis_cache ADD COLUMN custom_definition_suggestion TEXT",
+            "ALTER TABLE ai_analysis_cache ADD COLUMN explanation TEXT",
+            "ALTER TABLE ai_analysis_cache ADD COLUMN recommended_reading TEXT",
+            "ALTER TABLE known_words ADD COLUMN source TEXT DEFAULT 'known'",
+        ];
+        for sql in MIGRATIONS {
+            let _ = self.conn.execute_unprepared(sql).await;
+        }
     }
 }

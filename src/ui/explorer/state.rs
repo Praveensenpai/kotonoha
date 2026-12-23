@@ -184,43 +184,63 @@ impl<'a> ExplorerController<'a> {
         self.set_status(format!("Cleared {prev} selections"));
     }
 
+    fn build_candidate_for_target(
+        &self,
+        s: &ExplorerSentence,
+        target_word: &str,
+        tokens: &[crate::nlp::TokenInfo],
+        before_context: Vec<String>,
+        after_context: Vec<String>,
+        series_title: Option<String>,
+    ) -> crate::miner::CandidateSentence {
+        crate::miner::MiningEngine::build_candidate(crate::miner::BuildCandidateParams {
+            sentence: &s.sentence,
+            target_word,
+            tokens,
+            known_words: self.p.known_words,
+            ignored_words: self.p.ignored_words,
+            before_context,
+            after_context,
+            series_title,
+        })
+    }
+
+    fn sentence_context(&self, s: &ExplorerSentence) -> (Vec<String>, Vec<String>, Option<String>) {
+        let (before, after) = crate::miner::context::extract_dialogue_context_for_sentence(
+            self.p.sentences,
+            &s.sentence,
+            crate::miner::context::DEFAULT_MAX_CONTEXT_LINES,
+            crate::miner::context::DEFAULT_MAX_CONTEXT_LINES,
+            crate::miner::context::DEFAULT_MAX_DIALOGUE_GAP_MS,
+        );
+        let series_title = s
+            .sentence
+            .video_path
+            .as_deref()
+            .map(crate::media::extract_clean_show_context);
+        (before, after, series_title)
+    }
+
     pub fn build_selected_candidates(&self) -> Vec<crate::miner::CandidateSentence> {
         if self.selected_cards.is_empty() {
-            if let Some((s, _, target_word)) = self.current_sentence_and_word() {
-                let tokens = self
-                    .p
-                    .tokenizer
-                    .tokenize(&s.sentence.text)
-                    .unwrap_or_default();
-                let (before_context, after_context) =
-                    crate::miner::context::extract_dialogue_context_for_sentence(
-                        self.p.sentences,
-                        &s.sentence,
-                        crate::miner::context::DEFAULT_MAX_CONTEXT_LINES,
-                        crate::miner::context::DEFAULT_MAX_CONTEXT_LINES,
-                        crate::miner::context::DEFAULT_MAX_DIALOGUE_GAP_MS,
-                    );
-                let series_title = s
-                    .sentence
-                    .video_path
-                    .as_deref()
-                    .map(crate::media::extract_clean_show_context);
-                return vec![crate::miner::MiningEngine::build_candidate(
-                    crate::miner::BuildCandidateParams {
-                        sentence: &s.sentence,
-                        target_word: &target_word,
-                        tokens: &tokens,
-                        known_words: self.p.known_words,
-                        ignored_words: self.p.ignored_words,
-                        before_context,
-                        after_context,
-                        series_title,
-                    },
-                )];
-            }
-            return Vec::new();
+            let Some((s, _, target_word)) = self.current_sentence_and_word() else {
+                return Vec::new();
+            };
+            let tokens = self
+                .p
+                .tokenizer
+                .tokenize(&s.sentence.text)
+                .unwrap_or_default();
+            let (before, after, title) = self.sentence_context(s);
+            return vec![self.build_candidate_for_target(
+                s,
+                &target_word,
+                &tokens,
+                before,
+                after,
+                title,
+            )];
         }
-
         let mut candidates = Vec::new();
         for s in &self.sentences {
             let tokens = self
@@ -228,38 +248,19 @@ impl<'a> ExplorerController<'a> {
                 .tokenizer
                 .tokenize(&s.sentence.text)
                 .unwrap_or_default();
-            let (before_context, after_context) =
-                crate::miner::context::extract_dialogue_context_for_sentence(
-                    self.p.sentences,
-                    &s.sentence,
-                    crate::miner::context::DEFAULT_MAX_CONTEXT_LINES,
-                    crate::miner::context::DEFAULT_MAX_CONTEXT_LINES,
-                    crate::miner::context::DEFAULT_MAX_DIALOGUE_GAP_MS,
-                );
-            let series_title = s
-                .sentence
-                .video_path
-                .as_deref()
-                .map(crate::media::extract_clean_show_context);
-
-            for u in &s.unknowns {
-                if self
-                    .selected_cards
+            let (before, after, title) = self.sentence_context(s);
+            for u in s.unknowns.iter().filter(|u| {
+                self.selected_cards
                     .contains(&(s.uid, u.dictionary_form.clone()))
-                {
-                    candidates.push(crate::miner::MiningEngine::build_candidate(
-                        crate::miner::BuildCandidateParams {
-                            sentence: &s.sentence,
-                            target_word: &u.dictionary_form,
-                            tokens: &tokens,
-                            known_words: self.p.known_words,
-                            ignored_words: self.p.ignored_words,
-                            before_context: before_context.clone(),
-                            after_context: after_context.clone(),
-                            series_title: series_title.clone(),
-                        },
-                    ));
-                }
+            }) {
+                candidates.push(self.build_candidate_for_target(
+                    s,
+                    &u.dictionary_form,
+                    &tokens,
+                    before.clone(),
+                    after.clone(),
+                    title.clone(),
+                ));
             }
         }
         candidates

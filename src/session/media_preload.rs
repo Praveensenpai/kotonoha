@@ -17,22 +17,18 @@ fn bar_style(template: &str) -> ProgressStyle {
         .progress_chars("█▓▒░")
 }
 
-pub async fn preload_batch_media(
-    candidates_to_process: &[CandidateSentence],
+async fn prefetch_definitions(
+    candidates: &[CandidateSentence],
     cfg: &AppConfig,
     db: &mut Database,
     http_client: &Arc<reqwest::Client>,
 ) {
-    let total = candidates_to_process.len() as u64;
-
-    // 1. Prefetch definitions & pitch accents
-    let pb1 = ProgressBar::new(total);
-    pb1.set_style(bar_style(
+    let pb = ProgressBar::new(candidates.len() as u64);
+    pb.set_style(bar_style(
         " ℹ [1/4] Definitions & Pitch Accents  [{bar:35.cyan/blue}] {pos}/{len} ({percent}%)",
     ));
-
     let mut uncached_words = Vec::new();
-    for c in candidates_to_process {
+    for c in candidates {
         let w = &c.target_word;
         if db.get_cached_definition(w).await.unwrap_or(None).is_none()
             || db.get_cached_candidates(w).await.unwrap_or(None).is_none()
@@ -40,101 +36,103 @@ pub async fn preload_batch_media(
             uncached_words.push(w.clone());
         }
     }
-
-    let cached_count = (candidates_to_process.len() - uncached_words.len()) as u64;
-    pb1.set_position(cached_count);
-
+    pb.set_position((candidates.len() - uncached_words.len()) as u64);
     if !uncached_words.is_empty() {
-        let (tx, mut rx) =
-            tokio::sync::mpsc::channel::<(dict::LookupResult, Vec<dict::LookupResult>)>(100);
-        let semaphore = Arc::new(tokio::sync::Semaphore::new(5));
-
-        for word in uncached_words {
-            let sem = Arc::clone(&semaphore);
-            let client = Arc::clone(http_client);
-            let tx = tx.clone();
-
-            let max_senses = cfg.dict.max_definition_senses.max(RAW_SENSE_LIMIT);
-            let max_glosses = cfg.dict.max_glosses_per_sense;
-            tokio::spawn(async move {
-                let _permit = sem.acquire().await;
-                let dict_res =
-                    DictionaryService::lookup_with_limits(&client, &word, max_senses, max_glosses)
-                        .await;
-                let cands_res = DictionaryService::lookup_all_candidates(
-                    &client,
-                    &word,
-                    max_senses,
-                    max_glosses,
-                )
-                .await
-                .unwrap_or_default();
-                if let Ok(dict_res) = dict_res {
-                    let _ = tx.send((dict_res, cands_res)).await;
-                }
-            });
-        }
-        drop(tx);
-
-        while let Some((dict_res, cands_res)) = rx.recv().await {
-            if !dict::is_placeholder_definition(&dict_res.definition)
-                && dict_res.definition != "No dictionary definition found"
-            {
-                let _ = db
-                    .cache_definition(
-                        &dict_res.expression,
-                        &dict_res.reading,
-                        &dict_res.definition,
-                        &dict_res.pitch_accent,
-                    )
-                    .await;
-            }
-            if !cands_res.is_empty() {
-                let _ = db.cache_candidates(&dict_res.expression, &cands_res).await;
-            }
-            pb1.inc(1);
-        }
+        fetch_and_cache_words(uncached_words, cfg, db, http_client, &pb).await;
     }
-    pb1.finish();
+    pb.finish();
     println!("\n");
+}
 
-    // 2. Prefetch Opus preview audio clips
-    let pb2 = ProgressBar::new(total);
-    pb2.set_style(bar_style(
+async fn fetch_and_cache_words(
+    words: Vec<String>,
+    cfg: &AppConfig,
+    db: &mut Database,
+    http_client: &Arc<reqwest::Client>,
+    pb: &ProgressBar,
+) {
+    let (tx, mut rx) =
+        tokio::sync::mpsc::channel::<(dict::LookupResult, Vec<dict::LookupResult>)>(100);
+    let semaphore = Arc::new(tokio::sync::Semaphore::new(5));
+    let max_senses = cfg.dict.max_definition_senses.max(RAW_SENSE_LIMIT);
+    let max_glosses = cfg.dict.max_glosses_per_sense;
+    for word in words {
+        let sem = Arc::clone(&semaphore);
+        let client = Arc::clone(http_client);
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            let _permit = sem.acquire().await;
+            let dict_res =
+                DictionaryService::lookup_with_limits(&client, &word, max_senses, max_glosses)
+                    .await;
+            let cands_res =
+                DictionaryService::lookup_all_candidates(&client, &word, max_senses, max_glosses)
+                    .await
+                    .unwrap_or_default();
+            if let Ok(dict_res) = dict_res {
+                let _ = tx.send((dict_res, cands_res)).await;
+            }
+        });
+    }
+    drop(tx);
+    while let Some((dict_res, cands_res)) = rx.recv().await {
+        if !dict::is_placeholder_definition(&dict_res.definition)
+            && dict_res.definition != "No dictionary definition found"
+        {
+            let _ = db
+                .cache_definition(
+                    &dict_res.expression,
+                    &dict_res.reading,
+                    &dict_res.definition,
+                    &dict_res.pitch_accent,
+                )
+                .await;
+        }
+        if !cands_res.is_empty() {
+            let _ = db.cache_candidates(&dict_res.expression, &cands_res).await;
+        }
+        pb.inc(1);
+    }
+}
+
+fn prefetch_audio_clips(candidates: &[CandidateSentence], cfg: &AppConfig) {
+    let pb = ProgressBar::new(candidates.len() as u64);
+    pb.set_style(bar_style(
         " ℹ [2/4] Audio Preview Clips (.opus)   [{bar:35.magenta/blue}] {pos}/{len} ({percent}%)",
     ));
-    candidates_to_process.par_iter().for_each(|cand| {
+    candidates.par_iter().for_each(|cand| {
         let stem = MediaExtractor::card_media_stem(
             &cand.target_word,
             &cand.video_path,
             cand.sentence.start_ms,
             cand.sentence.index,
         );
-        let audio_path = cfg.media_dir.join(format!("{}.opus", stem));
+        let audio_path = cfg.media_dir.join(format!("{stem}.opus"));
         let _ = MediaExtractor::ensure_preview_audio(
             &cand.video_path,
             cand.sentence.start_ms,
             cand.sentence.end_ms,
             &audio_path,
         );
-        pb2.inc(1);
+        pb.inc(1);
     });
-    pb2.finish();
+    pb.finish();
     println!("\n");
+}
 
-    // 3. Prefetch 360p screenshots
-    let pb3 = ProgressBar::new(total);
-    pb3.set_style(bar_style(
+fn prefetch_screenshots(candidates: &[CandidateSentence], cfg: &AppConfig) {
+    let pb = ProgressBar::new(candidates.len() as u64);
+    pb.set_style(bar_style(
         " ℹ [3/4] Screenshots 360p (.jpg)       [{bar:35.yellow/blue}] {pos}/{len} ({percent}%)",
     ));
-    candidates_to_process.par_iter().for_each(|cand| {
+    candidates.par_iter().for_each(|cand| {
         let stem = MediaExtractor::card_media_stem(
             &cand.target_word,
             &cand.video_path,
             cand.sentence.start_ms,
             cand.sentence.index,
         );
-        let image_path = cfg.media_dir.join(format!("{}.jpg", stem));
+        let image_path = cfg.media_dir.join(format!("{stem}.jpg"));
         if !image_path.exists() && !cand.video_path.as_os_str().is_empty() {
             let mid_ms = cand.sentence.start_ms
                 + (cand.sentence.end_ms.saturating_sub(cand.sentence.start_ms)) / 2;
@@ -145,8 +143,19 @@ pub async fn preload_batch_media(
                 &image_path,
             );
         }
-        pb3.inc(1);
+        pb.inc(1);
     });
-    pb3.finish();
+    pb.finish();
     println!("\n");
+}
+
+pub async fn preload_batch_media(
+    candidates_to_process: &[CandidateSentence],
+    cfg: &AppConfig,
+    db: &mut Database,
+    http_client: &Arc<reqwest::Client>,
+) {
+    prefetch_definitions(candidates_to_process, cfg, db, http_client).await;
+    prefetch_audio_clips(candidates_to_process, cfg);
+    prefetch_screenshots(candidates_to_process, cfg);
 }

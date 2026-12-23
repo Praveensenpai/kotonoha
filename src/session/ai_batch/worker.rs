@@ -148,6 +148,29 @@ fn push_unique_warning(all_warnings: &mut Vec<String>, warning: String) {
     }
 }
 
+fn merge_chunk_outcome(
+    outcome: Result<Result<ai::BatchAnalysisOutcome>, tokio::task::JoinError>,
+    cfg: &mut AppConfig,
+    last_model_used: &mut String,
+    all_results: &mut Vec<ai::AiAnalysisResult>,
+    all_warnings: &mut Vec<String>,
+) {
+    match outcome {
+        Ok(Ok(mut out)) => {
+            cfg.ai.promote_model(&out.model_used);
+            *last_model_used = out.model_used;
+            all_results.append(&mut out.results);
+            for warning in out.warnings {
+                push_unique_warning(all_warnings, warning);
+            }
+        }
+        Ok(Err(e)) => {
+            push_unique_warning(all_warnings, format!(" ⚠️ AI batch analysis error: {e}"))
+        }
+        Err(e) => push_unique_warning(all_warnings, format!(" ⚠️ AI chunk task error: {e}")),
+    }
+}
+
 async fn collect_chunk_handles(
     handles: Vec<JoinHandle<Result<ai::BatchAnalysisOutcome>>>,
     cfg: &mut AppConfig,
@@ -156,23 +179,13 @@ async fn collect_chunk_handles(
     let mut all_results = Vec::new();
     let mut all_warnings = Vec::new();
     for handle in handles {
-        match handle.await {
-            Ok(Ok(mut outcome)) => {
-                cfg.ai.promote_model(&outcome.model_used);
-                *last_model_used = outcome.model_used;
-                all_results.append(&mut outcome.results);
-                for warning in outcome.warnings {
-                    push_unique_warning(&mut all_warnings, warning);
-                }
-            }
-            Ok(Err(e)) => push_unique_warning(
-                &mut all_warnings,
-                format!(" ⚠️ AI batch analysis error: {e}"),
-            ),
-            Err(e) => {
-                push_unique_warning(&mut all_warnings, format!(" ⚠️ AI chunk task error: {e}"))
-            }
-        }
+        merge_chunk_outcome(
+            handle.await,
+            cfg,
+            last_model_used,
+            &mut all_results,
+            &mut all_warnings,
+        );
     }
     (all_results, all_warnings)
 }

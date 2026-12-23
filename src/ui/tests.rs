@@ -76,75 +76,45 @@ fn test_format_duration() {
 
 #[test]
 fn bundle_picker_omits_paired_video_keeps_subtitle() {
-    // Setup: temp dir with one paired video+subtitle, one unpaired video
+    use super::picker::classify_bundle_source_file;
     let tmp = std::env::temp_dir().join(format!("koto_bundle_pick_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
-
-    // paired episode: both .mkv and .ja.srt exist
-    std::fs::write(tmp.join("Heya Camp - S01E01.mkv"), "").unwrap();
-    std::fs::write(tmp.join("Heya Camp - S01E01.ja.srt"), "").unwrap();
-    // unpaired episode: only .mkv, no subtitle
-    std::fs::write(tmp.join("Heya Camp - S01E02.mkv"), "").unwrap();
-
-    let files: Vec<std::path::PathBuf> = {
-        let mut v: Vec<_> = std::fs::read_dir(&tmp)
-            .unwrap()
-            .flatten()
-            .map(|e| e.path())
-            .collect();
-        v.sort();
-        v
-    };
-
-    use super::picker::classify_bundle_source_file;
-    use super::picker::state::SelectableFile;
-    // Call classify_bundle_source_file directly
-    let items: Vec<SelectableFile> = files
+    for name in [
+        "Heya Camp - S01E01.mkv",
+        "Heya Camp - S01E01.ja.srt",
+        "Heya Camp - S01E02.mkv",
+    ] {
+        std::fs::write(tmp.join(name), "").unwrap();
+    }
+    let mut files: Vec<_> = std::fs::read_dir(&tmp)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    files.sort();
+    let items: Vec<_> = files
         .into_iter()
         .filter_map(classify_bundle_source_file)
         .collect();
-
-    // Should have exactly 2 items: the .ja.srt + the unpaired .mkv (not the paired .mkv)
-    assert_eq!(
-        items.len(),
-        2,
-        "Expected 2 items (1 subtitle + 1 no-sub video), got: {:?}",
-        items
-            .iter()
-            .map(|i| i.path.file_name().unwrap().to_str().unwrap())
-            .collect::<Vec<_>>()
-    );
-
     let names: Vec<&str> = items
         .iter()
         .map(|i| i.path.file_name().unwrap().to_str().unwrap())
         .collect();
-    assert!(
-        names.contains(&"Heya Camp - S01E01.ja.srt"),
-        "Subtitle must be present"
-    );
-    assert!(
-        names.contains(&"Heya Camp - S01E02.mkv"),
-        "Unpaired video must be present"
-    );
-    assert!(
-        !names.contains(&"Heya Camp - S01E01.mkv"),
-        "Paired video must be omitted"
-    );
-
-    // Statuses are correct
+    assert_eq!(names.len(), 2, "Expected 2 items, got: {names:?}");
+    assert!(names.contains(&"Heya Camp - S01E01.ja.srt"));
+    assert!(names.contains(&"Heya Camp - S01E02.mkv"));
+    assert!(!names.contains(&"Heya Camp - S01E01.mkv"));
     let sub_item = items
         .iter()
-        .find(|i| i.path.extension().map(|e| e == "srt").unwrap_or(false))
+        .find(|i| i.path.extension().is_some_and(|e| e == "srt"))
         .unwrap();
     assert_eq!(sub_item.status, SubtitleStatus::HasSub);
     let vid_item = items
         .iter()
-        .find(|i| i.path.extension().map(|e| e == "mkv").unwrap_or(false))
+        .find(|i| i.path.extension().is_some_and(|e| e == "mkv"))
         .unwrap();
     assert_eq!(vid_item.status, SubtitleStatus::NoSub);
-
     let _ = std::fs::remove_dir_all(&tmp);
 }
 

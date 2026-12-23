@@ -45,23 +45,46 @@ enum KeyAction {
     ConfirmReview,
 }
 
+fn handle_search_key(ctrl: &mut ExplorerController<'_>, key: KeyEvent) {
+    match key.code {
+        KeyCode::Enter | KeyCode::Esc => ctrl.search_active = false,
+        KeyCode::Backspace => {
+            ctrl.search.pop();
+            ctrl.selected = 0;
+        }
+        KeyCode::Char(c) => {
+            ctrl.search.push(c);
+            ctrl.selected = 0;
+        }
+        _ => {}
+    }
+}
+
+fn cycle_unknown_selection(ctrl: &mut ExplorerController<'_>, forward: bool) {
+    let Some((_, s_idx, _)) = ctrl.current_sentence_and_word() else {
+        return;
+    };
+    let s = &mut ctrl.sentences[s_idx];
+    if forward {
+        s.selected_unknown = if s.selected_unknown + 1 < s.unknowns.len() {
+            s.selected_unknown + 1
+        } else {
+            0
+        };
+    } else {
+        s.selected_unknown = if s.selected_unknown == 0 {
+            s.unknowns.len().saturating_sub(1)
+        } else {
+            s.selected_unknown - 1
+        };
+    }
+}
+
 fn handle_key_press(ctrl: &mut ExplorerController<'_>, key: KeyEvent) -> KeyAction {
     if ctrl.search_active {
-        match key.code {
-            KeyCode::Enter | KeyCode::Esc => ctrl.search_active = false,
-            KeyCode::Backspace => {
-                ctrl.search.pop();
-                ctrl.selected = 0;
-            }
-            KeyCode::Char(c) => {
-                ctrl.search.push(c);
-                ctrl.selected = 0;
-            }
-            _ => {}
-        }
+        handle_search_key(ctrl, key);
         return KeyAction::Continue;
     }
-
     let visible_len = ctrl.visible_indices().len();
     match key.code {
         KeyCode::Up => {
@@ -69,12 +92,10 @@ fn handle_key_press(ctrl: &mut ExplorerController<'_>, key: KeyEvent) -> KeyActi
             ctrl.pending_audio = true;
             ctrl.last_scroll_time = Instant::now();
         }
-        KeyCode::Down | KeyCode::Char('j') => {
-            if ctrl.selected + 1 < visible_len {
-                ctrl.selected += 1;
-                ctrl.pending_audio = true;
-                ctrl.last_scroll_time = Instant::now();
-            }
+        KeyCode::Down | KeyCode::Char('j') if ctrl.selected + 1 < visible_len => {
+            ctrl.selected += 1;
+            ctrl.pending_audio = true;
+            ctrl.last_scroll_time = Instant::now();
         }
         KeyCode::Left | KeyCode::Char('h') => {
             if let Some((_, s_idx, _)) = ctrl.current_sentence_and_word() {
@@ -82,39 +103,19 @@ fn handle_key_press(ctrl: &mut ExplorerController<'_>, key: KeyEvent) -> KeyActi
                 s.selected_unknown = s.selected_unknown.saturating_sub(1);
             }
         }
-        KeyCode::Right | KeyCode::Char('l') | KeyCode::Tab => {
-            if let Some((_, s_idx, _)) = ctrl.current_sentence_and_word() {
-                let s = &mut ctrl.sentences[s_idx];
-                if s.selected_unknown + 1 < s.unknowns.len() {
-                    s.selected_unknown += 1;
-                } else {
-                    s.selected_unknown = 0;
-                }
-            }
-        }
-        KeyCode::BackTab => {
-            if let Some((_, s_idx, _)) = ctrl.current_sentence_and_word() {
-                let s = &mut ctrl.sentences[s_idx];
-                if s.selected_unknown == 0 {
-                    s.selected_unknown = s.unknowns.len().saturating_sub(1);
-                } else {
-                    s.selected_unknown -= 1;
-                }
-            }
-        }
+        KeyCode::Right | KeyCode::Char('l') | KeyCode::Tab => cycle_unknown_selection(ctrl, true),
+        KeyCode::BackTab => cycle_unknown_selection(ctrl, false),
         KeyCode::Char(' ') | KeyCode::Char('x') => ctrl.toggle_selection(),
         KeyCode::Char('X') => ctrl.toggle_all_in_current_sentence(),
         KeyCode::Char('C') => ctrl.clear_selection(),
         KeyCode::Char('a') => {
             ctrl.auto_play = !ctrl.auto_play;
-            ctrl.set_status(format!(
-                "Auto-Play {}",
-                if ctrl.auto_play {
-                    "Enabled"
-                } else {
-                    "Disabled"
-                }
-            ));
+            let state = if ctrl.auto_play {
+                "Enabled"
+            } else {
+                "Disabled"
+            };
+            ctrl.set_status(format!("Auto-Play {state}"));
         }
         KeyCode::Char('r') => ctrl.trigger_audio_for_current(),
         KeyCode::Char('s') => {
@@ -155,86 +156,81 @@ async fn handle_action_shortcut(ctrl: &mut ExplorerController<'_>, key: KeyEvent
     Ok(false)
 }
 
+fn tick_explorer_audio(ctrl: &mut ExplorerController<'_>) {
+    if ctrl
+        .audio_child
+        .as_mut()
+        .is_some_and(|c| c.try_wait().ok().flatten().is_some())
+    {
+        ctrl.audio_child = None;
+        ctrl.playing_row = None;
+    }
+    if ctrl.auto_play
+        && ctrl.pending_audio
+        && ctrl.last_scroll_time.elapsed() >= Duration::from_millis(150)
+    {
+        ctrl.trigger_audio_for_current();
+    }
+}
+
+fn draw_explorer_frame(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    ctrl: &mut ExplorerController<'_>,
+) -> Result<()> {
+    let visible = ctrl.visible_indices();
+    ctrl.selected = ctrl.selected.min(visible.len().saturating_sub(1));
+    let stats = calculate_stats(&ctrl.sentences);
+    let active_dict = ctrl
+        .current_sentence_and_word()
+        .and_then(|(_, _, w)| ctrl.cached_dict.get(&w));
+    let status_message = ctrl
+        .status_msg
+        .as_ref()
+        .and_then(|(msg, expires)| (Instant::now() < *expires).then_some(msg.as_str()));
+    terminal.draw(|f| {
+        render_explorer(
+            f,
+            RenderExplorerContext {
+                sentences: &ctrl.sentences,
+                visible_indices: &visible,
+                selected: ctrl.selected,
+                stats: &stats,
+                sort_order: ctrl.sort_order,
+                tier_filter: ctrl.tier_filter,
+                search: &ctrl.search,
+                search_active: ctrl.search_active,
+                auto_play: ctrl.auto_play,
+                playing_row: ctrl.playing_row,
+                loading_until: ctrl.loading_until,
+                active_dict,
+                selected_cards: &ctrl.selected_cards,
+                status_message,
+            },
+        );
+    })?;
+    Ok(())
+}
+
 pub async fn run_explorer(p: ExplorerParams<'_>) -> Result<Vec<crate::miner::CandidateSentence>> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
-    let backend = CrosstermBackend::new(stdout);
-    let mut terminal = Terminal::new(backend)?;
-
+    let mut terminal = Terminal::new(CrosstermBackend::new(stdout))?;
     let mut ctrl = ExplorerController::new(p);
 
     let should_review = loop {
-        if ctrl
-            .audio_child
-            .as_mut()
-            .is_some_and(|c| c.try_wait().ok().flatten().is_some())
-        {
-            ctrl.audio_child = None;
-            ctrl.playing_row = None;
-        }
-
-        if ctrl.auto_play
-            && ctrl.pending_audio
-            && ctrl.last_scroll_time.elapsed() >= Duration::from_millis(150)
-        {
-            ctrl.trigger_audio_for_current();
-        }
-
+        tick_explorer_audio(&mut ctrl);
         ctrl.ensure_active_word_cached().await;
-
-        let visible = ctrl.visible_indices();
-        ctrl.selected = ctrl.selected.min(visible.len().saturating_sub(1));
-        let stats = calculate_stats(&ctrl.sentences);
-
-        let active_dict = ctrl
-            .current_sentence_and_word()
-            .and_then(|(_, _, w)| ctrl.cached_dict.get(&w));
-
-        let status_text = ctrl.status_msg.as_ref().and_then(|(msg, expires)| {
-            if Instant::now() < *expires {
-                Some(msg.as_str())
-            } else {
-                None
-            }
-        });
-
-        terminal.draw(|f| {
-            render_explorer(
-                f,
-                RenderExplorerContext {
-                    sentences: &ctrl.sentences,
-                    visible_indices: &visible,
-                    selected: ctrl.selected,
-                    stats: &stats,
-                    sort_order: ctrl.sort_order,
-                    tier_filter: ctrl.tier_filter,
-                    search: &ctrl.search,
-                    search_active: ctrl.search_active,
-                    auto_play: ctrl.auto_play,
-                    playing_row: ctrl.playing_row,
-                    loading_until: ctrl.loading_until,
-                    active_dict,
-                    selected_cards: &ctrl.selected_cards,
-                    status_message: status_text,
-                },
-            );
-        })?;
-
+        draw_explorer_frame(&mut terminal, &mut ctrl)?;
         if !event::poll(Duration::from_millis(50))? {
             continue;
         }
         let Event::Key(key) = event::read()? else {
             continue;
         };
-        if key.kind != KeyEventKind::Press {
+        if key.kind != KeyEventKind::Press || handle_action_shortcut(&mut ctrl, key).await? {
             continue;
         }
-
-        if handle_action_shortcut(&mut ctrl, key).await? {
-            continue;
-        }
-
         match handle_key_press(&mut ctrl, key) {
             KeyAction::Continue => {}
             KeyAction::Quit => break false,
@@ -245,14 +241,12 @@ pub async fn run_explorer(p: ExplorerParams<'_>) -> Result<Vec<crate::miner::Can
     if let Some(mut child) = ctrl.audio_child.take() {
         let _ = child.kill();
     }
-
     let _ = disable_raw_mode();
     let _ = execute!(terminal.backend_mut(), LeaveAlternateScreen);
     let _ = terminal.show_cursor();
-
-    if should_review {
-        Ok(ctrl.build_selected_candidates())
+    Ok(if should_review {
+        ctrl.build_selected_candidates()
     } else {
-        Ok(Vec::new())
-    }
+        Vec::new()
+    })
 }

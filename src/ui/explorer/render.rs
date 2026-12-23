@@ -215,70 +215,71 @@ fn build_word_span(surface: &str, is_active: bool, is_card_selected: bool) -> Sp
     Span::styled(text, style)
 }
 
+fn push_highlighted_sentence_spans(
+    spans: &mut Vec<Span<'static>>,
+    s: &ExplorerSentence,
+    is_selected: bool,
+    selected_cards: &std::collections::HashSet<(usize, String)>,
+) {
+    let text = &s.sentence.text;
+    let mut cursor = 0;
+    for (u_idx, u) in s.unknowns.iter().enumerate() {
+        let Some(pos) = text[cursor..].find(&u.surface) else {
+            continue;
+        };
+        let abs_pos = cursor + pos;
+        if abs_pos > cursor {
+            spans.push(Span::raw(text[cursor..abs_pos].to_string()));
+        }
+        let is_active = is_selected && u_idx == s.selected_unknown;
+        let is_card_sel = selected_cards.contains(&(s.uid, u.dictionary_form.clone()));
+        spans.push(build_word_span(&u.surface, is_active, is_card_sel));
+        cursor = abs_pos + u.surface.len();
+    }
+    if cursor < text.len() {
+        spans.push(Span::raw(text[cursor..].to_string()));
+    }
+}
+
 fn build_sentence_line(
     s: &ExplorerSentence,
     is_selected: bool,
     is_playing: bool,
     selected_cards: &std::collections::HashSet<(usize, String)>,
 ) -> Line<'static> {
-    let mut spans = Vec::new();
-    let (prefix, prefix_style) = if is_playing {
-        (
-            "▶ ",
-            TuiStyle::default()
-                .fg(Color::LightGreen)
-                .add_modifier(Modifier::BOLD),
-        )
+    let (prefix, prefix_color) = if is_playing {
+        ("▶ ", Some(Color::LightGreen))
     } else if is_selected {
-        (
-            "› ",
-            TuiStyle::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        )
+        ("› ", Some(Color::Cyan))
     } else {
-        ("  ", TuiStyle::default())
+        ("  ", None)
     };
-    spans.push(Span::styled(prefix, prefix_style));
-    spans.push(build_checkbox_span(s, selected_cards));
-
+    let prefix_style = prefix_color
+        .map(|c| TuiStyle::default().fg(c).add_modifier(Modifier::BOLD))
+        .unwrap_or_default();
     let (tier_str, tier_color) = match s.tier {
         Tier::I0 => ("[i+0] ", Color::Cyan),
         Tier::I1 => ("[i+1]★", Color::LightGreen),
         Tier::I2 => ("[i+2] ", Color::Yellow),
         Tier::I3Plus => ("[i+3+]", Color::LightRed),
     };
-    spans.push(Span::styled(
-        tier_str,
-        TuiStyle::default()
-            .fg(tier_color)
-            .add_modifier(Modifier::BOLD),
-    ));
-    spans.push(Span::raw(" "));
-    spans.push(Span::styled(
-        format_timestamp(s.sentence.start_ms),
-        TuiStyle::default().fg(Color::DarkGray),
-    ));
-    spans.push(Span::raw("  "));
-
-    let text = &s.sentence.text;
-    let mut cursor = 0;
-    for (u_idx, u) in s.unknowns.iter().enumerate() {
-        if let Some(pos) = text[cursor..].find(&u.surface) {
-            let abs_pos = cursor + pos;
-            if abs_pos > cursor {
-                spans.push(Span::raw(text[cursor..abs_pos].to_string()));
-            }
-            let is_active = is_selected && u_idx == s.selected_unknown;
-            let is_card_sel = selected_cards.contains(&(s.uid, u.dictionary_form.clone()));
-            spans.push(build_word_span(&u.surface, is_active, is_card_sel));
-            cursor = abs_pos + u.surface.len();
-        }
-    }
-    if cursor < text.len() {
-        spans.push(Span::raw(text[cursor..].to_string()));
-    }
-
+    let mut spans = vec![
+        Span::styled(prefix, prefix_style),
+        build_checkbox_span(s, selected_cards),
+        Span::styled(
+            tier_str,
+            TuiStyle::default()
+                .fg(tier_color)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(" "),
+        Span::styled(
+            format_timestamp(s.sentence.start_ms),
+            TuiStyle::default().fg(Color::DarkGray),
+        ),
+        Span::raw("  "),
+    ];
+    push_highlighted_sentence_spans(&mut spans, s, is_selected, selected_cards);
     Line::from(spans)
 }
 

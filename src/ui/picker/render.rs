@@ -151,70 +151,56 @@ fn format_short_path(path: &std::path::Path) -> (String, String) {
     }
 }
 
+fn status_badge_span(status: super::state::SubtitleStatus) -> Span<'static> {
+    let (label, color) = match status {
+        super::state::SubtitleStatus::HasSub => ("[✓ SUB]     ", Color::LightGreen),
+        super::state::SubtitleStatus::Bundle => ("📦 [BUNDLE] ", Color::Yellow),
+        super::state::SubtitleStatus::NoSub => ("[NO SUB]   ", Color::DarkGray),
+    };
+    Span::styled(
+        label,
+        Style::default().fg(color).add_modifier(Modifier::BOLD),
+    )
+}
+
 fn build_file_line(
     item: &SelectableFile,
     is_cursor: bool,
     is_checked: bool,
     multi: bool,
 ) -> Line<'static> {
-    let mut spans = Vec::new();
-
-    if is_cursor {
-        spans.push(Span::styled(
+    let cursor_span = if is_cursor {
+        Span::styled(
             "> ",
             Style::default()
                 .fg(Color::Cyan)
                 .add_modifier(Modifier::BOLD),
-        ));
+        )
     } else {
-        spans.push(Span::raw("  "));
-    }
-
+        Span::raw("  ")
+    };
+    let mut spans = vec![cursor_span];
     if multi {
-        if is_checked {
-            spans.push(Span::styled(
+        let (box_txt, box_style) = if is_checked {
+            (
                 "[x] ",
                 Style::default()
                     .fg(Color::LightGreen)
                     .add_modifier(Modifier::BOLD),
-            ));
+            )
         } else {
-            spans.push(Span::styled("[ ] ", Style::default().fg(Color::DarkGray)));
-        }
+            ("[ ] ", Style::default().fg(Color::DarkGray))
+        };
+        spans.push(Span::styled(box_txt, box_style));
     }
-
-    match item.status {
-        super::state::SubtitleStatus::HasSub => {
-            spans.push(Span::styled(
-                "[✓ SUB]     ",
-                Style::default()
-                    .fg(Color::LightGreen)
-                    .add_modifier(Modifier::BOLD),
-            ));
-        }
-        super::state::SubtitleStatus::Bundle => {
-            spans.push(Span::styled(
-                "📦 [BUNDLE] ",
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
-            ));
-        }
-        super::state::SubtitleStatus::NoSub => {
-            spans.push(Span::styled(
-                "[NO SUB]   ",
-                Style::default().fg(Color::DarkGray),
-            ));
-        }
-    }
+    spans.push(status_badge_span(item.status));
 
     let (dir_part, file_part) = format_short_path(&item.path);
-    let dir_style = if is_cursor {
-        Style::default().fg(Color::Cyan)
+    let dir_color = if is_cursor {
+        Color::Cyan
     } else {
-        Style::default().fg(Color::DarkGray)
+        Color::DarkGray
     };
-
     let file_style = if is_cursor {
         Style::default()
             .fg(Color::White)
@@ -228,8 +214,7 @@ fn build_file_line(
     } else {
         Style::default().fg(Color::White)
     };
-
-    spans.push(Span::styled(dir_part, dir_style));
+    spans.push(Span::styled(dir_part, Style::default().fg(dir_color)));
     spans.push(Span::styled(file_part, file_style));
 
     let mut line = Line::from(spans);
@@ -239,98 +224,38 @@ fn build_file_line(
     line
 }
 
+fn push_key_hint(
+    spans: &mut Vec<Span<'static>>,
+    key: &'static str,
+    label: &'static str,
+    color: Color,
+) {
+    spans.push(Span::styled(
+        key,
+        Style::default().fg(color).add_modifier(Modifier::BOLD),
+    ));
+    spans.push(Span::raw(label));
+}
+
 fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &FileSelectorState) {
-    let help_spans = if state.multi {
-        vec![
-            Span::styled(
-                " [Tab] ",
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Select  "),
-            Span::styled(
-                " [Shift+Tab] ",
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Select Prev  "),
-            Span::styled(
-                " [↑/↓] ",
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Move  "),
-            Span::styled(
-                " [Ctrl+F] ",
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Category  "),
-            Span::styled(
-                " [Ctrl+A] ",
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("All  "),
-            Span::styled(
-                " [Ctrl+D] ",
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Clear  "),
-            Span::styled(
-                " [Enter] ",
-                Style::default()
-                    .fg(Color::LightGreen)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Confirm  "),
-            Span::styled(
-                " [Esc] ",
-                Style::default()
-                    .fg(Color::LightRed)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Cancel"),
-        ]
-    } else {
-        vec![
-            Span::styled(
-                " [↑/↓] ",
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Move  "),
-            Span::styled(
-                " [Ctrl+F] ",
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Category  "),
-            Span::styled(
-                " [Enter] ",
-                Style::default()
-                    .fg(Color::LightGreen)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Confirm  "),
-            Span::styled(
-                " [Esc] ",
-                Style::default()
-                    .fg(Color::LightRed)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("Cancel"),
-        ]
-    };
+    let mut help_spans = Vec::new();
+    if state.multi {
+        push_key_hint(&mut help_spans, " [Tab] ", "Select  ", Color::Cyan);
+        push_key_hint(
+            &mut help_spans,
+            " [Shift+Tab] ",
+            "Select Prev  ",
+            Color::Cyan,
+        );
+    }
+    push_key_hint(&mut help_spans, " [↑/↓] ", "Move  ", Color::Cyan);
+    push_key_hint(&mut help_spans, " [Ctrl+F] ", "Category  ", Color::Cyan);
+    if state.multi {
+        push_key_hint(&mut help_spans, " [Ctrl+A] ", "All  ", Color::Cyan);
+        push_key_hint(&mut help_spans, " [Ctrl+D] ", "Clear  ", Color::Cyan);
+    }
+    push_key_hint(&mut help_spans, " [Enter] ", "Confirm  ", Color::LightGreen);
+    push_key_hint(&mut help_spans, " [Esc] ", "Cancel", Color::LightRed);
 
     let block = Block::default()
         .borders(Borders::ALL)
