@@ -15,7 +15,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 
 ## 3. Module & Interface Skeleton
 
-### `src/ai/agy.rs` (Role: general, Lines: 111)
+### `src/ai/agy.rs` (Role: general, Lines: 132)
 - **Responsibility**: Core general logic in src/ai/agy.rs
 - **Imports**: use anyhow :: { bail , Context , Result } , use std :: process :: Stdio , use std :: time :: Duration , use tokio :: process :: Command , use super :: prompt :: build_batch_prompt , use super :: { format_timeout , parse_analysis_results , BatchAnalysisOutcome , CardBatchInput } 
 - **Types & Enums**:
@@ -40,7 +40,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn analyze_batch_internal (client : & reqwest :: Client , opts : & GeminiRequestOptions < '_ > , cards : & [CardBatchInput < '_ >] ,) -> Result < BatchAnalysisOutcome >
   ```
 
-### `src/ai/opencode.rs` (Role: general, Lines: 129)
+### `src/ai/opencode.rs` (Role: general, Lines: 162)
 - **Responsibility**: Core general logic in src/ai/opencode.rs
 - **Imports**: use anyhow :: { bail , Context , Result } , use std :: process :: Stdio , use std :: time :: Duration , use tokio :: process :: Command , use super :: prompt :: build_batch_prompt , use super :: { format_timeout , parse_analysis_results , BatchAnalysisOutcome , CardBatchInput } 
 - **Types & Enums**:
@@ -56,7 +56,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/ai/prompt.rs
 - **Imports**: use super :: CardBatchInput 
 
-### `src/ai/tests.rs` (Role: general, Lines: 390)
+### `src/ai/tests.rs` (Role: general, Lines: 396)
 - **Responsibility**: Core general logic in src/ai/tests.rs
 - **Imports**: use super :: build_prompt , use tokio :: io :: { AsyncReadExt , AsyncWriteExt } 
 
@@ -64,7 +64,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/ai/timeout_tests.rs
 - **Imports**: use std :: time :: Duration , use tokio :: io :: { AsyncReadExt , AsyncWriteExt } , use super :: { CardBatchInput , GeminiAiService , GeminiRequestOptions } 
 
-### `src/ai.rs` (Role: general, Lines: 267)
+### `src/ai.rs` (Role: general, Lines: 297)
 - **Responsibility**: Core general logic in src/ai.rs
 - **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , use std :: time :: Duration , use agy :: AgyAiService , # [cfg (test)] use gemini :: parse_gemini_response , pub use gemini :: { GeminiAiService , GeminiRequestOptions } , use opencode :: OpenCodeAiService , # [cfg (test)] use prompt :: build_prompt , use prompt :: clean_json_text 
 - **Types & Enums**:
@@ -84,7 +84,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn build_model_rotation (primary : & str , fallbacks : & [String]) -> Vec < String >
   ```
 
-### `src/anki/client.rs` (Role: cli, Lines: 145)
+### `src/anki/client.rs` (Role: cli, Lines: 161)
 - **Responsibility**: Core cli logic in src/anki/client.rs
 - **Imports**: use anyhow :: Result , use base64 :: engine :: general_purpose :: STANDARD as BASE64 , use base64 :: Engine , use std :: path :: Path , use super :: formatter :: anki_search_text 
 - **Public Functions & Signatures**:
@@ -110,7 +110,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn format_sentence_translation_for_anki (natural : Option < & str > , literal : Option < & str > ,) -> String
   ```
 
-### `src/anki/sync.rs` (Role: general, Lines: 395)
+### `src/anki/sync.rs` (Role: general, Lines: 399)
 - **Responsibility**: Core general logic in src/anki/sync.rs
 - **Imports**: use std :: time :: Duration , use anyhow :: Result , use indicatif :: { ProgressBar , ProgressStyle } , use crate :: config :: AppConfig , use crate :: db :: { Database , MinedCard } , use crate :: nlp :: JapaneseTokenizer , use super :: client :: { anki_connected , anki_request , find_existing_anki_note , upload_anki_media } , use super :: formatter :: { format_definition_for_anki , format_sentence_translation_for_anki , pitch_pattern , sentence_with_furigana , } 
 - **Public Functions & Signatures**:
@@ -118,7 +118,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn sync_to_anki (cfg : & AppConfig , db : & Database) -> Result < () >
   ```
 
-### `src/anki/tests.rs` (Role: general, Lines: 144)
+### `src/anki/tests.rs` (Role: general, Lines: 161)
 - **Responsibility**: Core general logic in src/anki/tests.rs
 - **Imports**: use super :: client :: * , use super :: formatter :: * , use super :: sync :: { validate_model_fields , SyncOutcome , SyncStats } 
 
@@ -140,7 +140,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn print_bundle_summary (final_output : & Path , video_path : & Path , durations : BundleDurations)
   ```
 
-### `src/bundle/create.rs` (Role: general, Lines: 312)
+### `src/bundle/create.rs` (Role: general, Lines: 313)
 - **Responsibility**: Core general logic in src/bundle/create.rs
 - **Imports**: use anyhow :: { Context , Result } , use console :: style , use indicatif :: { ProgressBar , ProgressStyle } , use std :: path :: { Path , PathBuf } , use std :: process :: { Command , Stdio } , use std :: time :: { Duration , Instant } , use crate :: srt :: { parse_subtitle , SubtitleSentence } , use crate :: ui :: format_duration , use super :: archive :: { find_matching_bundle , package_bundle_archive , print_bundle_summary , BundleDurations , } , use super :: destination :: resolve_bundle_destination , use super :: fingerprint :: { compute_subtitle_fingerprint , compute_video_fingerprint } , use super :: { BundleManifest , CreateBundleOptions } 
 - **Public Functions & Signatures**:
@@ -338,7 +338,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn handle_cli_flag (arg : & str) -> Result < bool >
   ```
 
-### `src/config/ai.rs` (Role: general, Lines: 183)
+### `src/config/ai.rs` (Role: general, Lines: 228)
 - **Responsibility**: Core general logic in src/config/ai.rs
 - **Imports**: use serde :: { Deserialize , Serialize } 
 - **Types & Enums**:
@@ -414,11 +414,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn query_offline_terms (& self , word : & str , exact_only : bool ,) -> Result < Vec < crate :: dict :: LookupResult > >
   ```
 
-### `src/db/cards/tests.rs` (Role: general, Lines: 70)
+### `src/db/cards/tests.rs` (Role: general, Lines: 68)
 - **Responsibility**: Core general logic in src/db/cards/tests.rs
 - **Imports**: use std :: path :: PathBuf , use super :: * 
 
-### `src/db/cards.rs` (Role: general, Lines: 174)
+### `src/db/cards.rs` (Role: general, Lines: 164)
 - **Responsibility**: Core general logic in src/db/cards.rs
 - **Imports**: use anyhow :: Result , use sea_orm :: { ActiveModelTrait , ColumnTrait , EntityTrait , QueryFilter , QueryOrder , Set } , use std :: collections :: HashSet , use std :: path :: PathBuf , use super :: entities :: * , use super :: Database 
 - **Types & Enums**:
@@ -431,7 +431,6 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn save_mined_card (& self , params : SaveMinedCardParams < '_ >) -> Result < i64 >
   async fn get_cards_pending_anki_sync (& self) -> Result < Vec < (MinedCard , Option < i64 >) > >
   async fn has_mined_cards (& self) -> Result < bool >
-  async fn get_unsynced_mined_cards (& self) -> Result < Vec < MinedCard > >
   async fn get_cards_missing_translations (& self) -> Result < Vec < MinedCard > >
   async fn update_card_translations (& self , card_id : i64 , english_natural : Option < & str > , english_literal : Option < & str > ,) -> Result < () >
   async fn mark_mined_card_synced (& self , card_id : i64 , anki_note_id : i64) -> Result < () >
@@ -824,7 +823,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn remove_entries (path : & Path , indices_to_remove : & [usize]) -> Result < () >
   ```
 
-### `src/session/ai_batch/tests.rs` (Role: general, Lines: 206)
+### `src/session/ai_batch/tests.rs` (Role: general, Lines: 265)
 - **Responsibility**: Core general logic in src/session/ai_batch/tests.rs
 - **Imports**: use std :: path :: PathBuf , use std :: sync :: Arc , use std :: time :: { Duration , Instant } , use super :: { collect_ai_results , finalize_or_abort_prefetched , prepare_ai_batch_background , waiter :: { classify_wait_key , WaitKeyAction } , AiBatchPreparation , AiCollectOutcome , } , use crate :: ai :: { AiAnalysisResult , BatchAnalysisOutcome } , use crate :: config :: AppConfig , use crate :: db :: { Database , GetCachedAiParams } , use crate :: miner :: CandidateSentence , use crate :: srt :: SubtitleSentence , use crossterm :: event :: { KeyCode , KeyModifiers } 
 
@@ -852,7 +851,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn collect_ai_results (prep : AiBatchPreparation , candidates : & [CandidateSentence] , cfg : & mut AppConfig , db : & Database ,) -> AiCollectOutcome
   ```
 
-### `src/session/card_actions.rs` (Role: general, Lines: 189)
+### `src/session/card_actions.rs` (Role: general, Lines: 184)
 - **Responsibility**: Core general logic in src/session/card_actions.rs
 - **Imports**: use anyhow :: Result , use std :: path :: Path , use std :: sync :: Arc , use crate :: ai :: AiAnalysisResult , use crate :: config :: AppConfig , use crate :: db :: { Database , SaveMinedCardParams } , use crate :: dict :: { self , DictionaryService , LookupLimits , LookupResult } , use crate :: media :: MediaExtractor , use crate :: miner :: CandidateSentence , use crate :: ui :: card_dashboard :: { DashboardAction , DashboardParams } , use crate :: ui :: TerminalUi 
 - **Types & Enums**:
@@ -865,7 +864,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn handle_card_interaction (mut ctx : CardActionContext < '_ >) -> Result < CardActionResult >
   ```
 
-### `src/session/media_preload.rs` (Role: general, Lines: 154)
+### `src/session/media_preload.rs` (Role: general, Lines: 152)
 - **Responsibility**: Core general logic in src/session/media_preload.rs
 - **Imports**: use indicatif :: { ProgressBar , ProgressStyle } , use rayon :: prelude :: * , use std :: sync :: Arc , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , DictionaryService } , use crate :: media :: MediaExtractor , use crate :: miner :: CandidateSentence 
 - **Public Functions & Signatures**:
@@ -1015,7 +1014,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn run_card_dashboard (mut p : DashboardParams < '_ >) -> Result < DashboardAction >
   ```
 
-### `src/ui/config_menu/ai.rs` (Role: tui, Lines: 44)
+### `src/ui/config_menu/ai.rs` (Role: tui, Lines: 96)
 - **Responsibility**: Core tui logic in src/ui/config_menu/ai.rs
 - **Imports**: use console :: Style , use crate :: config :: AppConfig 
 
@@ -1138,7 +1137,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn print_banner ()
   ```
 
-### `src/ui/inspector.rs` (Role: tui, Lines: 379)
+### `src/ui/inspector.rs` (Role: tui, Lines: 390)
 - **Responsibility**: Core tui logic in src/ui/inspector.rs
 - **Imports**: use anyhow :: Result , use crossterm :: { event :: { self , Event , KeyCode , KeyEventKind } , execute , terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen } , } , use ratatui :: { backend :: CrosstermBackend , layout :: { Constraint , Direction , Layout , Position } , style :: { Color , Modifier , Style as TuiStyle } , text :: { Line , Span } , widgets :: { Block , Borders , List , ListItem , Paragraph } , Terminal , } , use std :: io , use std :: path :: Path , use std :: time :: { Duration , Instant } , use crate :: ui :: format_timestamp , use crate :: ui :: helpers :: visual_width 
 - **Types & Enums**:
@@ -1192,7 +1191,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn build_result (self) -> Vec < PathBuf >
   ```
 
-### `src/ui/picker.rs` (Role: tui, Lines: 305)
+### `src/ui/picker.rs` (Role: tui, Lines: 303)
 - **Responsibility**: Core tui logic in src/ui/picker.rs
 - **Imports**: use anyhow :: Result , use indicatif :: { ProgressBar , ProgressStyle } , use inquire :: Text , use std :: path :: { Path , PathBuf } , use walkdir :: WalkDir , pub use selector :: run_file_selector , pub use state :: { SelectableFile , SubtitleStatus } , use super :: helpers :: natural_cmp 
 - **Public Functions & Signatures**:
@@ -1270,9 +1269,10 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 3. **Persistence / I/O**: Domain logic calls infra for disk/terminal I/O.
 4. **Exit**: Graceful termination with standard exit codes.
 
-## 5. Verification Commands
+## 5. Build, Test & Lint Gates (Not Runtime Verification)
 ```bash
 cargo build --release --target x86_64-unknown-linux-gnu
 cargo test --all-targets
 cargo clippy --all-targets -- -D warnings && cargo fmt --check
+# Gates only; verify changed behavior by running the app/binary/UI.
 ```

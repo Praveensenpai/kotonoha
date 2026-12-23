@@ -248,7 +248,7 @@ async fn main() -> Result<()> {
     let http_client = ai::build_http_client();
 
     let anki_connected = anki::anki_connected(&cfg.anki.connect_url).await;
-    let unsynced = db.get_unsynced_mined_cards().await.unwrap_or_default();
+    let unsynced = db.get_cards_pending_anki_sync().await.unwrap_or_default();
     print_service_status(&cfg, anki_connected, unsynced.len());
 
     clean_cache_if_needed(&cfg, &db).await;

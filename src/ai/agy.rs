@@ -45,15 +45,12 @@ impl AgyAiService {
             .context("Failed to execute `agy` CLI")?;
 
         let stdout = String::from_utf8_lossy(&output.stdout);
-        let text = extract_agy_text(&stdout)?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
         if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            bail!(
-                "AGY exited with status {}: {}",
-                output.status,
-                stderr.trim()
-            );
+            let detail = format_agy_failure_detail(&stdout, &stderr);
+            bail!("AGY exited with status {}: {}", output.status, detail);
         }
+        let text = extract_agy_text(&stdout)?;
 
         let results = parse_analysis_results(&text)
             .with_context(|| format!("AGY returned invalid JSON for model {model}"))?;
@@ -63,6 +60,17 @@ impl AgyAiService {
             warnings,
         })
     }
+}
+
+pub(super) fn format_agy_failure_detail(stdout: &str, stderr: &str) -> String {
+    let trimmed_err = stderr.trim();
+    if !trimmed_err.is_empty() {
+        return trimmed_err.to_string();
+    }
+    extract_agy_text(stdout)
+        .err()
+        .map(|err| err.to_string())
+        .unwrap_or_else(|| "unknown error".to_string())
 }
 
 pub(super) fn extract_agy_text(stdout: &str) -> Result<String> {
@@ -107,5 +115,18 @@ mod tests {
     fn fails_on_empty_stdout() {
         let err = extract_agy_text("   ").expect_err("should fail on empty output");
         assert!(err.to_string().contains("empty output"));
+    }
+
+    #[test]
+    fn failure_detail_prefers_stderr_over_empty_stdout() {
+        let detail = super::format_agy_failure_detail("", "auth expired\n");
+        assert_eq!(detail, "auth expired");
+    }
+
+    #[test]
+    fn failure_detail_falls_back_to_stdout_error_json() {
+        let raw = r#"{"status":"error","response":"","error":"rate limited"}"#;
+        let detail = super::format_agy_failure_detail(raw, "  ");
+        assert!(detail.contains("rate limited"));
     }
 }

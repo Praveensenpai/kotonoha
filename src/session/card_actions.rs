@@ -180,10 +180,5 @@ async fn save_card_on_mine(
         })
         .await?;
 
-    let _ = ctx
-        .db
-        .add_known_words_with_source(std::slice::from_ref(&ctx.cand.target_word), "mined")
-        .await;
-
     Ok(())
 }

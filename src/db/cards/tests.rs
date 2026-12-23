@@ -45,7 +45,6 @@ async fn test_pending_anki_sync_tracks_new_and_changed_cards_only() {
     db.mark_mined_card_synced(second, 102).await.unwrap();
     db.mark_mined_card_synced(third, 103).await.unwrap();
     assert!(db.get_cards_pending_anki_sync().await.unwrap().is_empty());
-    assert!(db.get_unsynced_mined_cards().await.unwrap().is_empty());
 
     db.update_card_translations(second, Some("Second line."), None)
         .await
@@ -58,7 +57,6 @@ async fn test_pending_anki_sync_tracks_new_and_changed_cards_only() {
         Some("Second line.")
     );
     assert_eq!(pending[0].1, Some(102));
-    assert!(db.get_unsynced_mined_cards().await.unwrap().is_empty());
 
     db.mark_mined_card_synced(second, 102).await.unwrap();
     assert!(db.get_cards_pending_anki_sync().await.unwrap().is_empty());

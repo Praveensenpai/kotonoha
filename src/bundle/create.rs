@@ -18,11 +18,11 @@ use super::{BundleManifest, CreateBundleOptions};
 fn compress_bundle_audio(video_path: &Path, audio_dest: &Path) -> Result<Duration> {
     let start = Instant::now();
     let pb = ProgressBar::new_spinner();
-    pb.set_style(
-        ProgressStyle::default_spinner()
-            .template(" {spinner:.green} [1/3] Compressing audio track (.opus @ 64kbps)...")
-            .unwrap(),
-    );
+    if let Ok(style) = ProgressStyle::default_spinner()
+        .template(" {spinner:.green} [1/3] Compressing audio track (.opus @ 64kbps)...")
+    {
+        pb.set_style(style);
+    }
     pb.enable_steady_tick(Duration::from_millis(80));
 
     let status = Command::new("ffmpeg")
@@ -66,12 +66,13 @@ fn extract_bundle_screenshots_step(
 ) -> Result<Duration> {
     let start = Instant::now();
     let pb = ProgressBar::new(sentences.len() as u64);
-    pb.set_style(
-        ProgressStyle::default_bar()
-            .template(" ℹ [2/3] Extracting 360p screenshots [{bar:35.yellow/blue}] {pos}/{len} ({percent}%)")
-            .unwrap()
-            .progress_chars("█▓▒░"),
-    );
+    let bar_style = ProgressStyle::default_bar()
+        .template(
+            " ℹ [2/3] Extracting 360p screenshots [{bar:35.yellow/blue}] {pos}/{len} ({percent}%)",
+        )
+        .unwrap_or_else(|_| ProgressStyle::default_bar())
+        .progress_chars("█▓▒░");
+    pb.set_style(bar_style);
 
     super::screenshots::extract_bundle_screenshots(video_path, sentences, dest_dir, &pb)?;
     let dur = start.elapsed();

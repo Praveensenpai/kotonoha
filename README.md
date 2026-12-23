@@ -98,7 +98,8 @@ kotonoha --bundle "Heya Camp - 01.mkv"
 
 | Key | Action |
 | :--- | :--- |
-| `↑` / `↓` or `j` / `k` | Browse sentences and auto-play audio |
+| `↑` / `↓` or `j` | Browse sentences and auto-play audio |
+| `k` / `K` | Mark target word (or all in line) as known |
 | `Space` / `x` | Select or unselect a sentence |
 | `f` | Filter by difficulty (`All`, `i+0`, `i+1`, `i+2`, `i+3+`) |
 | `s` | Switch between difficulty and episode order |

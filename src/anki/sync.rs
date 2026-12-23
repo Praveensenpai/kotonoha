@@ -39,6 +39,7 @@ pub(super) enum SyncOutcome {
     Added,
     Updated,
     Linked,
+    Unchanged,
 }
 
 impl SyncOutcome {
@@ -47,6 +48,7 @@ impl SyncOutcome {
             Self::Added => "+ added",
             Self::Updated => "↻ updated",
             Self::Linked => "= linked",
+            Self::Unchanged => "= unchanged",
         }
     }
 }
@@ -56,6 +58,7 @@ pub(super) struct SyncStats {
     added: usize,
     linked: usize,
     updated: usize,
+    unchanged: usize,
 }
 
 impl SyncStats {
@@ -64,28 +67,27 @@ impl SyncStats {
             SyncOutcome::Added => self.added += 1,
             SyncOutcome::Linked => self.linked += 1,
             SyncOutcome::Updated => self.updated += 1,
+            SyncOutcome::Unchanged => self.unchanged += 1,
         }
-    }
-
-    fn is_empty(&self) -> bool {
-        self.added == 0 && self.linked == 0 && self.updated == 0
     }
 
     pub(super) fn summary(&self) -> String {
-        if self.is_empty() {
-            return "All cards already synced".to_string();
-        }
         let mut parts = Vec::new();
-        if self.added > 0 {
-            parts.push(format!("{} added", self.added));
+        for (count, label) in [
+            (self.added, "added"),
+            (self.linked, "linked"),
+            (self.updated, "updated"),
+            (self.unchanged, "unchanged"),
+        ] {
+            if count > 0 {
+                parts.push(format!("{count} {label}"));
+            }
         }
-        if self.linked > 0 {
-            parts.push(format!("{} linked", self.linked));
+        if parts.is_empty() {
+            "All cards already synced".to_string()
+        } else {
+            parts.join(", ")
         }
-        if self.updated > 0 {
-            parts.push(format!("{} updated", self.updated));
-        }
-        parts.join(", ")
     }
 }
 
@@ -98,9 +100,9 @@ struct SyncRuntime<'a> {
 }
 
 impl SyncRuntime<'_> {
-    async fn update_english(&self, note_id: i64, sent_eng: &str) -> Result<()> {
+    async fn update_english(&self, note_id: i64, sent_eng: &str) -> Result<bool> {
         if sent_eng.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         let _ = anki_request(
             self.client,
@@ -114,7 +116,7 @@ impl SyncRuntime<'_> {
             }),
         )
         .await?;
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -249,9 +251,13 @@ async fn sync_card(
         card.english_literal.as_deref(),
     );
     if let Some(note_id) = existing_anki_id {
-        runtime.update_english(note_id, &sent_eng).await?;
+        let changed = runtime.update_english(note_id, &sent_eng).await?;
         runtime.db.mark_mined_card_synced(card.id, note_id).await?;
-        return Ok(SyncOutcome::Updated);
+        return Ok(if changed {
+            SyncOutcome::Updated
+        } else {
+            SyncOutcome::Unchanged
+        });
     }
     sync_unsynced_card(runtime, card, &sent_eng).await
 }
@@ -324,11 +330,9 @@ async fn build_note_fields(
     let (pitch, pitch_number) = pitch_pattern(&card.reading, &card.pitch_accent);
     let audio = upload_card_media(runtime, card, card.audio_path.as_deref(), "opus").await?;
     let image = upload_card_media(runtime, card, card.image_path.as_deref(), "jpg").await?;
-    let sentence_audio = audio
-        .map(|filename| format!("[sound:{filename}]"))
-        .unwrap_or_default();
+    let sentence_audio = audio.map(|f| format!("[sound:{f}]")).unwrap_or_default();
     let image = image
-        .map(|filename| format!("<img src=\"{filename}\">"))
+        .map(|f| format!("<img src=\"{f}\">"))
         .unwrap_or_default();
     Ok(serde_json::json!({
         "SentKanji": &card.sentence,

@@ -204,3 +204,62 @@ fn test_wait_key_classification() {
         None
     );
 }
+
+#[test]
+fn test_build_cache_model_order_includes_agy_opencode_and_gemini() {
+    let cfg = crate::config::AiSettings {
+        enable_agy: true,
+        agy_model: "gemini-helium-high".to_string(),
+        enable_opencode: true,
+        opencode_model: "opencode/deepseek-v4.1-flash-free".to_string(),
+        gemini_model: "gemini-3.5-flash-lite".to_string(),
+        fallback_models: vec!["gemini-3.8-flash".to_string()],
+        ..Default::default()
+    };
+
+    let order = crate::ai::build_cache_model_order(&cfg);
+    assert_eq!(
+        order,
+        vec![
+            "AGY (gemini-helium-high)",
+            "OpenCode (opencode/deepseek-v4.1-flash-free)",
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn test_prepare_ai_batch_hits_agy_and_opencode_cache() {
+    let (db, db_path) = open_temp_db("cli_cache").await;
+    let cfg = crate::config::AppConfig::default();
+    let cand = sample_candidate("キャッシュ確認の文。", "確認");
+    let seeded = AiAnalysisResult {
+        card_index: 0,
+        custom_definition_suggestion: Some("verification".to_string()),
+        ..Default::default()
+    };
+    let agy_key_model = format!("AGY ({})", cfg.ai.agy_model);
+    db.cache_ai_analysis(
+        &cand.sentence.text,
+        &cand.target_word,
+        &agy_key_model,
+        &seeded,
+    )
+    .await
+    .expect("seed agy cache");
+
+    let client = Arc::new(reqwest::Client::new());
+    let prep = prepare_ai_batch_background(std::slice::from_ref(&cand), &cfg, &db, &client).await;
+    assert_eq!(prep.cached_results.len(), 1);
+    assert!(prep.task_handle.is_none());
+    assert_eq!(
+        prep.cached_results[0]
+            .custom_definition_suggestion
+            .as_deref(),
+        Some("verification")
+    );
+
+    let _ = db.close().await;
+    let _ = std::fs::remove_file(db_path);
+}

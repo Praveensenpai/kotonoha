@@ -191,23 +191,39 @@ async fn race_opencode_and_gemini(
     let mut oc_done = false;
     let mut gm_done = false;
     while !(oc_done && gm_done) {
-        let branch = tokio::select! {
+        let (provider, res) = tokio::select! {
             res = &mut oc_fut, if !oc_done => { oc_done = true; ("OpenCode", res) }
             res = &mut gm_fut, if !gm_done => { gm_done = true; ("Gemini", res) }
         };
-        match branch.1 {
-            Ok(mut outcome) if !outcome.results.is_empty() => {
-                if !warnings.is_empty() {
-                    warnings.extend(outcome.warnings);
-                    outcome.warnings = warnings;
-                }
-                return Ok(outcome);
-            }
-            Ok(_) => warnings.push(format!("{} returned empty results.", branch.0)),
-            Err(err) => warnings.push(format!("{} failed ({err}).", branch.0)),
+        if let Some(outcome) = handle_race_branch(provider, res, &mut warnings) {
+            return Ok(outcome);
         }
     }
     anyhow::bail!("{}", warnings.join(" "))
+}
+
+fn handle_race_branch(
+    provider: &str,
+    res: Result<BatchAnalysisOutcome>,
+    warnings: &mut Vec<String>,
+) -> Option<BatchAnalysisOutcome> {
+    match res {
+        Ok(mut outcome) if !outcome.results.is_empty() => {
+            if !warnings.is_empty() {
+                warnings.extend(outcome.warnings);
+                outcome.warnings = std::mem::take(warnings);
+            }
+            Some(outcome)
+        }
+        Ok(_) => {
+            warnings.push(format!("{provider} returned empty results."));
+            None
+        }
+        Err(err) => {
+            warnings.push(format!("{provider} failed ({err})."));
+            None
+        }
+    }
 }
 
 pub(super) fn parse_analysis_results(text: &str) -> Result<Vec<AiAnalysisResult>> {
@@ -230,7 +246,21 @@ pub(super) fn parse_analysis_results(text: &str) -> Result<Vec<AiAnalysisResult>
 }
 
 pub fn build_cache_model_order(ai_cfg: &crate::config::AiSettings) -> Vec<String> {
-    build_model_rotation(&ai_cfg.gemini_model, &ai_cfg.fallback_models)
+    let mut models = Vec::new();
+    let agy_model = ai_cfg.agy_model.trim();
+    if ai_cfg.enable_agy && !agy_model.is_empty() {
+        models.push(format!("AGY ({agy_model})"));
+    }
+    let opencode_model = ai_cfg.opencode_model.trim();
+    if ai_cfg.enable_opencode && !opencode_model.is_empty() {
+        models.push(format!("OpenCode ({opencode_model})"));
+    }
+    for gemini_model in build_model_rotation(&ai_cfg.gemini_model, &ai_cfg.fallback_models) {
+        if !models.iter().any(|existing| existing == &gemini_model) {
+            models.push(gemini_model);
+        }
+    }
+    models
 }
 
 /// Builds a deduplicated sequence of Gemini models starting with `primary`.

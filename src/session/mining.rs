@@ -118,7 +118,7 @@ async fn mine_batch_cards(
 }
 
 async fn auto_sync_unsynced_cards(cfg: &AppConfig, db: &Database) -> Result<()> {
-    let unsynced = db.get_unsynced_mined_cards().await?;
+    let unsynced = db.get_cards_pending_anki_sync().await?;
     if unsynced.is_empty() {
         return Ok(());
     }

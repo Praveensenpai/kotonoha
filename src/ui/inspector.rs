@@ -310,10 +310,12 @@ fn run_inspector(
                     &visible,
                     selected,
                     rows,
-                    &mut audio_child,
-                    &mut playing_row,
-                    &mut audio_error,
-                    &mut loading_until,
+                    InspectorPlayback {
+                        audio_child: &mut audio_child,
+                        playing_row: &mut playing_row,
+                        audio_error: &mut audio_error,
+                        loading_until: &mut loading_until,
+                    },
                 );
             }
             KeyCode::Char('p') if key.modifiers.contains(event::KeyModifiers::CONTROL) => {
@@ -322,10 +324,12 @@ fn run_inspector(
                     &visible,
                     selected,
                     rows,
-                    &mut audio_child,
-                    &mut playing_row,
-                    &mut audio_error,
-                    &mut loading_until,
+                    InspectorPlayback {
+                        audio_child: &mut audio_child,
+                        playing_row: &mut playing_row,
+                        audio_error: &mut audio_error,
+                        loading_until: &mut loading_until,
+                    },
                 );
             }
             KeyCode::Enter => break,
@@ -348,32 +352,39 @@ fn run_inspector(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+struct InspectorPlayback<'a> {
+    audio_child: &'a mut Option<std::process::Child>,
+    playing_row: &'a mut Option<usize>,
+    audio_error: &'a mut bool,
+    loading_until: &'a mut Option<Instant>,
+}
+
 fn play_inspector_row(
     video_path: Option<&Path>,
     visible: &[usize],
     selected: usize,
     rows: &[(&crate::srt::SubtitleSentence, Line<'static>)],
-    audio_child: &mut Option<std::process::Child>,
-    playing_row: &mut Option<usize>,
-    audio_error: &mut bool,
-    loading_until: &mut Option<Instant>,
+    playback: InspectorPlayback<'_>,
 ) {
-    if let Some(video) = video_path {
-        if !visible.is_empty() {
-            if let Some(mut child) = audio_child.take() {
-                let _ = child.kill();
-            }
-            let row_index = visible[selected];
-            let sentence = rows[row_index].0;
-            *audio_child = crate::media::MediaExtractor::play_subtitle_segment(
-                video,
-                sentence.start_ms,
-                sentence.end_ms,
-            );
-            *playing_row = audio_child.as_ref().map(|_| row_index);
-            *audio_error = audio_child.is_none();
-            *loading_until = playing_row.map(|_| Instant::now() + Duration::from_millis(500));
-        }
+    let Some(video) = video_path else {
+        return;
+    };
+    if visible.is_empty() {
+        return;
     }
+    if let Some(mut child) = playback.audio_child.take() {
+        let _ = child.kill();
+    }
+    let row_index = visible[selected];
+    let sentence = rows[row_index].0;
+    *playback.audio_child = crate::media::MediaExtractor::play_subtitle_segment(
+        video,
+        sentence.start_ms,
+        sentence.end_ms,
+    );
+    *playback.playing_row = playback.audio_child.as_ref().map(|_| row_index);
+    *playback.audio_error = playback.audio_child.is_none();
+    *playback.loading_until = playback
+        .playing_row
+        .map(|_| Instant::now() + Duration::from_millis(500));
 }

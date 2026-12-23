@@ -5,15 +5,31 @@ use std::path::Path;
 
 use super::formatter::anki_search_text;
 
+pub(super) fn is_valid_anki_version_response(body: &serde_json::Value) -> bool {
+    let has_error = body.get("error").is_some_and(|value| !value.is_null());
+    !has_error
+        && body
+            .get("result")
+            .is_some_and(|value| value.as_i64().is_some())
+}
+
 pub async fn anki_connected(url: &str) -> bool {
     let body = serde_json::json!({"action": "version", "version": 6});
-    reqwest::Client::new()
+    let Ok(resp) = reqwest::Client::new()
         .post(url)
         .json(&body)
         .timeout(std::time::Duration::from_secs(2))
         .send()
         .await
-        .is_ok()
+    else {
+        return false;
+    };
+    if !resp.status().is_success() {
+        return false;
+    }
+    resp.json::<serde_json::Value>()
+        .await
+        .is_ok_and(|json| is_valid_anki_version_response(&json))
 }
 
 pub async fn anki_request(

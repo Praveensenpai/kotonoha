@@ -102,16 +102,6 @@ impl Database {
         Ok(MinedCards::find().one(&self.conn).await?.is_some())
     }
 
-    pub async fn get_unsynced_mined_cards(&self) -> Result<Vec<MinedCard>> {
-        let items = MinedCards::find()
-            .filter(mined_cards::Column::AnkiNoteId.is_null())
-            .order_by_asc(mined_cards::Column::Id)
-            .all(&self.conn)
-            .await?;
-
-        Ok(items.into_iter().map(MinedCard::from).collect())
-    }
-
     pub async fn get_cards_missing_translations(&self) -> Result<Vec<MinedCard>> {
         let items = MinedCards::find()
             .filter(

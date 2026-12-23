@@ -89,11 +89,9 @@ fn discover_central_bundles(allowed_exts: &[&str]) -> Vec<PathBuf> {
 
 pub fn discover_media_files(allowed_exts: &[&str], spinner_msg: &str) -> Result<Vec<PathBuf>> {
     let pb = ProgressBar::new_spinner();
-    pb.set_style(
-        ProgressStyle::default_spinner()
-            .template(" {spinner:.green} {msg}")
-            .unwrap(),
-    );
+    if let Ok(style) = ProgressStyle::default_spinner().template(" {spinner:.green} {msg}") {
+        pb.set_style(style);
+    }
     pb.set_message(spinner_msg.to_string());
     pb.enable_steady_tick(std::time::Duration::from_millis(80));
 

@@ -58,11 +58,11 @@ pub async fn find_matching_bundle(
 pub fn package_bundle_archive(temp_dir: &Path, final_output: &Path) -> Result<Duration> {
     let start = Instant::now();
     let pb = ProgressBar::new_spinner();
-    pb.set_style(
-        ProgressStyle::default_spinner()
-            .template(" {spinner:.green} [3/3] Packaging into standalone .koto archive...")
-            .unwrap(),
-    );
+    if let Ok(style) = ProgressStyle::default_spinner()
+        .template(" {spinner:.green} [3/3] Packaging into standalone .koto archive...")
+    {
+        pb.set_style(style);
+    }
     pb.enable_steady_tick(Duration::from_millis(80));
 
     let file = File::create(final_output)

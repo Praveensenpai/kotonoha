@@ -45,11 +45,29 @@ fn default_opencode_model() -> String {
     std::env::var("OPENCODE_MODEL")
         .unwrap_or_else(|_| "opencode/deepseek-v4.1-flash-free".to_string())
 }
+fn is_executable_file(path: &std::path::Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
 fn cli_in_path(bin: &str) -> bool {
     let Some(path_var) = std::env::var_os("PATH") else {
         return false;
     };
-    std::env::split_paths(&path_var).any(|dir| dir.join(bin).is_file())
+    std::env::split_paths(&path_var).any(|dir| is_executable_file(&dir.join(bin)))
 }
 fn default_gemini_model() -> String {
     std::env::var("GEMINI_MODEL").unwrap_or_else(|_| "gemini-3.5-flash-lite".to_string())
@@ -179,5 +197,32 @@ impl Default for AiSettings {
             ai_batch_size: default_ai_batch_size(),
             ai_cache_ttl_minutes: default_ai_cache_ttl_minutes(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_executable_file;
+
+    #[test]
+    fn rejects_non_executable_files_on_unix() {
+        let path = std::env::temp_dir().join(format!("kotonoha_exec_test_{}", std::process::id()));
+        std::fs::write(&path, "#!/bin/sh\n").expect("write temp file");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = std::fs::metadata(&path).expect("metadata").permissions();
+            perms.set_mode(0o644);
+            std::fs::set_permissions(&path, perms).expect("chmod 644");
+            assert!(!is_executable_file(&path));
+
+            let mut perms = std::fs::metadata(&path).expect("metadata").permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&path, perms).expect("chmod 755");
+            assert!(is_executable_file(&path));
+        }
+        #[cfg(not(unix))]
+        assert!(is_executable_file(&path));
+        let _ = std::fs::remove_file(&path);
     }
 }

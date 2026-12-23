@@ -96,6 +96,7 @@ fn test_sync_outcome_labels() {
     assert_eq!(SyncOutcome::Added.label(), "+ added");
     assert_eq!(SyncOutcome::Updated.label(), "↻ updated");
     assert_eq!(SyncOutcome::Linked.label(), "= linked");
+    assert_eq!(SyncOutcome::Unchanged.label(), "= unchanged");
 }
 
 #[test]
@@ -107,7 +108,23 @@ fn test_sync_stats_summary_counts_outcomes() {
     stats.record(SyncOutcome::Added);
     stats.record(SyncOutcome::Linked);
     stats.record(SyncOutcome::Updated);
-    assert_eq!(stats.summary(), "2 added, 1 linked, 1 updated");
+    stats.record(SyncOutcome::Unchanged);
+    assert_eq!(stats.summary(), "2 added, 1 linked, 1 updated, 1 unchanged");
+}
+
+#[test]
+fn test_is_valid_anki_version_response() {
+    assert!(is_valid_anki_version_response(&serde_json::json!({
+        "result": 6,
+        "error": null
+    })));
+    assert!(!is_valid_anki_version_response(&serde_json::json!({
+        "result": null,
+        "error": "unsupported"
+    })));
+    assert!(!is_valid_anki_version_response(&serde_json::json!({
+        "status": "ok"
+    })));
 }
 
 #[test]

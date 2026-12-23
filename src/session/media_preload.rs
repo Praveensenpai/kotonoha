@@ -10,6 +10,13 @@ use crate::miner::CandidateSentence;
 
 const RAW_SENSE_LIMIT: usize = 12;
 
+fn bar_style(template: &str) -> ProgressStyle {
+    ProgressStyle::default_bar()
+        .template(template)
+        .unwrap_or_else(|_| ProgressStyle::default_bar())
+        .progress_chars("█▓▒░")
+}
+
 pub async fn preload_batch_media(
     candidates_to_process: &[CandidateSentence],
     cfg: &AppConfig,
@@ -20,12 +27,9 @@ pub async fn preload_batch_media(
 
     // 1. Prefetch definitions & pitch accents
     let pb1 = ProgressBar::new(total);
-    pb1.set_style(
-        ProgressStyle::default_bar()
-            .template(" ℹ [1/4] Definitions & Pitch Accents  [{bar:35.cyan/blue}] {pos}/{len} ({percent}%)")
-            .unwrap()
-            .progress_chars("█▓▒░"),
-    );
+    pb1.set_style(bar_style(
+        " ℹ [1/4] Definitions & Pitch Accents  [{bar:35.cyan/blue}] {pos}/{len} ({percent}%)",
+    ));
 
     let mut uncached_words = Vec::new();
     for c in candidates_to_process {
@@ -96,12 +100,9 @@ pub async fn preload_batch_media(
 
     // 2. Prefetch Opus preview audio clips
     let pb2 = ProgressBar::new(total);
-    pb2.set_style(
-        ProgressStyle::default_bar()
-            .template(" ℹ [2/4] Audio Preview Clips (.opus)   [{bar:35.magenta/blue}] {pos}/{len} ({percent}%)")
-            .unwrap()
-            .progress_chars("█▓▒░"),
-    );
+    pb2.set_style(bar_style(
+        " ℹ [2/4] Audio Preview Clips (.opus)   [{bar:35.magenta/blue}] {pos}/{len} ({percent}%)",
+    ));
     candidates_to_process.par_iter().for_each(|cand| {
         let stem = MediaExtractor::card_media_stem(
             &cand.target_word,
@@ -123,12 +124,9 @@ pub async fn preload_batch_media(
 
     // 3. Prefetch 360p screenshots
     let pb3 = ProgressBar::new(total);
-    pb3.set_style(
-        ProgressStyle::default_bar()
-            .template(" ℹ [3/4] Screenshots 360p (.jpg)       [{bar:35.yellow/blue}] {pos}/{len} ({percent}%)")
-            .unwrap()
-            .progress_chars("█▓▒░"),
-    );
+    pb3.set_style(bar_style(
+        " ℹ [3/4] Screenshots 360p (.jpg)       [{bar:35.yellow/blue}] {pos}/{len} ({percent}%)",
+    ));
     candidates_to_process.par_iter().for_each(|cand| {
         let stem = MediaExtractor::card_media_stem(
             &cand.target_word,

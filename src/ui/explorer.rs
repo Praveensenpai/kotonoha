@@ -64,7 +64,7 @@ fn handle_key_press(ctrl: &mut ExplorerController<'_>, key: KeyEvent) -> KeyActi
 
     let visible_len = ctrl.visible_indices().len();
     match key.code {
-        KeyCode::Up | KeyCode::Char('k') => {
+        KeyCode::Up => {
             ctrl.selected = ctrl.selected.saturating_sub(1);
             ctrl.pending_audio = true;
             ctrl.last_scroll_time = Instant::now();
