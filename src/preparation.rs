@@ -8,6 +8,8 @@ mod schedule;
 mod season;
 
 #[cfg(test)]
+mod plan_tests;
+#[cfg(test)]
 mod schedule_tests;
 #[cfg(test)]
 mod tests;
@@ -133,15 +135,23 @@ impl BatchCtx<'_> {
                 "Saved preparation uses another version of episode {}. Use --prepare to choose again", ep.number);
         }
         self.refresh_pending(indices, &mut plan);
-        if plan.pending.is_empty() {
+        let new_episodes = if self.force {
+            Vec::new()
+        } else {
+            self.missing_unreviewed(indices, &plan)?
+        };
+        let prompt_pending = merge_pending(&plan.pending, &new_episodes);
+        if prompt_pending.is_empty() {
             return cache::save(&path, &plan);
         }
         let Some(provider) = *self
             .reviewer
-            .get_or_init(|| crate::ui::prompts::choose_provider(&plan.pending))
+            .get_or_init(|| crate::ui::prompts::choose_provider(&prompt_pending))
         else {
             return Ok(());
         };
+        plan.approved.extend(new_episodes);
+        plan.pending = prompt_pending;
         plan.provider = Some(provider);
         cache::save(&path, &plan)?;
         self.run_selected(indices, &mut plan, provider).await?;
@@ -171,6 +181,25 @@ impl BatchCtx<'_> {
         plan.pending.sort_unstable();
     }
 
+    fn missing_unreviewed(&self, indices: &[usize], plan: &Plan) -> Result<Vec<(u32, PathBuf)>> {
+        if plan.approved.is_empty() && plan.provider.is_none() {
+            return Ok(Vec::new());
+        }
+        let mut selected = Vec::new();
+        for &idx in indices {
+            let Some(ep) = &self.episodes[idx] else {
+                continue;
+            };
+            if plan.approved.contains_key(&ep.number) {
+                continue;
+            }
+            if self.items[idx].1.iter().any(|cue| cue.review.is_none()) {
+                selected.push(ep);
+            }
+        }
+        Ok(Plan::selected_paths(&selected)?.into_iter().collect())
+    }
+
     async fn run_selected(
         &mut self,
         indices: &[usize],
@@ -195,6 +224,17 @@ impl BatchCtx<'_> {
         }
         Ok(())
     }
+}
+
+fn merge_pending(pending: &[u32], new_episodes: &[(u32, PathBuf)]) -> Vec<u32> {
+    let mut merged = pending.to_vec();
+    for (num, _) in new_episodes {
+        if !merged.contains(num) {
+            merged.push(*num);
+        }
+    }
+    merged.sort_unstable();
+    merged
 }
 
 fn finish(plan: &mut Plan, ep: &Episode) -> Result<()> {

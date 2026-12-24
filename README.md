@@ -83,7 +83,9 @@ kotonoha --bundle "Heya Camp - 01.mkv"
 Open any episode to choose the whole season, just that episode, or skip. Kotonoha
 groups numbered videos with matching subtitles and `.koto` bundles in the same
 folder by title and season. Names like `Show - 01.mkv` and `Show S01E01.koto`
-work. To revisit the choice or prepare a later episode, run
+work. When you later add unreviewed episodes to a prepared season, Kotonoha
+asks whether to review them with Codex or agy and adds them to the saved plan.
+To change an earlier choice or re-select episode versions, run
 `kotonoha --prepare "Show - 03.mkv"`.
 
 For review, sign in to one of the two CLIs and choose it in the second prompt.
