@@ -1,5 +1,4 @@
 # Fish completion for kotonoha
-complete -c kotonoha -l prepare -d "Choose scope and provider for subtitle review" -r -F
 complete -c kotonoha -s b -l bundle -d "Pre-save video into lightweight .koto package" -r -F
 complete -c kotonoha -s B -l bundles -d "View, inspect and manage saved .koto bundles"
 complete -c kotonoha -s C -l clean-bundled -l clean-sources -l clean -d "Remove original source files of bundled media"

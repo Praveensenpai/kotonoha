@@ -16,7 +16,6 @@ _kotonoha_completions() {
         --clean
         --config
         --show-config
-        --prepare
         --inspect
         --explore
         --manage-known
@@ -36,7 +35,7 @@ _kotonoha_completions() {
     local subcommands="bundle bundles queue update"
 
     case "${prev}" in
-        --bundle|-b|bundle|--prepare|--inspect|-i|--explore|-e)
+        --bundle|-b|bundle|--inspect|-i|--explore|-e)
             if [[ "${cur}" == -* ]]; then
                 COMPREPLY=($(compgen -W "--force -f --help -h" -- "${cur}"))
                 return 0

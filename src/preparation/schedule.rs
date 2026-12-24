@@ -81,7 +81,7 @@ impl Quota for Schedule {
 
 pub(super) async fn acquire_lock(dir: &Path) -> Result<File> {
     std::fs::create_dir_all(dir)?;
-    // Serialize Codex episodes across foreground and background processes.
+    // Serialize concurrent Codex episodes across processes.
     let file = File::options()
         .create(true)
         .truncate(false)

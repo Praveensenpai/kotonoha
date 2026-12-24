@@ -257,7 +257,7 @@ fn parse_session_args() -> Result<(bool, Vec<PathBuf>)> {
     let is_explore = raw_args.iter().any(|a| a == "--explore" || a == "-e");
     let input_paths: Vec<PathBuf> = raw_args
         .into_iter()
-        .filter(|a| a != "--explore" && a != "-e" && a != "--prepare")
+        .filter(|a| a != "--explore" && a != "-e")
         .map(PathBuf::from)
         .collect();
     for path in &input_paths {
@@ -304,9 +304,6 @@ async fn run_explore_mode(
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    if std::env::args().nth(1).as_deref() == Some(preparation::WORKER) {
-        return preparation::background(&std::env::args().nth(2).unwrap_or_default()).await;
-    }
     let _ = crate::queue::ensure_mpv_companion_script_installed();
 
     let first_arg = std::env::args().nth(1);

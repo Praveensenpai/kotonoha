@@ -2,7 +2,6 @@ use super::*;
 use crate::nlp::JapaneseTokenizer;
 use anyhow::Result;
 use serde_json::json;
-use std::fs;
 
 fn cue(text: &str) -> SubtitleSentence {
     SubtitleSentence {
@@ -48,33 +47,6 @@ fn quota_checks_both_windows_and_fails_closed() {
     .is_err());
     let data = json!({"rateLimits":{"primary":{"usedPercent":2}},"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":91}}}});
     assert!(codex::check_limits(&data).is_err());
-}
-
-#[test]
-fn grouped_by_season_and_series_with_only_paired_episodes() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    for name in [
-        "[Fans] Show S01E01 [1080p].mkv",
-        "[Fans] Show S01E01 [1080p].ja.srt",
-        "Show S01E02.mkv",
-        "Show S01E02.ja.ass",
-        "Show S01E02.koto",
-        "Show S01E10.koto",
-        "Show S02E01.koto",
-        "Other S01E03.koto",
-        "Show S01E04.mkv",
-        "Show S01E04.en.srt",
-    ] {
-        fs::write(tmp.path().join(name), "")?;
-    }
-    let ep =
-        Episode::detect(&tmp.path().join("[Fans] Show S01E01 [1080p].ja.srt")).expect("episode");
-    assert_eq!(ep.title, "Show S01");
-    assert_eq!(
-        ep.discover()?.into_keys().collect::<Vec<_>>(),
-        vec![1, 2, 10]
-    );
-    Ok(())
 }
 
 #[test]
@@ -249,7 +221,7 @@ fn groups_and_sorts_selected_episodes_by_season() {
         (PathBuf::from("Show - E15.mkv"), vec![cue("b")]),
         (PathBuf::from("Movie (2025).mkv"), vec![cue("m")]),
     ];
-    let (episodes, groups) = collect_seasons(&mut items, false);
+    let (episodes, groups) = collect_seasons(&mut items);
     assert_eq!(groups.len(), 1);
     let ordered: Vec<u32> = groups
         .values()
@@ -291,25 +263,6 @@ fn split_only_bad_batches_and_keep_both_halves_large_enough() {
 }
 
 #[test]
-fn selected_releases_override_discovered_duplicates() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let paths =
-        ["Show - 01.koto", "Show - 02.koto", "[Fans] Show - 02.koto"].map(|n| dir.path().join(n));
-    for path in &paths {
-        fs::write(path, "")?;
-    }
-    let [one, other, fans] = paths.map(|p| Episode::detect(&p).expect("episode"));
-    let selected = Plan::selected_paths(&[&one, &fans])?;
-    let mut season = one.discover()?;
-    assert_eq!(season[&2], other.path);
-    season.extend(selected.clone());
-    assert_eq!(season[&2], fans.path);
-    assert_eq!(selected[&2], fans.path);
-    assert!(Plan::selected_paths(&[&other, &fans]).is_err());
-    Ok(())
-}
-
-#[test]
 fn agy_stream_distinguishes_provider_errors_from_incomplete_replies() -> Result<()> {
     let response = br#"{"event":"step_update"}
 {"event":"result","result":{"status":"SUCCESS","response":"{\"lines\":[{\"id\":0,\"tokens\":[]}]}"}}"#;
@@ -325,45 +278,6 @@ fn agy_stream_distinguishes_provider_errors_from_incomplete_replies() -> Result<
         &provider::parse_stream(incomplete).unwrap_err()
     ));
     Ok(())
-}
-
-#[test]
-fn resume_checks_selected_caches_and_keeps_background_work() {
-    let mut items = vec![
-        (PathBuf::from("Show - E14.mkv"), vec![cue("本")]),
-        (PathBuf::from("Show - E18.mkv"), vec![cue("昼"), cue("夜")]),
-    ];
-    let episodes: Vec<_> = items
-        .iter()
-        .map(|(path, _)| Episode::detect(path))
-        .collect();
-    let mut plan = Plan {
-        approved: episodes
-            .iter()
-            .flatten()
-            .map(|ep| (ep.number, ep.path.clone()))
-            .collect(),
-        pending: vec![14, 19],
-        provider: Some(Provider::Agy),
-    };
-    items[0].1[0].review = Some(decision(0));
-    items[1].1[0].review = Some(decision(0));
-    let client = reqwest::Client::new();
-    let ctx = BatchCtx {
-        parallelism: 2,
-        items: &mut items,
-        episodes: &episodes,
-        client: &client,
-        force: false,
-        reviewer: Default::default(),
-    };
-    ctx.refresh_pending(&[0, 1], &mut plan);
-    assert_eq!(plan.pending, vec![18, 19]);
-    assert!(ctx.reviewer.get().is_none());
-    ctx.items[1].1[1].review = Some(decision(1));
-    plan.pending.retain(|n| *n != 19);
-    ctx.refresh_pending(&[0, 1], &mut plan);
-    assert!(plan.pending.is_empty());
 }
 
 #[test]

@@ -338,7 +338,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_update_command (args : & [String]) -> Result < () >
   ```
 
-### `src/commands.rs` (Role: general, Lines: 370)
+### `src/commands.rs` (Role: general, Lines: 369)
 - **Responsibility**: Core general logic in src/commands.rs
 - **Imports**: pub use backfill :: * , pub use pairing :: * , use anyhow :: Result , use console :: style , use std :: path :: { Path , PathBuf } , use crate :: anki , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: parse_subtitle , use crate :: ui :: TerminalUi 
 - **Public Functions & Signatures**:
@@ -639,7 +639,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub struct LookupResult
   ```
 
-### `src/main.rs` (Role: general, Lines: 370)
+### `src/main.rs` (Role: general, Lines: 367)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use anyhow :: Result , use config :: AppConfig , use console :: style , use db :: Database , use dict :: DictionaryService , use srt :: parse_subtitle , use std :: path :: { Path , PathBuf } , use ui :: TerminalUi 
 
@@ -896,9 +896,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/preparation/codex.rs
 - **Imports**: use anyhow :: { anyhow , ensure , Context , Result } , use serde_json :: { json , Value } , use std :: process :: Stdio , use std :: time :: Duration , use tokio :: io :: { AsyncBufReadExt , AsyncWriteExt , BufReader } , use tokio :: process :: Command , use tokio :: time :: timeout 
 
-### `src/preparation/plan_tests.rs` (Role: general, Lines: 110)
+### `src/preparation/plan_tests.rs` (Role: general, Lines: 61)
 - **Responsibility**: Core general logic in src/preparation/plan_tests.rs
-- **Imports**: use super :: * , use crate :: srt :: SubtitleSentence , use anyhow :: Result , use serde_json :: json 
+- **Imports**: use super :: * , use crate :: srt :: SubtitleSentence , use serde_json :: json 
 
 ### `src/preparation/progress.rs` (Role: general, Lines: 187)
 - **Responsibility**: Core general logic in src/preparation/progress.rs
@@ -946,30 +946,25 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/preparation/schedule_tests.rs
 - **Imports**: use super :: runner :: Runner , use super :: schedule :: { acquire_lock , read_cost , Budget , Quota , Schedule , COST_FILE , INITIAL_COST , RESERVE , } , use super :: { cache , progress , Episode , InvalidBatch , Progress , Provider } , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use anyhow :: { anyhow , Result } , use serde_json :: json , use std :: collections :: VecDeque , use std :: path :: Path , use std :: sync :: { atomic :: { AtomicUsize , Ordering } , Arc , Mutex , } , use std :: time :: Duration 
 
-### `src/preparation/season.rs` (Role: general, Lines: 202)
+### `src/preparation/season.rs` (Role: general, Lines: 83)
 - **Responsibility**: Core general logic in src/preparation/season.rs
-- **Imports**: use crate :: { bundle , commands , config , srt } , use anyhow :: { Context , Result } , use regex :: Regex , use serde :: { Deserialize , Serialize } , use std :: collections :: BTreeMap , use std :: path :: { Path , PathBuf } , use std :: sync :: LazyLock 
+- **Imports**: use crate :: { commands , config } , use regex :: Regex , use std :: path :: { Path , PathBuf } , use std :: sync :: LazyLock 
 - **Public Functions & Signatures**:
   ```rust
   fn detect (input : & Path) -> Option < Self >
-  fn discover (& self) -> Result < BTreeMap < u32 , PathBuf > >
-  fn selected_paths (selected : & [& Episode]) -> Result < BTreeMap < u32 , PathBuf > >
-  fn choose (inputs : & [& Episode]) -> Result < Self >
-  fn includes (& self , ep : & Episode) -> bool
   ```
 
-### `src/preparation/tests.rs` (Role: general, Lines: 398)
+### `src/preparation/tests.rs` (Role: general, Lines: 312)
 - **Responsibility**: Core general logic in src/preparation/tests.rs
-- **Imports**: use super :: * , use crate :: nlp :: JapaneseTokenizer , use anyhow :: Result , use serde_json :: json , use std :: fs 
+- **Imports**: use super :: * , use crate :: nlp :: JapaneseTokenizer , use anyhow :: Result , use serde_json :: json 
 
-### `src/preparation.rs` (Role: general, Lines: 305)
+### `src/preparation.rs` (Role: general, Lines: 165)
 - **Responsibility**: Core general logic in src/preparation.rs
-- **Imports**: use cache :: Progress , pub (crate) use provider :: Provider , pub (crate) use review :: Decision , use season :: { Episode , Plan } , use crate :: { config , srt :: SubtitleSentence } , use anyhow :: { ensure , Context , Result } , use std :: collections :: BTreeMap , use std :: io :: IsTerminal , use std :: os :: unix :: process :: CommandExt , use std :: path :: { Path , PathBuf } , use std :: process :: { Command , Stdio } 
+- **Imports**: use cache :: Progress , pub (crate) use provider :: Provider , pub (crate) use review :: Decision , use season :: Episode , use crate :: { config , srt :: SubtitleSentence } , use anyhow :: Result , use std :: collections :: BTreeMap , use std :: io :: IsTerminal , use std :: path :: { Path , PathBuf } 
 - **Public Functions & Signatures**:
   ```rust
   fn reuse (input : & Path , cues : & mut [SubtitleSentence])
   async fn open_batch (items : & mut [(PathBuf , Vec < SubtitleSentence >)] , client : & reqwest :: Client , settings : & config :: PreparationSettings ,)
-  async fn background (key : & str) -> Result < () >
   ```
 
 ### `src/queue/tests.rs` (Role: general, Lines: 84)
@@ -1411,19 +1406,14 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn select_bundle_source_files () -> Result < Vec < PathBuf > >
   ```
 
-### `src/ui/prompts.rs` (Role: tui, Lines: 154)
+### `src/ui/prompts.rs` (Role: tui, Lines: 120)
 - **Responsibility**: Core tui logic in src/ui/prompts.rs
 - **Imports**: use anyhow :: Result , use inquire :: Select , use super :: SessionMode 
-- **Types & Enums**:
-  ```rust
-  pub enum Preparation
-  ```
 - **Public Functions & Signatures**:
   ```rust
   fn select_session_mode (i1_count : usize , single_word_count : usize , known_lines_count : usize ,) -> Result < SessionMode >
   fn ask_next_batch (next_batch : usize , total_batches : usize , remaining_lines : usize ,) -> Result < bool >
   fn select_sense (senses : & [String] , target_word : & str) -> Result < Option < String > >
-  fn choose_preparation (title : & str , count : usize , selected_count : usize) -> Result < Preparation >
   fn choose_provider (pending : & [u32]) -> Option < crate :: preparation :: Provider >
   ```
 

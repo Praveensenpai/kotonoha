@@ -23,8 +23,7 @@ fn print_help() {
         USAGE:\n  \
           kotonoha                           Launch interactive TUI file picker\n  \
           kotonoha <MEDIA_FILE>              Parse specific subtitle/video/koto file\n  \
-          kotonoha --prepare [FILE]          Choose scope and provider for subtitle review\n  \
-          kotonoha --bundle         | -b     Pre-save video into lightweight .koto package (~18MB)\n  \
+          kotonoha --bundle         | -b     Pre-save video into lightweight .koto package (~18MB)\n  \\
           kotonoha --bundles        | -B     View, inspect and manage saved .koto bundles\n  \
           kotonoha --clean-bundled  | -C     Select & remove original source files of bundled media\n  \
           kotonoha --config         | -c     Interactive TUI configuration manager\n  \
