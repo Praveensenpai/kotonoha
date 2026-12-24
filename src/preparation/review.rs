@@ -109,6 +109,16 @@ fn compact(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
+fn is_valid_lemma(lemma: &str) -> bool {
+    if lemma.is_empty() {
+        return true;
+    }
+    let has_word_char = has_japanese_char(lemma) || lemma.chars().any(char::is_alphanumeric);
+    has_word_char
+        && lemma.chars().count() <= 64
+        && !lemma.contains(|c: char| c.is_control() || c.is_whitespace() || "<>&".contains(c))
+}
+
 impl Decision {
     pub fn validate(&self, id: usize, text: &str) -> Result<()> {
         ensure!(self.id == id, "Wrong review cue id");
@@ -119,16 +129,14 @@ impl Decision {
         for t in &self.tokens {
             ensure!(
                 !t.surface.is_empty() && !t.surface.contains(char::is_control),
-                "Invalid token surface"
+                "Invalid token surface on cue {id}: surface={:?}",
+                t.surface
             );
             ensure!(
-                t.lemma.is_empty()
-                    || (has_japanese_char(&t.lemma)
-                        && t.lemma.chars().count() <= 64
-                        && !t.lemma.contains(|c: char| c.is_control()
-                            || c.is_whitespace()
-                            || "<>&".contains(c))),
-                "Invalid dictionary form"
+                is_valid_lemma(&t.lemma),
+                "Invalid dictionary form on cue {id}: surface={:?} lemma={:?}",
+                t.surface,
+                t.lemma
             );
             joined.push_str(&t.surface);
         }

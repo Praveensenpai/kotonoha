@@ -124,6 +124,24 @@ fn rejected_invented_words_and_bad_ids() -> Result<()> {
     assert!(review.validate(0, "ない").is_err());
     assert!(review.validate(1, "ねぇ").is_err());
     assert!(review.validate(0, "ねぇ").is_ok());
+
+    let sp: Decision =
+        serde_json::from_value(json!({"id":0,"tokens":[{"surface":"ＳＰ","lemma":"SP"}]}))?;
+    assert!(sp.validate(0, "ＳＰ").is_ok());
+
+    let sp_full: Decision =
+        serde_json::from_value(json!({"id":0,"tokens":[{"surface":"ＳＰ","lemma":"ＳＰ"}]}))?;
+    assert!(sp_full.validate(0, "ＳＰ").is_ok());
+
+    let bad: Decision =
+        serde_json::from_value(json!({"id":3,"tokens":[{"surface":"x","lemma":"<bad>"}]}))?;
+    let err = bad.validate(3, "x").expect_err("reject angle brackets");
+    let msg = format!("{err:#}");
+    assert!(msg.contains("cue 3") && msg.contains("<bad>"));
+
+    let spaced: Decision =
+        serde_json::from_value(json!({"id":0,"tokens":[{"surface":"ab","lemma":"a b"}]}))?;
+    assert!(spaced.validate(0, "ab").is_err());
     Ok(())
 }
 

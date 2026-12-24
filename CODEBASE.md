@@ -901,7 +901,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub enum Provider
   ```
 
-### `src/preparation/review.rs` (Role: general, Lines: 186)
+### `src/preparation/review.rs` (Role: general, Lines: 194)
 - **Responsibility**: Core general logic in src/preparation/review.rs
 - **Imports**: use crate :: nlp :: { has_japanese_char , JapaneseTokenizer , TokenInfo } , use crate :: srt :: SubtitleSentence , use anyhow :: { ensure , Result } , use serde :: { Deserialize , Serialize } , use serde_json :: json 
 - **Public Functions & Signatures**:
@@ -921,7 +921,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn includes (& self , ep : & Episode) -> bool
   ```
 
-### `src/preparation/tests.rs` (Role: general, Lines: 243)
+### `src/preparation/tests.rs` (Role: general, Lines: 261)
 - **Responsibility**: Core general logic in src/preparation/tests.rs
 - **Imports**: use super :: * , use anyhow :: Result , use serde_json :: json , use std :: fs 
 
