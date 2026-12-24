@@ -6,7 +6,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::time::timeout;
 
-pub(super) fn check_limits(data: &Value) -> Result<()> {
+pub(super) fn check_limits(data: &Value) -> Result<f64> {
     ensure!(
         data["ordinaryUsageAllowed"] != false,
         "Codex usage is blocked"
@@ -19,7 +19,7 @@ pub(super) fn check_limits(data: &Value) -> Result<()> {
         quota["spendControlReached"] != true && quota["rateLimitReachedType"].is_null(),
         "Codex limit reached"
     );
-    let mut found = false;
+    let mut remaining: Option<f64> = None;
     for key in ["primary", "secondary"] {
         if quota[key].is_null() {
             continue;
@@ -29,16 +29,18 @@ pub(super) fn check_limits(data: &Value) -> Result<()> {
             .context("Invalid Codex usage window")?;
         ensure!((0.0..=100.0).contains(&used), "Invalid Codex usage");
         ensure!(used < 90.0, "Codex {key} quota has 10% or less remaining");
-        found = true;
+        remaining = Some(remaining.unwrap_or(100.0).min(100.0 - used));
     }
-    ensure!(
-        found,
-        "No Codex quota reported. Sign in to Codex with ChatGPT."
-    );
-    Ok(())
+    remaining.context("No Codex quota reported. Sign in to Codex with ChatGPT.")
 }
 
-async fn quota() -> Result<()> {
+pub(super) async fn remaining() -> Result<f64> {
+    timeout(Duration::from_secs(20), quota())
+        .await
+        .context("Codex quota check timed out")?
+}
+
+async fn quota() -> Result<f64> {
     let mut server = Command::new("codex")
         .arg("app-server")
         .stdin(Stdio::piped())
@@ -71,9 +73,6 @@ async fn quota() -> Result<()> {
 }
 
 pub(super) async fn review(prompt: String) -> Result<Vec<super::review::Decision>> {
-    timeout(Duration::from_secs(20), quota())
-        .await
-        .context("Codex quota check timed out")??;
     timeout(Duration::from_secs(300), execute(prompt))
         .await
         .context("Codex review timed out")

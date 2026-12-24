@@ -48,6 +48,7 @@ ai_batch_size = 25
 ai_cache_ttl_minutes = 30
 
 
-# Concurrent subtitle review batches per episode (1 to 4)
+# Concurrent subtitle review batches per episode for agy (1 to 4, default 2).
+# Codex ignores this value and scales from 1 to 4 automatically based on quota.
 [preparation]
 parallelism = 2

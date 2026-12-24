@@ -96,12 +96,29 @@ For review, sign in to one of the two CLIs and choose it in the second prompt.
 The selected provider receives the title, speaker labels, timestamps, subtitle
 dialogue, neighboring context lines, and Sudachi analysis for the chosen
 episodes. Review uses your account quota.
-Codex checks usage before each batch and pauses if either window has 10% or
-less remaining or usage is unavailable. Kotonoha never switches reviewers automatically.
+Codex checks both quota windows before starting and after every completed
+batch, using the lower remaining percentage. It scales concurrency automatically
+and pauses if usage is unavailable. Kotonoha never switches reviewers
+automatically.
 
-Codex and agy each review two batches at a time by default. To change this,
-set `parallelism` under `[preparation]` in `~/.config/kotonoha/config.toml`.
-Use 1 for sequential review. Values are limited to 1 through 4.
+| Codex remaining quota | Concurrent batches |
+| --- | --- |
+| 50% or higher | 4 |
+| 35–49% | 3 |
+| 25–34% | 2 |
+| 18–24% | 1 |
+| Below 18% | Pause |
+| 10% or lower | Hard stop |
+
+Codex starts with an estimated cost of 3 percentage points per 50 lines and
+keeps a 12% safety reserve. It accounts for in-flight batches and delayed quota
+reporting, updates a smoothed cost estimate in
+`~/.local/share/kotonoha/corrections/codex-cost.json`, and serializes
+foreground and background episodes with `codex.lock` in the same folder.
+
+`agy` is independent from Codex quota management. It defaults to two concurrent
+batches and accepts values from 1 through 4 under `[preparation]` in
+`~/.config/kotonoha/config.toml`. Use 1 for sequential review.
 
 ```toml
 [preparation]
@@ -110,14 +127,16 @@ parallelism = 2
 
 The progress bar counts saved lines and shows the ranges currently under review.
 Batches can finish in any order. If preparation pauses, Kotonoha lets active
-requests finish and saves successful results. Resuming skips every saved line.
+requests finish and saves successful results. Resuming skips every saved line,
+including results cached by earlier 100-line versions.
 
 All selected episodes run first in the foreground in episode order. Any
 unselected approved episodes run in the background, even after you exit. Reopen
 the season to resume interrupted work. Kotonoha saves
-each validated batch of up to 100 lines under
-`~/.local/share/kotonoha/corrections/`. Each season folder includes the saved
-choice in `plan.json` and background progress in `background.log` when applicable.
+each validated batch of up to 50 lines (with 5 lines of read-only context on
+each side) under `~/.local/share/kotonoha/corrections/`. Each season folder
+includes the saved choice in `plan.json` and background progress in
+`background.log` when applicable.
 When unfinished work remains, Kotonoha asks once per launch which reviewer to use.
 Choose Codex, agy, or skip this time. Skipping at the provider prompt leaves
 your saved plan and completed lines intact. The selected reviewer also handles
@@ -127,9 +146,10 @@ The card analysis AI shown at startup is a separate setting.
 Selected files take priority over other releases of the same episode. Choose
 one release per episode. If a saved plan conflicts with your choice, use
 `--prepare` to replace it. For agy reviews, use a CLI version with streaming JSON
-support. A malformed or timed-out review can split into smaller batches of at
-least 24 lines each. The final batch may be shorter. Login, quota and storage
-errors pause preparation without retrying smaller batches.
+support. A malformed or timed-out 50-line review automatically splits into two
+25-line batches (minimum 24 lines per half). The final batch may be shorter.
+Login, quota and storage errors pause preparation without retrying smaller
+batches.
 
 Corrections affect word boundaries and dictionary forms before vocabulary
 filtering. The original dialogue, timing and card reading workflow stay intact.

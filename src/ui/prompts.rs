@@ -139,7 +139,7 @@ pub fn choose_provider(pending: &[u32]) -> Option<crate::preparation::Provider> 
     ];
     let selection = Select::new("Which provider should review the subtitles?", options)
         .with_help_message(
-            "Applies to all reviews this launch. Esc skips. Codex pauses at 10% quota.",
+            "This launch only. Esc skips. Codex uses 1–4 batches and pauses below 18%.",
         )
         .prompt_skippable();
     match selection {

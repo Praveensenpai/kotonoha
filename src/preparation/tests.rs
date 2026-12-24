@@ -22,15 +22,24 @@ fn decision(id: usize) -> Decision {
 
 #[test]
 fn quota_checks_both_windows_and_fails_closed() {
-    for (primary, secondary, ok) in [
-        (89, 89, true),
-        (0, 90, false),
-        (90, 0, false),
-        (100, 90, false),
-        (-1, 50, false),
+    for (primary, secondary, ok, expected) in [
+        (0.0, 50.0, true, 50.0),
+        (65.0, 20.0, true, 35.0),
+        (82.0, 80.0, true, 18.0),
+        (89.0, 89.0, true, 11.0),
+        (0.0, 90.0, false, 0.0),
+        (90.0, 0.0, false, 0.0),
+        (100.0, 90.0, false, 0.0),
+        (-1.0, 50.0, false, 0.0),
+        (101.0, 50.0, false, 0.0),
     ] {
         let data = json!({"rateLimits":{"primary":{"usedPercent":primary},"secondary":{"usedPercent":secondary}}});
-        assert_eq!(codex::check_limits(&data).is_ok(), ok);
+        let result = codex::check_limits(&data);
+        assert_eq!(result.is_ok(), ok);
+        if ok {
+            let remaining = result.expect("valid quota");
+            assert!((remaining - expected).abs() < 1e-9);
+        }
     }
     assert!(codex::check_limits(&json!({})).is_err());
     assert!(codex::check_limits(
@@ -266,8 +275,8 @@ fn exclusive_lock_is_released_on_interruption() -> Result<()> {
 #[test]
 fn split_only_bad_batches_and_keep_both_halves_large_enough() {
     let invalid = anyhow::anyhow!("Bad cue").context(InvalidBatch);
-    assert_eq!(BATCH, 100);
-    assert!(can_split(100, &invalid));
+    assert_eq!(BATCH, 50);
+    assert!(can_split(50, &invalid));
     assert!(can_split(48, &invalid));
     assert!(!can_split(47, &invalid));
     assert!(!can_split(25, &invalid));
@@ -358,31 +367,32 @@ fn resume_checks_selected_caches_and_keeps_background_work() {
 }
 
 #[test]
-fn later_batch_survives_interruption_and_only_gaps_are_queued() -> Result<()> {
+fn legacy_hundred_line_cache_remains_compatible_with_fifty_line_batches() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let mut ep = Episode::detect(Path::new("Show - 01.mkv")).expect("episode");
     ep.folder = temp.path().to_owned();
-    let mut cues = vec![cue("本"); 319];
+    let mut cues = vec![cue("本"); 219];
     let mut progress = Progress::load(&ep, &mut cues)?;
     progress.commit(
         (100, &mut cues[100..200]),
         (100..200).map(decision).collect(),
         Provider::Codex,
     )?;
-    let mut fresh = vec![cue("本"); 319];
+    let mut fresh = vec![cue("本"); 219];
     let mut resumed = Progress::load(&ep, &mut fresh)?;
     assert_eq!(
         runner::pending_batches(&fresh),
-        [(0, 100), (200, 300), (300, 319)]
+        [(0, 50), (50, 100), (200, 219)]
     );
     resumed.commit(
-        (0, &mut fresh[..100]),
-        (0..100).map(decision).collect(),
+        (0, &mut fresh[..50]),
+        (0..50).map(decision).collect(),
         Provider::Agy,
     )?;
-    assert_eq!(Progress::load(&ep, &mut cues)?.count(), 200);
-    for (id, line) in cues.iter().take(200).enumerate() {
-        assert_eq!(line.review.as_ref().map(|r| r.id), Some(id));
+    assert_eq!(Progress::load(&ep, &mut cues)?.count(), 150);
+    for (id, line) in cues.iter().take(50).chain(&cues[100..200]).enumerate() {
+        let expected = if id < 50 { id } else { id + 50 };
+        assert_eq!(line.review.as_ref().map(|r| r.id), Some(expected));
     }
     Ok(())
 }

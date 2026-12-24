@@ -1,8 +1,10 @@
+use super::schedule::{Quota, Schedule};
 use super::{can_split, progress, review, Episode, Progress, Provider, BATCH};
 use crate::{nlp::JapaneseTokenizer, srt::SubtitleSentence};
 use anyhow::Result;
 use futures::{stream::FuturesUnordered, StreamExt};
 use std::collections::VecDeque;
+use std::future::Future;
 
 pub(super) async fn run_episode(
     ep: &Episode,
@@ -14,6 +16,7 @@ pub(super) async fn run_episode(
     if progress.count() == cues.len() {
         return Ok(());
     }
+    let schedule = Schedule::start(provider, parallelism).await?;
     let dict = crate::session::resolve_show_user_dict(client, cues).await;
     let tokenizer = JapaneseTokenizer::new_without_normalizer_for_show(dict.as_deref())?;
     let reporter = progress::Reporter::new(ep, provider, cues.len(), progress.count());
@@ -24,15 +27,15 @@ pub(super) async fn run_episode(
         progress,
         reporter,
     };
-    runner.run(cues, parallelism).await
+    runner.run(cues, schedule).await
 }
 
-struct Runner<'a> {
-    ep: &'a Episode,
-    tokenizer: &'a JapaneseTokenizer,
-    provider: Provider,
-    progress: Progress,
-    reporter: progress::Reporter,
+pub(super) struct Runner<'a> {
+    pub(super) ep: &'a Episode,
+    pub(super) tokenizer: &'a JapaneseTokenizer,
+    pub(super) provider: Provider,
+    pub(super) progress: Progress,
+    pub(super) reporter: progress::Reporter,
 }
 
 type Batch = (usize, usize);
@@ -55,12 +58,30 @@ pub(super) fn pending_batches(cues: &[SubtitleSentence]) -> VecDeque<Batch> {
     pending
 }
 
-async fn dispatch(
-    provider: Provider,
+async fn dispatch<F, Fut>(
     range: Batch,
+    review: &F,
     prompt: String,
-) -> (Batch, Result<Vec<review::Decision>>) {
-    (range, provider.review(prompt).await)
+) -> (Batch, Result<Vec<review::Decision>>)
+where
+    F: Fn(String) -> Fut,
+    Fut: Future<Output = Result<Vec<review::Decision>>>,
+{
+    (range, review(prompt).await)
+}
+
+fn update_limit(
+    refresh: Result<()>,
+    schedule: &impl Quota,
+    limit: &mut usize,
+    failure: &mut Option<anyhow::Error>,
+) {
+    match refresh.and_then(|()| schedule.limit()) {
+        Ok(n) => *limit = n,
+        Err(err) => {
+            failure.get_or_insert(err);
+        }
+    }
 }
 
 impl Runner<'_> {
@@ -70,37 +91,46 @@ impl Runner<'_> {
         Ok(prompt)
     }
 
-    async fn run(&mut self, cues: &mut [SubtitleSentence], parallelism: usize) -> Result<()> {
+    async fn run(&mut self, cues: &mut [SubtitleSentence], schedule: Schedule) -> Result<()> {
+        let provider = self.provider;
+        self.run_with(cues, schedule, move |prompt| provider.review(prompt))
+            .await
+    }
+
+    pub(super) async fn run_with<Q, F, Fut>(
+        &mut self,
+        cues: &mut [SubtitleSentence],
+        mut schedule: Q,
+        review: F,
+    ) -> Result<()>
+    where
+        Q: Quota,
+        F: Fn(String) -> Fut,
+        Fut: Future<Output = Result<Vec<review::Decision>>>,
+    {
         let mut pending = pending_batches(cues);
         let mut active = FuturesUnordered::new();
         let mut failure = None;
-        let provider = self.provider;
+        let mut limit = schedule.limit()?;
         loop {
-            let ready = failure.is_none() && active.len() < parallelism;
+            let ready = failure.is_none() && active.len() < limit;
             if let Some(range) = pending.pop_front_if(|_| ready) {
                 match self.prepare(cues, range) {
-                    Ok(prompt) => active.push(dispatch(provider, range, prompt)),
+                    Ok(prompt) => active.push(dispatch(range, &review, prompt)),
                     Err(err) => failure = Some(err),
                 }
                 continue;
             }
-            let Some(((lo, hi), result)) = active.next().await else {
+            let Some((range, result)) = active.next().await else {
                 break;
             };
-            let outcome = result.and_then(|decisions| {
-                self.progress
-                    .commit((lo, &mut cues[lo..hi]), decisions, provider)
-            });
-            self.reporter.finish_batch((lo, hi), self.progress.count());
-            let Err(err) = outcome else { continue };
-            if failure.is_none() && can_split(hi - lo, &err) {
-                let mid = lo + (hi - lo) / 2;
-                self.reporter.log_split((lo, hi), mid, &err);
-                pending.push_front((mid, hi));
-                pending.push_front((lo, mid));
-            } else {
-                // Drain work already sent so successful siblings survive a pause.
-                failure.get_or_insert(err);
+            self.finish_batch(range, result, cues, (&mut pending, &mut failure));
+            // Save the result before checking quota. A pause still drains active requests.
+            let refresh = schedule
+                .completed(range.1 - range.0, active.is_empty())
+                .await;
+            if !pending.is_empty() {
+                update_limit(refresh, &schedule, &mut limit, &mut failure);
             }
         }
         if let Some(err) = failure {
@@ -109,5 +139,39 @@ impl Runner<'_> {
         }
         self.reporter.finish_ok(self.progress.count());
         Ok(())
+    }
+
+    fn finish_batch(
+        &mut self,
+        range: Batch,
+        result: Result<Vec<review::Decision>>,
+        cues: &mut [SubtitleSentence],
+        (pending, failure): (&mut VecDeque<Batch>, &mut Option<anyhow::Error>),
+    ) {
+        let provider = self.provider;
+        let outcome = result.and_then(|decisions| {
+            self.progress
+                .commit((range.0, &mut cues[range.0..range.1]), decisions, provider)
+        });
+        self.reporter.finish_batch(range, self.progress.count());
+        if let Err(err) = outcome {
+            self.handle_error(range, err, (pending, failure));
+        }
+    }
+
+    fn handle_error(
+        &self,
+        (lo, hi): Batch,
+        err: anyhow::Error,
+        (pending, failure): (&mut VecDeque<Batch>, &mut Option<anyhow::Error>),
+    ) {
+        if failure.is_some() || !can_split(hi - lo, &err) {
+            failure.get_or_insert(err);
+            return;
+        }
+        let mid = lo + (hi - lo) / 2;
+        self.reporter.log_split((lo, hi), mid, &err);
+        pending.push_front((mid, hi));
+        pending.push_front((lo, mid));
     }
 }

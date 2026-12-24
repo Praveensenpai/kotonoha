@@ -4,8 +4,11 @@ mod progress;
 mod provider;
 mod review;
 mod runner;
+mod schedule;
 mod season;
 
+#[cfg(test)]
+mod schedule_tests;
 #[cfg(test)]
 mod tests;
 
@@ -22,7 +25,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const BATCH: usize = 100;
+const BATCH: usize = 50;
 const MIN_BATCH: usize = 24;
 const PLAN: &str = "plan.json";
 pub const WORKER: &str = "--kotonoha-season-worker";
