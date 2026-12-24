@@ -14,15 +14,14 @@ pub(super) struct Reporter {
     episode: u32,
     total_lines: usize,
     cached_lines: usize,
-    batch_size: usize,
-    total_batches: usize,
+    done: usize,
+    active: std::collections::BTreeSet<(usize, usize)>,
     started: Instant,
 }
 
 impl Reporter {
     pub fn new(ep: &Episode, provider: Provider, total_lines: usize, cached: usize) -> Self {
         let interactive = std::io::stderr().is_terminal() && std::io::stdout().is_terminal();
-        let total_batches = total_lines.div_ceil(super::BATCH);
         let pb = if interactive {
             println!(
                 " {} · {}",
@@ -42,45 +41,49 @@ impl Reporter {
             episode: ep.number,
             total_lines,
             cached_lines: cached,
-            batch_size: super::BATCH,
-            total_batches,
+            done: cached,
+            active: Default::default(),
             started: Instant::now(),
         }
     }
 
-    pub fn begin_batch(&self, start: usize, end: usize) {
-        let batch_no = (start / self.batch_size) + 1;
-        let done_this_run = start.saturating_sub(self.cached_lines);
-        let remaining_lines = self.total_lines.saturating_sub(start);
-        let eta = eta_label(estimate_eta(
-            done_this_run,
-            remaining_lines,
-            self.started.elapsed(),
-        ));
-        if let Some(pb) = &self.pb {
-            let detail = format!(
-                "batch {batch_no}/{} · lines {}–{end}",
-                self.total_batches,
-                start + 1
-            );
-            pb.set_message(format!("{eta}\n   {}", style(detail).dim()));
-            return;
-        }
-        let elapsed = format_duration(self.started.elapsed());
-        println!(
-            "[ep {}] batch {batch_no}/{} (lines {}–{end}/{}) · {start}/{} ({}%) · {elapsed} · {eta}",
-            self.episode,
-            self.total_batches,
-            start + 1,
-            self.total_lines,
-            self.total_lines,
-            percent(start, self.total_lines),
-        );
+    pub fn begin_batch(&mut self, range: (usize, usize)) {
+        self.active.insert(range);
+        self.refresh();
     }
 
-    pub fn finish_batch(&mut self, done_lines: usize) {
+    pub fn finish_batch(&mut self, range: (usize, usize), done: usize) {
+        self.active.remove(&range);
+        self.done = done;
+        self.refresh();
+    }
+
+    fn refresh(&self) {
+        let eta = eta_label(estimate_eta(
+            self.done.saturating_sub(self.cached_lines),
+            self.total_lines.saturating_sub(self.done),
+            self.started.elapsed(),
+        ));
+        let ranges = self
+            .active
+            .iter()
+            .map(|(lo, hi)| format!("{}–{hi}", lo + 1))
+            .collect::<Vec<_>>()
+            .join(", ");
         if let Some(pb) = &self.pb {
-            pb.set_position(done_lines as u64);
+            pb.set_position(self.done as u64);
+            if !ranges.is_empty() {
+                pb.set_message(format!("{eta}\n   reviewing lines {}", style(ranges).dim()));
+            }
+        } else if !ranges.is_empty() {
+            println!(
+                "[ep {}] reviewing lines {ranges} · {}/{} ({}%) · {} · {eta}",
+                self.episode,
+                self.done,
+                self.total_lines,
+                percent(self.done, self.total_lines),
+                format_duration(self.started.elapsed())
+            );
         }
     }
 

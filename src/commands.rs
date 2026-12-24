@@ -232,7 +232,7 @@ async fn run_explore_command() -> Result<()> {
         }
         loaded.push((p.clone(), parsed));
     }
-    crate::preparation::open_batch(&mut loaded, &http_client).await;
+    crate::preparation::open_batch(&mut loaded, &http_client, &cfg.preparation).await;
     let sentences: Vec<_> = loaded.into_iter().flat_map(|(_, cues)| cues).collect();
     let dict = crate::session::resolve_show_user_dict(&http_client, &sentences).await;
     let tokenizer = JapaneseTokenizer::for_cues(&sentences, dict.as_deref())?;

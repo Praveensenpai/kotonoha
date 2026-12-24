@@ -74,3 +74,18 @@ gemini_model = "gemini-3.5-flash-lite"
     assert_eq!(parsed.ai.gemini_model, "gemini-3.5-flash-lite");
     assert!(parsed.ai.has_valid_api_key());
 }
+
+#[test]
+fn preparation_defaults_to_two_and_bounds_parallelism() -> anyhow::Result<()> {
+    for (input, expected) in [
+        ("", 2),
+        ("parallelism=0", 1),
+        ("parallelism=1", 1),
+        ("parallelism=3", 3),
+        ("parallelism=90", 4),
+    ] {
+        let settings: PreparationSettings = toml::from_str(input)?;
+        assert_eq!(settings.parallelism(), expected);
+    }
+    Ok(())
+}

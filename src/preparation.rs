@@ -3,6 +3,7 @@ mod codex;
 mod progress;
 mod provider;
 mod review;
+mod runner;
 mod season;
 
 #[cfg(test)]
@@ -13,7 +14,7 @@ pub(crate) use provider::Provider;
 pub(crate) use review::Decision;
 use season::{Episode, Plan};
 
-use crate::{config, nlp::JapaneseTokenizer, srt::SubtitleSentence};
+use crate::{config, srt::SubtitleSentence};
 use anyhow::{ensure, Context, Result};
 use std::collections::BTreeMap;
 use std::io::IsTerminal;
@@ -34,7 +35,11 @@ pub fn reuse(input: &Path, cues: &mut [SubtitleSentence]) {
     }
 }
 
-pub async fn open_batch(items: &mut [(PathBuf, Vec<SubtitleSentence>)], client: &reqwest::Client) {
+pub async fn open_batch(
+    items: &mut [(PathBuf, Vec<SubtitleSentence>)],
+    client: &reqwest::Client,
+    settings: &config::PreparationSettings,
+) {
     let force = std::env::args().any(|arg| arg == "--prepare");
     let (episodes, groups) = collect_seasons(items, force);
     let mut ctx = BatchCtx {
@@ -42,6 +47,7 @@ pub async fn open_batch(items: &mut [(PathBuf, Vec<SubtitleSentence>)], client: 
         episodes: &episodes,
         client,
         force,
+        parallelism: settings.parallelism(),
         reviewer: std::cell::OnceCell::new(),
     };
     for (folder, indices) in groups {
@@ -99,6 +105,7 @@ struct BatchCtx<'a> {
     episodes: &'a [Option<Episode>],
     client: &'a reqwest::Client,
     force: bool,
+    parallelism: usize,
     reviewer: std::cell::OnceCell<Option<Provider>>,
 }
 
@@ -174,7 +181,13 @@ impl BatchCtx<'_> {
             if !plan.includes(ep) {
                 continue;
             }
-            run_episode(ep, &mut self.items[idx].1, self.client, provider).await?;
+            runner::run_episode(
+                ep,
+                &mut self.items[idx].1,
+                self.client,
+                (provider, self.parallelism),
+            )
+            .await?;
             finish(plan, ep)?;
         }
         Ok(())
@@ -187,80 +200,6 @@ fn finish(plan: &mut Plan, ep: &Episode) -> Result<()> {
         cache::save(&ep.folder.join(PLAN), plan)?;
     }
     Ok(())
-}
-
-async fn run_episode(
-    ep: &Episode,
-    cues: &mut [SubtitleSentence],
-    client: &reqwest::Client,
-    provider: Provider,
-) -> Result<()> {
-    let progress = Progress::load(ep, cues)?;
-    if progress.count() == cues.len() {
-        return Ok(());
-    }
-    let dict = crate::session::resolve_show_user_dict(client, cues).await;
-    let tokenizer = JapaneseTokenizer::new_without_normalizer_for_show(dict.as_deref())?;
-    let reporter = progress::Reporter::new(ep, provider, cues.len(), progress.count());
-    let mut runner = Runner {
-        ep,
-        tokenizer: &tokenizer,
-        provider,
-        progress,
-        reporter,
-    };
-    runner.run(cues).await
-}
-
-struct Runner<'a> {
-    ep: &'a Episode,
-    tokenizer: &'a JapaneseTokenizer,
-    provider: Provider,
-    progress: Progress,
-    reporter: progress::Reporter,
-}
-
-impl Runner<'_> {
-    async fn run(&mut self, cues: &mut [SubtitleSentence]) -> Result<()> {
-        while self.progress.count() < cues.len() {
-            let start = self.progress.count();
-            let end = cues.len().min(start + BATCH);
-            if let Err(err) = self.review_range(cues, (start, end)).await {
-                self.reporter.finish_paused();
-                return Err(err);
-            }
-        }
-        self.reporter.finish_ok(self.progress.count());
-        Ok(())
-    }
-
-    async fn review_range(
-        &mut self,
-        cues: &mut [SubtitleSentence],
-        range: (usize, usize),
-    ) -> Result<()> {
-        let mut pending = vec![range];
-        while let Some((lo, hi)) = pending.pop() {
-            self.reporter.begin_batch(lo, hi);
-            let prompt = review::prompt(&self.ep.title, cues, (lo, hi), self.tokenizer)?;
-            let batch = &mut cues[lo..hi];
-            let outcome = match self.provider.review(prompt).await {
-                Ok(decisions) => self.progress.commit(batch, decisions, self.provider),
-                Err(err) => Err(err),
-            };
-            match outcome {
-                Ok(()) => self.reporter.finish_batch(self.progress.count()),
-                Err(err) if can_split(hi - lo, &err) => {
-                    let mid = lo + (hi - lo) / 2;
-                    self.reporter.log_split((lo, hi), mid, &err);
-                    pending.push((mid, hi));
-                    pending.push((lo, mid));
-                }
-                Err(err) => return Err(err),
-            }
-        }
-        Ok(())
-    }
 }
 
 #[derive(Debug)]
@@ -302,6 +241,7 @@ pub async fn background(key: &str) -> Result<()> {
     let mut plan: Plan = cache::read(&folder.join(PLAN))?.context("Missing preparation plan")?;
     let provider = plan.provider.context("Preparation was skipped")?;
     let client = crate::ai::build_http_client();
+    let parallelism = config::AppConfig::load()?.preparation.parallelism();
     for number in plan.pending.clone() {
         let input = plan.approved.get(&number).context("Unapproved episode")?;
         let ep = Episode::detect(input).context("Invalid episode path")?;
@@ -315,7 +255,7 @@ pub async fn background(key: &str) -> Result<()> {
             }
             continue;
         };
-        run_episode(&ep, &mut cues, &client, provider).await?;
+        runner::run_episode(&ep, &mut cues, &client, (provider, parallelism)).await?;
         finish(&mut plan, &ep)?;
     }
     Ok(())

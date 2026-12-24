@@ -99,6 +99,19 @@ episodes. Review uses your account quota.
 Codex checks usage before each batch and pauses if either window has 10% or
 less remaining or usage is unavailable. Kotonoha never switches reviewers automatically.
 
+Codex and agy each review two batches at a time by default. To change this,
+set `parallelism` under `[preparation]` in `~/.config/kotonoha/config.toml`.
+Use 1 for sequential review. Values are limited to 1 through 4.
+
+```toml
+[preparation]
+parallelism = 2
+```
+
+The progress bar counts saved lines and shows the ranges currently under review.
+Batches can finish in any order. If preparation pauses, Kotonoha lets active
+requests finish and saves successful results. Resuming skips every saved line.
+
 All selected episodes run first in the foreground in episode order. Any
 unselected approved episodes run in the background, even after you exit. Reopen
 the season to resume interrupted work. Kotonoha saves

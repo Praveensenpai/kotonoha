@@ -47,3 +47,7 @@ fallback_models = [
 ai_batch_size = 25
 ai_cache_ttl_minutes = 30
 
+
+# Concurrent subtitle review batches per episode (1 to 4)
+[preparation]
+parallelism = 2

@@ -68,8 +68,14 @@ impl Progress {
             .join(format!("episode-{}-{:x}.json", ep.number, hash.compute()));
         let rows: Vec<Row> = read(&path)?.unwrap_or_default();
         ensure!(rows.len() <= cues.len(), "Too many cached rows");
-        for (id, row) in rows.iter().enumerate() {
-            let cue = &cues[id];
+        ensure!(
+            rows.windows(2)
+                .all(|pair| pair[0].review.id < pair[1].review.id),
+            "Duplicate or unordered correction IDs"
+        );
+        for row in &rows {
+            let id = row.review.id;
+            let cue = cues.get(id).context("Correction ID out of range")?;
             ensure!(
                 row.original == cue.text
                     && row.start_ms == cue.start_ms
@@ -78,8 +84,8 @@ impl Progress {
             );
             row.review.validate(id, &cue.text)?;
         }
-        for (cue, row) in cues.iter_mut().zip(&rows) {
-            cue.review = Some(row.review.clone());
+        for row in &rows {
+            cues[row.review.id].review = Some(row.review.clone());
         }
         Ok(Self { path, rows })
     }
@@ -90,7 +96,7 @@ impl Progress {
 
     pub fn commit(
         &mut self,
-        batch: &mut [SubtitleSentence],
+        (start, batch): (usize, &mut [SubtitleSentence]),
         decisions: Vec<Decision>,
         provider: Provider,
     ) -> Result<()> {
@@ -98,11 +104,12 @@ impl Progress {
             return Err(anyhow::anyhow!("Incomplete review batch")).context(super::InvalidBatch);
         }
         for (id, (cue, review)) in batch.iter().zip(&decisions).enumerate() {
+            ensure!(cue.review.is_none(), "Line already reviewed");
             review
-                .validate(self.count() + id, &cue.text)
+                .validate(start + id, &cue.text)
                 .context(super::InvalidBatch)?;
         }
-        let start = self.count();
+        let end = start + batch.len();
         for (cue, review) in batch.iter().zip(decisions) {
             self.rows.push(Row {
                 start_ms: cue.start_ms,
@@ -112,8 +119,14 @@ impl Progress {
                 review,
             });
         }
-        save(&self.path, &self.rows)?;
-        for (cue, row) in batch.iter_mut().zip(&self.rows[start..]) {
+        self.rows.sort_unstable_by_key(|row| row.review.id);
+        if let Err(err) = save(&self.path, &self.rows) {
+            self.rows
+                .retain(|row| !(start..end).contains(&row.review.id));
+            return Err(err);
+        }
+        let first = self.rows.partition_point(|row| row.review.id < start);
+        for (cue, row) in batch.iter_mut().zip(&self.rows[first..]) {
             cue.review = Some(row.review.clone());
         }
         Ok(())

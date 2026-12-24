@@ -7,6 +7,7 @@
 - [x] Review episode 1 first, then prepare the remaining episodes in the background.
 - [x] Review Sudachi word boundaries, clipped dialogue, slang and dictionary forms. Preserve the original dialogue and Gemini reading disambiguation.
 - [x] Save corrections under `~/.local/share/kotonoha/corrections/`, reuse finished batches and resume interrupted work.
+- [x] Review two batches concurrently by default and resume only missing lines after interruption.
 - [x] Pause Codex review at 10% remaining quota.
 
 ## Future training

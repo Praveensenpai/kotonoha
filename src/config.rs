@@ -79,7 +79,27 @@ fn default_bundle_storage() -> BundleStorageStrategy {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PreparationSettings {
+    parallelism: usize,
+}
+
+impl Default for PreparationSettings {
+    fn default() -> Self {
+        Self { parallelism: 2 }
+    }
+}
+
+impl PreparationSettings {
+    pub fn parallelism(&self) -> usize {
+        self.parallelism.clamp(1, 4)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
+    #[serde(default)]
+    pub preparation: PreparationSettings,
     #[serde(default = "default_card_limit")]
     pub default_card_limit: usize,
     #[serde(default = "default_max_cached_cards")]
@@ -173,6 +193,7 @@ impl Default for AppConfig {
         let media_dir = data_dir.join("media");
 
         Self {
+            preparation: PreparationSettings::default(),
             default_card_limit: default_card_limit(),
             max_cached_cards: default_max_cached_cards(),
             media_dir,

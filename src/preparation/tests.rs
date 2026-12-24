@@ -1,4 +1,5 @@
 use super::*;
+use crate::nlp::JapaneseTokenizer;
 use anyhow::Result;
 use serde_json::json;
 use std::fs;
@@ -92,18 +93,22 @@ fn interrupted_batches_and_subtitle_edits_are_isolated() -> Result<()> {
     let mut cues = [cue("わかる"), cue("本")];
     let mut progress = Progress::load(&ep, &mut cues)?;
     assert!(progress
-        .commit(&mut cues, vec![decision(0)], Provider::Codex)
+        .commit((0, &mut cues), vec![decision(0)], Provider::Codex)
         .is_err());
     assert!(progress
-        .commit(&mut cues, vec![decision(0), decision(0)], Provider::Agy)
+        .commit(
+            (0, &mut cues),
+            vec![decision(0), decision(0)],
+            Provider::Agy
+        )
         .is_err());
     assert_eq!(progress.count(), 0);
-    progress.commit(&mut cues[..1], vec![decision(0)], Provider::Codex)?;
+    progress.commit((0, &mut cues[..1]), vec![decision(0)], Provider::Codex)?;
     let mut fresh = [cue("わかる"), cue("本")];
     let mut resumed = Progress::load(&ep, &mut fresh)?;
     assert_eq!(resumed.count(), 1);
     assert!(fresh[0].review.is_some() && fresh[1].review.is_none());
-    resumed.commit(&mut fresh[1..], vec![decision(1)], Provider::Agy)?;
+    resumed.commit((1, &mut fresh[1..]), vec![decision(1)], Provider::Agy)?;
     assert_eq!(Progress::load(&ep, &mut fresh)?.count(), 2);
     assert_eq!(
         Progress::load(&ep, &mut [cue("わかる"), cue("映画")])?.count(),
@@ -336,6 +341,7 @@ fn resume_checks_selected_caches_and_keeps_background_work() {
     items[1].1[0].review = Some(decision(0));
     let client = reqwest::Client::new();
     let ctx = BatchCtx {
+        parallelism: 2,
         items: &mut items,
         episodes: &episodes,
         client: &client,
@@ -349,4 +355,34 @@ fn resume_checks_selected_caches_and_keeps_background_work() {
     plan.pending.retain(|n| *n != 19);
     ctx.refresh_pending(&[0, 1], &mut plan);
     assert!(plan.pending.is_empty());
+}
+
+#[test]
+fn later_batch_survives_interruption_and_only_gaps_are_queued() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut ep = Episode::detect(Path::new("Show - 01.mkv")).expect("episode");
+    ep.folder = temp.path().to_owned();
+    let mut cues = vec![cue("本"); 319];
+    let mut progress = Progress::load(&ep, &mut cues)?;
+    progress.commit(
+        (100, &mut cues[100..200]),
+        (100..200).map(decision).collect(),
+        Provider::Codex,
+    )?;
+    let mut fresh = vec![cue("本"); 319];
+    let mut resumed = Progress::load(&ep, &mut fresh)?;
+    assert_eq!(
+        runner::pending_batches(&fresh),
+        [(0, 100), (200, 300), (300, 319)]
+    );
+    resumed.commit(
+        (0, &mut fresh[..100]),
+        (0..100).map(decision).collect(),
+        Provider::Agy,
+    )?;
+    assert_eq!(Progress::load(&ep, &mut cues)?.count(), 200);
+    for (id, line) in cues.iter().take(200).enumerate() {
+        assert_eq!(line.review.as_ref().map(|r| r.id), Some(id));
+    }
+    Ok(())
 }

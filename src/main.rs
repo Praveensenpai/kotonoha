@@ -217,6 +217,7 @@ fn load_single_input(input_path: &Path) -> Option<Vec<srt::SubtitleSentence>> {
 
 async fn load_and_pair_inputs(
     input_paths: &[PathBuf],
+    settings: &config::PreparationSettings,
     client: &reqwest::Client,
 ) -> Result<Vec<srt::SubtitleSentence>> {
     let mut loaded = Vec::new();
@@ -228,7 +229,7 @@ async fn load_and_pair_inputs(
         loaded.push((input_path.clone(), sentences));
     }
 
-    preparation::open_batch(&mut loaded, client).await;
+    preparation::open_batch(&mut loaded, client, settings).await;
     let paired_count = loaded.len();
     let all_sentences: Vec<srt::SubtitleSentence> = loaded
         .into_iter()
@@ -328,7 +329,7 @@ async fn main() -> Result<()> {
 
     let _ = DictionaryService::ensure_offline_dictionaries_ready(&http_client, &mut db).await;
     let (is_explore, input_paths) = parse_session_args()?;
-    let sentences = load_and_pair_inputs(&input_paths, &http_client).await?;
+    let sentences = load_and_pair_inputs(&input_paths, &cfg.preparation, &http_client).await?;
 
     if is_explore {
         return run_explore_mode(&sentences, &cfg, db, &http_client).await;
