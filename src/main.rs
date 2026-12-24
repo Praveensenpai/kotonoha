@@ -44,7 +44,7 @@ fn print_ai_status(cfg: &AppConfig) {
         String::new()
     };
     println!(
-        " {}  AI ready: {}{}",
+        " {}  Card analysis AI: {}{}",
         style("✔").green().bold(),
         style(primary).cyan().bold(),
         style(fallback).dim()

@@ -42,6 +42,7 @@ pub async fn open_batch(items: &mut [(PathBuf, Vec<SubtitleSentence>)], client: 
         episodes: &episodes,
         client,
         force,
+        reviewer: std::cell::OnceCell::new(),
     };
     for (folder, indices) in groups {
         if let Err(err) = ctx.run_season(&folder, &indices).await {
@@ -93,24 +94,17 @@ fn load_cached_notice(ep: &Episode, cues: &mut [SubtitleSentence]) {
     }
 }
 
-fn should_ask(has_plan: bool, force: bool, already_handled: bool) -> bool {
-    !already_handled && (!has_plan || force)
-}
-
 struct BatchCtx<'a> {
     items: &'a mut [(PathBuf, Vec<SubtitleSentence>)],
     episodes: &'a [Option<Episode>],
     client: &'a reqwest::Client,
     force: bool,
+    reviewer: std::cell::OnceCell<Option<Provider>>,
 }
 
 impl BatchCtx<'_> {
     async fn run_season(&mut self, folder: &Path, indices: &[usize]) -> Result<()> {
         let path = folder.join(PLAN);
-        let ask = should_ask(path.exists(), self.force, false);
-        if !ask && !path.exists() {
-            return Ok(());
-        }
         if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
             return Ok(());
         }
@@ -120,19 +114,26 @@ impl BatchCtx<'_> {
             .filter_map(|&i| self.episodes[i].as_ref())
             .collect();
         let mut plan = if self.force || !path.exists() {
-            let choice = Plan::choose(&selected)?;
-            cache::save(&path, &choice)?;
-            choice
+            Plan::choose(&selected)?
         } else {
             cache::read::<Plan>(&path)?.context("Missing preparation plan")?
-        };
-        let Some(provider) = plan.provider else {
-            return Ok(());
         };
         for ep in selected {
             ensure!(!plan.pending.contains(&ep.number) || plan.includes(ep),
                 "Saved preparation uses another version of episode {}. Use --prepare to choose again", ep.number);
         }
+        self.refresh_pending(indices, &mut plan);
+        if plan.pending.is_empty() {
+            return cache::save(&path, &plan);
+        }
+        let Some(provider) = *self
+            .reviewer
+            .get_or_init(|| crate::ui::prompts::choose_provider(&plan.pending))
+        else {
+            return Ok(());
+        };
+        plan.provider = Some(provider);
+        cache::save(&path, &plan)?;
         self.run_selected(indices, &mut plan, provider).await?;
         if !plan.pending.is_empty() {
             drop(guard);
@@ -142,6 +143,22 @@ impl BatchCtx<'_> {
             println!(" Preparing {count} remaining {noun} in the background with {provider}.");
         }
         Ok(())
+    }
+
+    fn refresh_pending(&self, indices: &[usize], plan: &mut Plan) {
+        for &idx in indices {
+            let Some(ep) = &self.episodes[idx] else {
+                continue;
+            };
+            if !plan.includes(ep) {
+                continue;
+            }
+            plan.pending.retain(|n| *n != ep.number);
+            if self.items[idx].1.iter().any(|cue| cue.review.is_none()) {
+                plan.pending.push(ep.number);
+            }
+        }
+        plan.pending.sort_unstable();
     }
 
     async fn run_selected(

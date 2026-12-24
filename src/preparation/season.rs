@@ -173,15 +173,10 @@ impl Plan {
             crate::ui::prompts::Preparation::Skip => episodes.clear(),
         }
         let pending = episodes.keys().copied().collect();
-        let provider = if episodes.is_empty() {
-            None
-        } else {
-            Some(crate::ui::prompts::choose_provider()?)
-        };
         Ok(Self {
             approved: episodes,
             pending,
-            provider,
+            provider: None,
         })
     }
 

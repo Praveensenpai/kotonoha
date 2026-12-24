@@ -105,7 +105,11 @@ the season to resume interrupted work. Kotonoha saves
 each validated batch of up to 100 lines under
 `~/.local/share/kotonoha/corrections/`. Each season folder includes the saved
 choice in `plan.json` and background progress in `background.log` when applicable.
-Skipping stops new reviews and keeps saved results.
+When unfinished work remains, Kotonoha asks once per launch which reviewer to use.
+Choose Codex, agy, or skip this time. Skipping at the provider prompt leaves
+your saved plan and completed lines intact. The selected reviewer also handles
+background work started by that launch. Fully reviewed episodes reuse the cache.
+The card analysis AI shown at startup is a separate setting.
 
 Selected files take priority over other releases of the same episode. Choose
 one release per episode. If a saved plan conflicts with your choice, use

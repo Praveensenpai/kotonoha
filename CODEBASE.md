@@ -910,7 +910,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn resolve (& self , text : & str , tokenizer : & JapaneseTokenizer) -> Result < Vec < TokenInfo > >
   ```
 
-### `src/preparation/season.rs` (Role: general, Lines: 207)
+### `src/preparation/season.rs` (Role: general, Lines: 202)
 - **Responsibility**: Core general logic in src/preparation/season.rs
 - **Imports**: use crate :: { bundle , commands , config , srt } , use anyhow :: { Context , Result } , use regex :: Regex , use serde :: { Deserialize , Serialize } , use std :: collections :: BTreeMap , use std :: path :: { Path , PathBuf } , use std :: sync :: LazyLock
 - **Public Functions & Signatures**:
@@ -922,11 +922,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn includes (& self , ep : & Episode) -> bool
   ```
 
-### `src/preparation/tests.rs` (Role: general, Lines: 323)
+### `src/preparation/tests.rs` (Role: general, Lines: 352)
 - **Responsibility**: Core general logic in src/preparation/tests.rs
 - **Imports**: use super :: * , use anyhow :: Result , use serde_json :: json , use std :: fs 
 
-### `src/preparation.rs` (Role: general, Lines: 305)
+### `src/preparation.rs` (Role: general, Lines: 322)
 - **Responsibility**: Core general logic in src/preparation.rs
 - **Imports**: use cache :: Progress , pub (crate) use provider :: Provider , pub (crate) use review :: Decision , use season :: { Episode , Plan } , use crate :: { config , nlp :: JapaneseTokenizer , srt :: SubtitleSentence } , use anyhow :: { ensure , Context , Result } , use std :: collections :: BTreeMap , use std :: io :: IsTerminal , use std :: os :: unix :: process :: CommandExt , use std :: path :: { Path , PathBuf } , use std :: process :: { Command , Stdio }
 - **Public Functions & Signatures**:
@@ -1348,7 +1348,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn select_bundle_source_files () -> Result < Vec < PathBuf > >
   ```
 
-### `src/ui/prompts.rs` (Role: tui, Lines: 130)
+### `src/ui/prompts.rs` (Role: tui, Lines: 154)
 - **Responsibility**: Core tui logic in src/ui/prompts.rs
 - **Imports**: use anyhow :: Result , use inquire :: Select , use super :: SessionMode 
 - **Types & Enums**:
@@ -1361,7 +1361,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn ask_next_batch (next_batch : usize , total_batches : usize , remaining_lines : usize ,) -> Result < bool >
   fn select_sense (senses : & [String] , target_word : & str) -> Result < Option < String > >
   fn choose_preparation (title : & str , count : usize , selected_count : usize) -> Result < Preparation >
-  fn choose_provider () -> Result < crate :: preparation :: Provider >
+  fn choose_provider (pending : & [u32]) -> Option < crate :: preparation :: Provider >
   ```
 
 ### `src/ui/queue.rs` (Role: tui, Lines: 114)

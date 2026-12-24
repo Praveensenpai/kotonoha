@@ -119,12 +119,36 @@ pub fn choose_preparation(title: &str, count: usize, selected_count: usize) -> R
     })
 }
 
-pub fn choose_provider() -> Result<crate::preparation::Provider> {
+pub fn choose_provider(pending: &[u32]) -> Option<crate::preparation::Provider> {
     use crate::preparation::Provider;
-    Ok(Select::new(
-        "Which provider should review the subtitles?",
-        vec![Provider::Codex, Provider::Agy],
-    )
-    .with_help_message("Saved for this preparation. Codex pauses at 10% remaining quota.")
-    .prompt()?)
+    let episodes = pending
+        .iter()
+        .map(|n| format!("E{n}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let noun = if pending.len() == 1 {
+        "episode"
+    } else {
+        "episodes"
+    };
+    println!("\n {} {noun} remaining ({episodes})", pending.len());
+    let options = vec![
+        format!("1. {}", Provider::Codex),
+        format!("2. {}", Provider::Agy),
+        "3. Skip preparation this time".to_owned(),
+    ];
+    let selection = Select::new("Which provider should review the subtitles?", options)
+        .with_help_message(
+            "Applies to all reviews this launch. Esc skips. Codex pauses at 10% quota.",
+        )
+        .prompt_skippable();
+    match selection {
+        Ok(Some(choice)) if choice.starts_with("1.") => Some(Provider::Codex),
+        Ok(Some(choice)) if choice.starts_with("2.") => Some(Provider::Agy),
+        Ok(_) => None,
+        Err(err) => {
+            eprintln!(" Skipping review: {err}");
+            None
+        }
+    }
 }

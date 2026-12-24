@@ -249,15 +249,6 @@ fn groups_and_sorts_selected_episodes_by_season() {
 }
 
 #[test]
-fn prompts_on_any_episode_once_per_season() {
-    assert!(should_ask(false, false, false));
-    assert!(!should_ask(true, false, false));
-    assert!(should_ask(true, true, false));
-    assert!(!should_ask(false, false, true));
-    assert!(!should_ask(true, true, true));
-}
-
-#[test]
 fn exclusive_lock_is_released_on_interruption() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let held = cache::lock(tmp.path())?;
@@ -320,4 +311,42 @@ fn agy_stream_distinguishes_provider_errors_from_incomplete_replies() -> Result<
         &provider::parse_stream(incomplete).unwrap_err()
     ));
     Ok(())
+}
+
+#[test]
+fn resume_checks_selected_caches_and_keeps_background_work() {
+    let mut items = vec![
+        (PathBuf::from("Show - E14.mkv"), vec![cue("本")]),
+        (PathBuf::from("Show - E18.mkv"), vec![cue("昼"), cue("夜")]),
+    ];
+    let episodes: Vec<_> = items
+        .iter()
+        .map(|(path, _)| Episode::detect(path))
+        .collect();
+    let mut plan = Plan {
+        approved: episodes
+            .iter()
+            .flatten()
+            .map(|ep| (ep.number, ep.path.clone()))
+            .collect(),
+        pending: vec![14, 19],
+        provider: Some(Provider::Agy),
+    };
+    items[0].1[0].review = Some(decision(0));
+    items[1].1[0].review = Some(decision(0));
+    let client = reqwest::Client::new();
+    let ctx = BatchCtx {
+        items: &mut items,
+        episodes: &episodes,
+        client: &client,
+        force: false,
+        reviewer: Default::default(),
+    };
+    ctx.refresh_pending(&[0, 1], &mut plan);
+    assert_eq!(plan.pending, vec![18, 19]);
+    assert!(ctx.reviewer.get().is_none());
+    ctx.items[1].1[1].review = Some(decision(1));
+    plan.pending.retain(|n| *n != 19);
+    ctx.refresh_pending(&[0, 1], &mut plan);
+    assert!(plan.pending.is_empty());
 }
