@@ -153,6 +153,15 @@ fn corrected_word_drives_mining_without_replacing_the_sentence() -> Result<()> {
 }
 
 #[test]
+fn prompts_on_any_episode_once_per_season() {
+    assert!(should_ask(false, false, false));
+    assert!(!should_ask(true, false, false));
+    assert!(should_ask(true, true, false));
+    assert!(!should_ask(false, false, true));
+    assert!(!should_ask(true, true, true));
+}
+
+#[test]
 fn exclusive_lock_is_released_on_interruption() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let held = cache::lock(tmp.path())?;

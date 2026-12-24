@@ -221,12 +221,13 @@ async fn load_and_pair_inputs(
 ) -> Result<Vec<srt::SubtitleSentence>> {
     let mut all_sentences = Vec::new();
     let mut paired_count = 0;
+    let mut handled_seasons = std::collections::HashSet::new();
 
     for input_path in input_paths {
         let Some(mut sentences) = load_single_input(input_path) else {
             continue;
         };
-        preparation::open(input_path, &mut sentences, client).await;
+        preparation::open(input_path, &mut sentences, client, &mut handled_seasons).await;
         all_sentences.extend(sentences);
         paired_count += 1;
     }

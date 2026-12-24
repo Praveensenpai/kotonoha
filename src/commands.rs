@@ -218,6 +218,7 @@ async fn run_explore_command() -> Result<()> {
         raw_paths
     };
     let mut sentences = Vec::new();
+    let mut handled_seasons = std::collections::HashSet::new();
     for p in &input_paths {
         let (sub_path, vid_path) = find_paired_media(p)
             .map(|(s, v)| (s, Some(v)))
@@ -230,7 +231,7 @@ async fn run_explore_command() -> Result<()> {
                 .iter_mut()
                 .for_each(|s| s.video_path = Some(vid.clone()));
         }
-        crate::preparation::open(p, &mut parsed, &http_client).await;
+        crate::preparation::open(p, &mut parsed, &http_client, &mut handled_seasons).await;
         sentences.extend(parsed);
     }
     let dict = crate::session::resolve_show_user_dict(&http_client, &sentences).await;

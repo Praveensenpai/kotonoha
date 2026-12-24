@@ -14,9 +14,10 @@ use season::{Episode, Plan};
 
 use crate::{config, nlp::JapaneseTokenizer, srt::SubtitleSentence};
 use anyhow::{ensure, Context, Result};
+use std::collections::HashSet;
 use std::io::IsTerminal;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const BATCH: usize = 24;
@@ -31,7 +32,12 @@ pub fn reuse(input: &Path, cues: &mut [SubtitleSentence]) {
     }
 }
 
-pub async fn open(input: &Path, cues: &mut [SubtitleSentence], client: &reqwest::Client) {
+pub async fn open(
+    input: &Path,
+    cues: &mut [SubtitleSentence],
+    client: &reqwest::Client,
+    handled: &mut HashSet<PathBuf>,
+) {
     let force = std::env::args().any(|arg| arg == "--prepare");
     let Some(ep) = Episode::detect(input) else {
         if force {
@@ -45,17 +51,22 @@ pub async fn open(input: &Path, cues: &mut [SubtitleSentence], client: &reqwest:
     if cues.is_empty() {
         return;
     }
-    if let Err(err) = foreground(&ep, cues, client, force).await {
+    if let Err(err) = foreground(&ep, cues, client, handled).await {
         eprintln!(" Preparation paused: {err:#}. Continuing with available vocabulary.");
     }
+}
+
+fn should_ask(has_plan: bool, force: bool, already_handled: bool) -> bool {
+    !already_handled && (!has_plan || force)
 }
 
 async fn foreground(
     ep: &Episode,
     cues: &mut [SubtitleSentence],
     client: &reqwest::Client,
-    force: bool,
+    handled: &mut HashSet<PathBuf>,
 ) -> Result<()> {
+    let force = std::env::args().any(|arg| arg == "--prepare");
     let path = ep.folder.join(PLAN);
     let cached = Progress::load(ep, cues)?;
     if cached.count() > 0 {
@@ -65,13 +76,15 @@ async fn foreground(
             ep.number
         );
     }
-    let ask = (ep.number == 1 && !path.exists()) || force;
-    if !ask && !path.exists() {
+    let already_handled = handled.contains(&ep.folder);
+    let ask = should_ask(path.exists(), force, already_handled);
+    if already_handled || (!ask && !path.exists()) {
         return Ok(());
     }
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         return Ok(());
     }
+    handled.insert(ep.folder.clone());
     let guard = cache::lock(&ep.folder)?;
     let mut plan = if force || !path.exists() {
         let choice = Plan::choose(ep)?;
