@@ -21,7 +21,8 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const BATCH: usize = 24;
+const BATCH: usize = 250;
+const MIN_BATCH: usize = 24;
 const PLAN: &str = "plan.json";
 pub const WORKER: &str = "--kotonoha-season-worker";
 
@@ -123,31 +124,87 @@ async fn run_episode(
     client: &reqwest::Client,
     provider: Provider,
 ) -> Result<()> {
-    let mut progress = Progress::load(ep, cues)?;
+    let progress = Progress::load(ep, cues)?;
     if progress.count() == cues.len() {
         return Ok(());
     }
     let dict = crate::session::resolve_show_user_dict(client, cues).await;
     let tokenizer = JapaneseTokenizer::new_without_normalizer_for_show(dict.as_deref())?;
-    let mut reporter = progress::Reporter::new(ep, provider, cues.len(), progress.count());
-    while progress.count() < cues.len() {
-        let start = progress.count();
-        let end = cues.len().min(start + BATCH);
-        reporter.begin_batch(start, end);
-        let batch = &mut cues[start..end];
-        let prompt = review::prompt(&ep.title, start, batch, &tokenizer)?;
-        let decisions = match provider.review(prompt).await {
-            Ok(items) => items,
-            Err(err) => {
-                reporter.finish_paused();
+    let reporter = progress::Reporter::new(ep, provider, cues.len(), progress.count());
+    let mut runner = Runner {
+        ep,
+        tokenizer: &tokenizer,
+        provider,
+        progress,
+        reporter,
+    };
+    runner.run(cues).await
+}
+
+struct Runner<'a> {
+    ep: &'a Episode,
+    tokenizer: &'a JapaneseTokenizer,
+    provider: Provider,
+    progress: Progress,
+    reporter: progress::Reporter,
+}
+
+impl Runner<'_> {
+    async fn run(&mut self, cues: &mut [SubtitleSentence]) -> Result<()> {
+        while self.progress.count() < cues.len() {
+            let start = self.progress.count();
+            let end = cues.len().min(start + BATCH);
+            if let Err(err) = self.review_range(cues, (start, end)).await {
+                self.reporter.finish_paused();
                 return Err(err);
             }
-        };
-        progress.commit(batch, decisions, provider)?;
-        reporter.finish_batch(progress.count());
+        }
+        self.reporter.finish_ok(self.progress.count());
+        Ok(())
     }
-    reporter.finish_ok(progress.count());
-    Ok(())
+
+    async fn review_range(
+        &mut self,
+        cues: &mut [SubtitleSentence],
+        range: (usize, usize),
+    ) -> Result<()> {
+        let mut pending = vec![range];
+        while let Some((lo, hi)) = pending.pop() {
+            self.reporter.begin_batch(lo, hi);
+            let prompt = review::prompt(&self.ep.title, cues, (lo, hi), self.tokenizer)?;
+            let batch = &mut cues[lo..hi];
+            let outcome = match self.provider.review(prompt).await {
+                Ok(decisions) => self.progress.commit(batch, decisions, self.provider),
+                Err(err) => Err(err),
+            };
+            match outcome {
+                Ok(()) => self.reporter.finish_batch(self.progress.count()),
+                Err(err) if hi - lo > MIN_BATCH && is_splittable(&err) => {
+                    let mid = lo + (hi - lo) / 2;
+                    self.reporter.log_split((lo, hi), mid, &err);
+                    pending.push((mid, hi));
+                    pending.push((lo, mid));
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(())
+    }
+}
+
+fn is_splittable(err: &anyhow::Error) -> bool {
+    let msg = format!("{err:#}").to_lowercase();
+    ![
+        "quota has 10% or less",
+        "no codex quota",
+        "could not check quota",
+        "limit reached",
+        "usage is blocked",
+        "install ",
+        "sign in",
+    ]
+    .iter()
+    .any(|needle| msg.contains(needle))
 }
 
 fn launch(folder: &Path) -> Result<()> {

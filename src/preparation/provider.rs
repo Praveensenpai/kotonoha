@@ -28,7 +28,7 @@ impl Provider {
     pub(super) async fn review(self, prompt: String) -> Result<Vec<Decision>> {
         match self {
             Self::Codex => codex::review(prompt).await,
-            Self::Agy => timeout(Duration::from_secs(190), agy(prompt))
+            Self::Agy => timeout(Duration::from_secs(310), agy(prompt))
                 .await
                 .context("agy review timed out")?,
         }
@@ -50,7 +50,7 @@ async fn agy(prompt: String) -> Result<Vec<Decision>> {
             "--mode",
             "plan",
             "--print-timeout",
-            "180s",
+            "300s",
             "--json-schema",
             include_str!("review.schema.json"),
             "--output-format",

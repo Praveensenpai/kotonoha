@@ -74,7 +74,7 @@ pub(super) async fn review(prompt: String) -> Result<Vec<super::review::Decision
     timeout(Duration::from_secs(20), quota())
         .await
         .context("Codex quota check timed out")??;
-    timeout(Duration::from_secs(180), execute(prompt))
+    timeout(Duration::from_secs(300), execute(prompt))
         .await
         .context("Codex review timed out")?
 }

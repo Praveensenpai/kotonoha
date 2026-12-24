@@ -93,14 +93,15 @@ For review, sign in to one of the two CLIs and choose it in the second prompt.
 | `codex` | GPT-6.3 Astra | High |
 | `agy` | Gemini Helium High | High |
 
-The selected provider receives the title, speaker labels, subtitle dialogue
-and Sudachi analysis for the chosen episodes. Review uses your account quota.
+The selected provider receives the title, speaker labels, timestamps, subtitle
+dialogue, neighboring context lines, and Sudachi analysis for the chosen
+episodes. Review uses your account quota.
 Codex checks usage before each batch and pauses if either window has 10% or
 less remaining or usage is unavailable. Kotonoha never switches reviewers automatically.
 
 Episode 1 runs first. The remaining episodes run in the background, even
 after you exit. Reopen the season to resume interrupted work. Kotonoha saves
-each validated batch of up to 24 lines under
+each validated batch of up to 250 lines (auto-splitting down to 24 on error) under
 `~/.local/share/kotonoha/corrections/`. Each season folder includes the saved
 choice in `plan.json` and background progress in `background.log` when applicable.
 Skipping stops new reviews and keeps saved results.

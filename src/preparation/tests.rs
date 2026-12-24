@@ -161,11 +161,14 @@ fn formats_durations_and_estimates_eta_from_current_run() {
         progress::format_duration(Duration::from_secs(3840)),
         "1h 04m"
     );
-    assert_eq!(progress::estimate_eta(0, 10, Duration::from_secs(5)), None);
-    assert_eq!(progress::estimate_eta(2, 0, Duration::from_secs(10)), None);
+    assert_eq!(progress::estimate_eta(0, 100, Duration::from_secs(5)), None);
     assert_eq!(
-        progress::estimate_eta(2, 5, Duration::from_secs(20)),
-        Some(Duration::from_secs(50))
+        progress::estimate_eta(250, 0, Duration::from_secs(10)),
+        None
+    );
+    assert_eq!(
+        progress::estimate_eta(250, 125, Duration::from_secs(40)),
+        Some(Duration::from_secs(20))
     );
     assert_eq!(progress::eta_label(None), "eta calculating");
     assert_eq!(
@@ -176,9 +179,48 @@ fn formats_durations_and_estimates_eta_from_current_run() {
         progress::eta_label(Some(Duration::from_secs(81))),
         "eta ~1m 21s"
     );
-    assert_eq!(progress::batch_count_remaining(495, 0, 24), 21);
-    assert_eq!(progress::batch_count_remaining(495, 480, 24), 1);
-    assert_eq!(progress::batch_count_remaining(495, 495, 24), 0);
+}
+
+#[test]
+fn prompt_includes_timestamps_and_read_only_boundary_context() -> Result<()> {
+    let tokenizer = JapaneseTokenizer::new_without_normalizer()?;
+    let cues: Vec<SubtitleSentence> = (0..12)
+        .map(|i| SubtitleSentence {
+            index: i + 1,
+            text: format!("台詞{i}"),
+            start_ms: (i as u64) * 2_500 + 200,
+            end_ms: (i as u64) * 2_500 + 1_700,
+            actor: Some("Yui".to_owned()),
+            review: None,
+            video_path: None,
+        })
+        .collect();
+    assert_eq!(review::format_timestamp(3_662_300), "1:01:02.3");
+    let rendered = review::prompt("K-ON!!", &cues, (6, 8), &tokenizer)?;
+    let json_line = rendered.lines().last().expect("json payload");
+    let payload: serde_json::Value = serde_json::from_str(json_line)?;
+    assert_eq!(payload["context_before"].as_array().map(Vec::len), Some(5));
+    assert_eq!(payload["context_before"][0]["text"], "台詞1");
+    assert_eq!(payload["context_after"].as_array().map(Vec::len), Some(4));
+    assert_eq!(payload["context_after"][0]["text"], "台詞8");
+    assert_eq!(payload["lines"].as_array().map(Vec::len), Some(2));
+    assert_eq!(payload["lines"][0]["id"], 6);
+    assert_eq!(payload["lines"][0]["time"], "00:15.2-00:16.7");
+    Ok(())
+}
+
+#[test]
+fn does_not_split_quota_or_login_errors() {
+    assert!(!is_splittable(&anyhow::anyhow!(
+        "Codex primary quota has 10% or less remaining"
+    )));
+    assert!(!is_splittable(&anyhow::anyhow!("Install agy and sign in")));
+    assert!(!is_splittable(&anyhow::anyhow!("Codex limit reached")));
+    assert!(is_splittable(&anyhow::anyhow!(
+        "agy review failed. Check Gemini Helium access, quota and login."
+    )));
+    assert!(is_splittable(&anyhow::anyhow!("agy review timed out")));
+    assert!(is_splittable(&anyhow::anyhow!("Incomplete review batch")));
 }
 
 #[test]

@@ -880,7 +880,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/preparation/codex.rs
 - **Imports**: use anyhow :: { anyhow , ensure , Context , Result } , use serde_json :: { json , Value } , use std :: process :: Stdio , use std :: time :: Duration , use tokio :: io :: { AsyncBufReadExt , AsyncWriteExt , BufReader } , use tokio :: process :: Command , use tokio :: time :: timeout 
 
-### `src/preparation/progress.rs` (Role: general, Lines: 177)
+### `src/preparation/progress.rs` (Role: general, Lines: 184)
 - **Responsibility**: Core general logic in src/preparation/progress.rs
 - **Imports**: use super :: { season :: Episode , Provider } , use console :: style , use indicatif :: { ProgressBar , ProgressStyle } , use std :: io :: IsTerminal , use std :: time :: { Duration , Instant } 
 - **Public Functions & Signatures**:
@@ -888,8 +888,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn new (ep : & Episode , provider : Provider , total_lines : usize , cached : usize) -> Self
   fn begin_batch (& self , start : usize , end : usize)
   fn finish_batch (& mut self , done_lines : usize)
-  fn finish_ok (mut self , done_lines : usize)
-  fn finish_paused (mut self)
+  fn log_split (& self , range : (usize , usize) , mid : usize , err : & anyhow :: Error)
+  fn finish_ok (& mut self , done_lines : usize)
+  fn finish_paused (& mut self)
   ```
 
 ### `src/preparation/provider.rs` (Role: general, Lines: 78)
@@ -900,7 +901,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub enum Provider
   ```
 
-### `src/preparation/review.rs` (Role: general, Lines: 138)
+### `src/preparation/review.rs` (Role: general, Lines: 186)
 - **Responsibility**: Core general logic in src/preparation/review.rs
 - **Imports**: use crate :: nlp :: { has_japanese_char , JapaneseTokenizer , TokenInfo } , use crate :: srt :: SubtitleSentence , use anyhow :: { ensure , Result } , use serde :: { Deserialize , Serialize } , use serde_json :: json 
 - **Public Functions & Signatures**:
@@ -920,11 +921,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn includes (& self , ep : & Episode) -> bool
   ```
 
-### `src/preparation/tests.rs` (Role: general, Lines: 201)
+### `src/preparation/tests.rs` (Role: general, Lines: 243)
 - **Responsibility**: Core general logic in src/preparation/tests.rs
 - **Imports**: use super :: * , use anyhow :: Result , use serde_json :: json , use std :: fs 
 
-### `src/preparation.rs` (Role: general, Lines: 196)
+### `src/preparation.rs` (Role: general, Lines: 253)
 - **Responsibility**: Core general logic in src/preparation.rs
 - **Imports**: use cache :: Progress , pub (crate) use provider :: Provider , pub (crate) use review :: Decision , use season :: { Episode , Plan } , use crate :: { config , nlp :: JapaneseTokenizer , srt :: SubtitleSentence } , use anyhow :: { ensure , Context , Result } , use std :: collections :: HashSet , use std :: io :: IsTerminal , use std :: os :: unix :: process :: CommandExt , use std :: path :: { Path , PathBuf } , use std :: process :: { Command , Stdio } 
 - **Public Functions & Signatures**:
