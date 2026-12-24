@@ -64,6 +64,40 @@ fn unpack_zip(koto_path: &Path, cache_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+fn safe_manifest_path(cache_dir: &Path, relative: &str) -> Result<std::path::PathBuf> {
+    let rel = Path::new(relative);
+    if rel.is_absolute()
+        || rel.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::ParentDir | std::path::Component::RootDir
+            )
+        })
+    {
+        anyhow::bail!("Invalid relative path in bundle manifest: {relative}");
+    }
+    Ok(cache_dir.join(rel))
+}
+
+fn unpack_into_cache_atomic(koto_path: &Path, cache_dir: &Path) -> Result<()> {
+    let parent = cache_dir
+        .parent()
+        .context("Bundle cache directory has no parent")?;
+    std::fs::create_dir_all(parent)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".kotonoha_unpack_")
+        .tempdir_in(parent)?;
+    match detect_archive_format(koto_path)? {
+        ArchiveFormat::TarZstd => unpack_tar_zstd(koto_path, staging.path())?,
+        ArchiveFormat::Zip => unpack_zip(koto_path, staging.path())?,
+    }
+    if cache_dir.exists() {
+        let _ = std::fs::remove_dir_all(cache_dir);
+    }
+    std::fs::rename(staging.path(), cache_dir)?;
+    Ok(())
+}
+
 /// Unpack a .koto archive into the user cache directory if needed.
 pub fn unpack_bundle(koto_path: &Path) -> Result<UnpackedBundle> {
     if !koto_path.exists() {
@@ -96,15 +130,7 @@ pub fn unpack_bundle(koto_path: &Path) -> Result<UnpackedBundle> {
     };
 
     if needs_unpack {
-        if cache_dir.exists() {
-            let _ = std::fs::remove_dir_all(&cache_dir);
-        }
-        std::fs::create_dir_all(&cache_dir)?;
-
-        match detect_archive_format(koto_path)? {
-            ArchiveFormat::TarZstd => unpack_tar_zstd(koto_path, &cache_dir)?,
-            ArchiveFormat::Zip => unpack_zip(koto_path, &cache_dir)?,
-        }
+        unpack_into_cache_atomic(koto_path, &cache_dir)?;
     }
 
     let manifest_data = std::fs::read_to_string(&manifest_path).with_context(|| {
@@ -116,8 +142,8 @@ pub fn unpack_bundle(koto_path: &Path) -> Result<UnpackedBundle> {
     let manifest: BundleManifest = serde_json::from_str(&manifest_data)
         .with_context(|| "Failed to parse bundle manifest.json")?;
 
-    let subtitle_path = cache_dir.join(&manifest.subtitle_file);
-    let audio_path = cache_dir.join(&manifest.audio_file);
+    let subtitle_path = safe_manifest_path(&cache_dir, &manifest.subtitle_file)?;
+    let audio_path = safe_manifest_path(&cache_dir, &manifest.audio_file)?;
 
     Ok(UnpackedBundle {
         subtitle_path,

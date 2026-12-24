@@ -56,15 +56,21 @@ pub fn render_candidate_modal(
         })
         .collect();
 
-    let list = List::new(items).block(
-        Block::default()
-            .title(" 📖 Dictionary Candidates [↑/↓ Pick, Enter Select, Esc Cancel] ")
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(Theme::BORDER_FOCUSED))
-            .style(Style::default().bg(Theme::CARD_BG)),
-    );
-
-    f.render_widget(list, popup_area);
+    let list = List::new(items)
+        .block(
+            Block::default()
+                .title(" 📖 Dictionary Candidates [↑/↓ Pick, Enter Select, Esc Cancel] ")
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Theme::BORDER_FOCUSED))
+                .style(Style::default().bg(Theme::CARD_BG)),
+        )
+        .highlight_style(
+            Style::default()
+                .fg(Theme::PINK)
+                .add_modifier(Modifier::BOLD),
+        );
+    let mut list_state = ratatui::widgets::ListState::default().with_selected(Some(selected_idx));
+    f.render_stateful_widget(list, popup_area, &mut list_state);
 }
 
 pub fn render_edit_reading_modal(f: &mut Frame<'_>, area: Rect, buffer: &str) {

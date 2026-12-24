@@ -24,9 +24,17 @@ use crate::db::Database;
 use crate::nlp::JapaneseTokenizer;
 use crate::srt::SubtitleSentence;
 
-use model::{calculate_stats, sort_sentences};
+use model::sort_sentences;
 use render::{render_explorer, RenderExplorerContext};
 use state::ExplorerController;
+
+struct TerminalGuard;
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        let _ = disable_raw_mode();
+        let _ = execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show);
+    }
+}
 
 pub struct ExplorerParams<'a> {
     pub sentences: &'a [SubtitleSentence],
@@ -47,14 +55,19 @@ enum KeyAction {
 
 fn handle_search_key(ctrl: &mut ExplorerController<'_>, key: KeyEvent) {
     match key.code {
-        KeyCode::Enter | KeyCode::Esc => ctrl.search_active = false,
+        KeyCode::Enter | KeyCode::Esc => {
+            ctrl.search_active = false;
+            ctrl.dirty = true;
+        }
         KeyCode::Backspace => {
             ctrl.search.pop();
             ctrl.selected = 0;
+            ctrl.invalidate_filter();
         }
         KeyCode::Char(c) => {
             ctrl.search.push(c);
             ctrl.selected = 0;
+            ctrl.invalidate_filter();
         }
         _ => {}
     }
@@ -122,16 +135,19 @@ fn handle_key_press(ctrl: &mut ExplorerController<'_>, key: KeyEvent) -> KeyActi
             ctrl.sort_order = ctrl.sort_order.toggle();
             sort_sentences(&mut ctrl.sentences, ctrl.sort_order);
             ctrl.selected = 0;
+            ctrl.invalidate_filter();
         }
         KeyCode::Char('f') => {
             ctrl.tier_filter = ctrl.tier_filter.next();
             ctrl.selected = 0;
+            ctrl.invalidate_filter();
         }
         KeyCode::Char('/') => ctrl.search_active = true,
         KeyCode::Enter | KeyCode::Char('M') => return KeyAction::ConfirmReview,
         KeyCode::Char('q') | KeyCode::Esc => return KeyAction::Quit,
-        _ => {}
+        _ => return KeyAction::Continue,
     }
+    ctrl.dirty = true;
     KeyAction::Continue
 }
 
@@ -157,6 +173,19 @@ async fn handle_action_shortcut(ctrl: &mut ExplorerController<'_>, key: KeyEvent
 }
 
 fn tick_explorer_audio(ctrl: &mut ExplorerController<'_>) {
+    let now = Instant::now();
+    if ctrl
+        .status_msg
+        .as_ref()
+        .is_some_and(|(_, expires)| now >= *expires)
+    {
+        ctrl.status_msg = None;
+        ctrl.dirty = true;
+    }
+    if ctrl.loading_until.is_some_and(|until| now >= until) {
+        ctrl.loading_until = None;
+        ctrl.dirty = true;
+    }
     if ctrl
         .audio_child
         .as_mut()
@@ -164,6 +193,7 @@ fn tick_explorer_audio(ctrl: &mut ExplorerController<'_>) {
     {
         ctrl.audio_child = None;
         ctrl.playing_row = None;
+        ctrl.dirty = true;
     }
     if ctrl.auto_play
         && ctrl.pending_audio
@@ -177,9 +207,8 @@ fn draw_explorer_frame(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     ctrl: &mut ExplorerController<'_>,
 ) -> Result<()> {
-    let visible = ctrl.visible_indices();
-    ctrl.selected = ctrl.selected.min(visible.len().saturating_sub(1));
-    let stats = calculate_stats(&ctrl.sentences);
+    let visible_len = ctrl.visible_cache.len();
+    ctrl.selected = ctrl.selected.min(visible_len.saturating_sub(1));
     let active_dict = ctrl
         .current_sentence_and_word()
         .and_then(|(_, _, w)| ctrl.cached_dict.get(&w));
@@ -192,9 +221,9 @@ fn draw_explorer_frame(
             f,
             RenderExplorerContext {
                 sentences: &ctrl.sentences,
-                visible_indices: &visible,
+                visible_indices: ctrl.visible_indices(),
                 selected: ctrl.selected,
-                stats: &stats,
+                stats: &ctrl.stats_cache,
                 sort_order: ctrl.sort_order,
                 tier_filter: ctrl.tier_filter,
                 search: &ctrl.search,
@@ -208,6 +237,7 @@ fn draw_explorer_frame(
             },
         );
     })?;
+    ctrl.dirty = false;
     Ok(())
 }
 
@@ -215,35 +245,39 @@ pub async fn run_explorer(p: ExplorerParams<'_>) -> Result<Vec<crate::miner::Can
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
+    let _guard = TerminalGuard;
     let mut terminal = Terminal::new(CrosstermBackend::new(stdout))?;
     let mut ctrl = ExplorerController::new(p);
 
     let should_review = loop {
         tick_explorer_audio(&mut ctrl);
-        ctrl.ensure_active_word_cached().await;
-        draw_explorer_frame(&mut terminal, &mut ctrl)?;
+        ctrl.poll_dict_results();
+        ctrl.schedule_active_word_lookup();
+        if ctrl.dirty {
+            draw_explorer_frame(&mut terminal, &mut ctrl)?;
+        }
         if !event::poll(Duration::from_millis(50))? {
             continue;
         }
-        let Event::Key(key) = event::read()? else {
-            continue;
-        };
-        if key.kind != KeyEventKind::Press || handle_action_shortcut(&mut ctrl, key).await? {
-            continue;
-        }
-        match handle_key_press(&mut ctrl, key) {
-            KeyAction::Continue => {}
-            KeyAction::Quit => break false,
-            KeyAction::ConfirmReview => break true,
+        match event::read()? {
+            Event::Resize(_, _) => {
+                ctrl.dirty = true;
+                continue;
+            }
+            Event::Key(key) if key.kind == KeyEventKind::Press => {
+                if handle_action_shortcut(&mut ctrl, key).await? {
+                    continue;
+                }
+                match handle_key_press(&mut ctrl, key) {
+                    KeyAction::Continue => {}
+                    KeyAction::Quit => break false,
+                    KeyAction::ConfirmReview => break true,
+                }
+            }
+            _ => {}
         }
     };
 
-    if let Some(mut child) = ctrl.audio_child.take() {
-        let _ = child.kill();
-    }
-    let _ = disable_raw_mode();
-    let _ = execute!(terminal.backend_mut(), LeaveAlternateScreen);
-    let _ = terminal.show_cursor();
     Ok(if should_review {
         ctrl.build_selected_candidates()
     } else {

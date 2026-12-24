@@ -82,7 +82,7 @@ async fn send_gemini_request(
         Err(e) => {
             return Err(AttemptFailure::Retryable {
                 reason: "Network error".to_string(),
-                error: e.to_string(),
+                error: e.without_url().to_string(),
             });
         }
     };

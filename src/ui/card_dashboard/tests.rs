@@ -73,6 +73,7 @@ fn test_handle_main_dashboard_keys() {
         audio_child: None,
         audio_playing: false,
         report_status: None,
+        dirty: false,
     };
 
     // Shift+M -> Mine
@@ -136,6 +137,7 @@ fn test_modal_transitions() {
         audio_child: None,
         audio_playing: false,
         report_status: None,
+        dirty: false,
     };
 
     // Press 'c' opens candidate modal
@@ -279,6 +281,7 @@ fn test_report_key_saves_without_skipping_and_deduplicates() -> Result<()> {
         audio_child: None,
         audio_playing: false,
         report_status: None,
+        dirty: false,
     };
 
     assert!(handle_main_dashboard_key(&mut p, &mut state, KeyCode::Char('b')).is_none());

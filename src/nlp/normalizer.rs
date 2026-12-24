@@ -1,8 +1,12 @@
 pub mod assets;
 pub mod guard;
+mod keys;
 
 use anyhow::{Context, Result};
 use indicatif::{ProgressBar, ProgressStyle};
+use keys::{
+    DEC_PAST_NAMES, DEC_PRESENT_NAMES, ENC_PAST_NAMES, ENC_PRESENT_NAMES, NUM_DECODER_LAYERS,
+};
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::{Session, SessionInputValue};
 use ort::value::{DynValue, Tensor};
@@ -14,11 +18,11 @@ use tokenizers::Tokenizer;
 
 pub use assets::NORMALIZER_VERSION;
 
-const NUM_DECODER_LAYERS: usize = 12;
 const DECODER_START_ID: i64 = 0;
 const EOS_TOKEN_ID: i64 = 1;
 const MAX_INPUT_TOKENS: usize = 96;
 const MAX_OUTPUT_CAP: usize = 96;
+const MAX_CACHE_ENTRIES: usize = 8_192;
 
 static SHARED_NORMALIZER: OnceLock<Option<Arc<AnimeNormalizer>>> = OnceLock::new();
 
@@ -121,8 +125,8 @@ fn run_encoder(session: &mut Session, ids: &[i64], mask: &[i64]) -> Result<DynVa
 }
 
 struct KvCache {
-    decoder_past: Vec<(String, DynValue)>,
-    encoder_past: Vec<(String, DynValue)>,
+    decoder_past: Vec<(&'static str, DynValue)>,
+    encoder_past: Vec<(&'static str, DynValue)>,
 }
 
 struct StepZeroResult {
@@ -133,12 +137,14 @@ struct StepZeroResult {
 fn run_decoder_step_zero(
     session: &mut Session,
     hidden: &DynValue,
-    enc_mask: &[i64],
+    enc_mask_tensor: &DynValue,
 ) -> Result<StepZeroResult> {
-    let mask_tensor = Tensor::from_array(([1usize, enc_mask.len()], enc_mask.to_vec()))?;
     let dec_ids = Tensor::from_array(([1usize, 1usize], vec![DECODER_START_ID]))?;
     let inputs: Vec<(Cow<'_, str>, SessionInputValue<'_>)> = vec![
-        (Cow::Borrowed("encoder_attention_mask"), mask_tensor.into()),
+        (
+            Cow::Borrowed("encoder_attention_mask"),
+            SessionInputValue::View(enc_mask_tensor.view()),
+        ),
         (Cow::Borrowed("input_ids"), dec_ids.into()),
         (
             Cow::Borrowed("encoder_hidden_states"),
@@ -151,16 +157,15 @@ fn run_decoder_step_zero(
 
     let mut decoder_past = Vec::with_capacity(NUM_DECODER_LAYERS * 2);
     let mut encoder_past = Vec::with_capacity(NUM_DECODER_LAYERS * 2);
-    for layer in 0..NUM_DECODER_LAYERS {
-        for kind in ["key", "value"] {
-            let dec_out = format!("present.{layer}.decoder.{kind}");
-            let dec_in = format!("past_key_values.{layer}.decoder.{kind}");
-            decoder_past.push((dec_in, take_output(&mut outputs, &dec_out)?));
-
-            let enc_out = format!("present.{layer}.encoder.{kind}");
-            let enc_in = format!("past_key_values.{layer}.encoder.{kind}");
-            encoder_past.push((enc_in, take_output(&mut outputs, &enc_out)?));
-        }
+    for idx in 0..(NUM_DECODER_LAYERS * 2) {
+        decoder_past.push((
+            DEC_PAST_NAMES[idx],
+            take_output(&mut outputs, DEC_PRESENT_NAMES[idx])?,
+        ));
+        encoder_past.push((
+            ENC_PAST_NAMES[idx],
+            take_output(&mut outputs, ENC_PRESENT_NAMES[idx])?,
+        ));
     }
 
     Ok(StepZeroResult {
@@ -175,26 +180,22 @@ fn run_decoder_step_zero(
 fn run_decoder_with_past(
     session: &mut Session,
     token_id: i64,
-    enc_mask: &[i64],
+    enc_mask_tensor: &DynValue,
     cache: &mut KvCache,
 ) -> Result<i64> {
-    let mask_tensor = Tensor::from_array(([1usize, enc_mask.len()], enc_mask.to_vec()))?;
     let dec_ids = Tensor::from_array(([1usize, 1usize], vec![token_id]))?;
     let mut inputs: Vec<(Cow<'_, str>, SessionInputValue<'_>)> =
         Vec::with_capacity(2 + cache.decoder_past.len() + cache.encoder_past.len());
-    inputs.push((Cow::Borrowed("encoder_attention_mask"), mask_tensor.into()));
+    inputs.push((
+        Cow::Borrowed("encoder_attention_mask"),
+        SessionInputValue::View(enc_mask_tensor.view()),
+    ));
     inputs.push((Cow::Borrowed("input_ids"), dec_ids.into()));
     for (name, val) in &cache.decoder_past {
-        inputs.push((
-            Cow::Borrowed(name.as_str()),
-            SessionInputValue::View(val.view()),
-        ));
+        inputs.push((Cow::Borrowed(*name), SessionInputValue::View(val.view())));
     }
     for (name, val) in &cache.encoder_past {
-        inputs.push((
-            Cow::Borrowed(name.as_str()),
-            SessionInputValue::View(val.view()),
-        ));
+        inputs.push((Cow::Borrowed(*name), SessionInputValue::View(val.view())));
     }
 
     let mut outputs = session.run(inputs)?;
@@ -202,12 +203,11 @@ fn run_decoder_with_past(
     let next_token = argmax_last_logit(&logits)?;
 
     let mut next_decoder_past = Vec::with_capacity(NUM_DECODER_LAYERS * 2);
-    for layer in 0..NUM_DECODER_LAYERS {
-        for kind in ["key", "value"] {
-            let dec_out = format!("present.{layer}.decoder.{kind}");
-            let dec_in = format!("past_key_values.{layer}.decoder.{kind}");
-            next_decoder_past.push((dec_in, take_output(&mut outputs, &dec_out)?));
-        }
+    for idx in 0..(NUM_DECODER_LAYERS * 2) {
+        next_decoder_past.push((
+            DEC_PAST_NAMES[idx],
+            take_output(&mut outputs, DEC_PRESENT_NAMES[idx])?,
+        ));
     }
     cache.decoder_past = next_decoder_past;
     Ok(next_token)
@@ -305,6 +305,9 @@ impl AnimeNormalizer {
     pub fn preload_cache(&self, entries: HashMap<String, String>) {
         if let Ok(mut cache) = self.cache.lock() {
             for (k, v) in entries {
+                if cache.entries.len() >= MAX_CACHE_ENTRIES {
+                    break;
+                }
                 cache.entries.entry(k).or_insert(v);
             }
         }
@@ -330,6 +333,9 @@ impl AnimeNormalizer {
 
         let normalized = guard::sanitize_rewrite(trimmed, self.infer(trimmed)?);
         if let Ok(mut cache) = self.cache.lock() {
+            if cache.entries.len() >= MAX_CACHE_ENTRIES {
+                cache.entries.clear();
+            }
             cache
                 .entries
                 .insert(trimmed.to_string(), normalized.clone());
@@ -350,6 +356,7 @@ impl AnimeNormalizer {
             ids.truncate(MAX_INPUT_TOKENS);
         }
         let mask = vec![1i64; ids.len()];
+        let enc_mask_tensor = Tensor::from_array(([1usize, mask.len()], mask.clone()))?.into_dyn();
         let max_new = (text.chars().count().saturating_mul(2) + 12).min(MAX_OUTPUT_CAP);
 
         let mut sessions = self
@@ -357,7 +364,7 @@ impl AnimeNormalizer {
             .lock()
             .map_err(|_| anyhow::anyhow!("ONNX session lock poisoned"))?;
         let hidden = run_encoder(&mut sessions.encoder, &ids, &mask)?;
-        let step0 = run_decoder_step_zero(&mut sessions.decoder, &hidden, &mask)?;
+        let step0 = run_decoder_step_zero(&mut sessions.decoder, &hidden, &enc_mask_tensor)?;
         let mut cache = step0.cache;
 
         let mut generated: Vec<u32> = Vec::new();
@@ -367,8 +374,12 @@ impl AnimeNormalizer {
                 break;
             }
             generated.push(u32::try_from(next_token)?);
-            next_token =
-                run_decoder_with_past(&mut sessions.decoder_past, next_token, &mask, &mut cache)?;
+            next_token = run_decoder_with_past(
+                &mut sessions.decoder_past,
+                next_token,
+                &enc_mask_tensor,
+                &mut cache,
+            )?;
         }
 
         let decoded = self

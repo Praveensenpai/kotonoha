@@ -24,16 +24,27 @@ pub fn preview_needs_refresh(audio_path: &Path, start_ms: u64, end_ms: u64) -> b
 }
 
 pub fn ogg_opus_duration_ms(path: &Path) -> Option<u64> {
-    let data = std::fs::read(path).ok()?;
-    let head_scan_len = data.len().min(512);
-    let head_idx = data[..head_scan_len]
-        .windows(8)
-        .position(|w| w == b"OpusHead")?;
-    let pre_skip_bytes = data.get(head_idx + 10..head_idx + 12)?;
+    use std::io::{Read, Seek, SeekFrom};
+    const HEAD_LEN: usize = 512;
+    const TAIL_LEN: usize = 65_536;
+
+    let mut file = std::fs::File::open(path).ok()?;
+    let file_len = file.metadata().ok()?.len();
+    let head_size = (file_len as usize).min(HEAD_LEN);
+    let mut head = vec![0u8; head_size];
+    file.read_exact(&mut head).ok()?;
+    let head_idx = head.windows(8).position(|w| w == b"OpusHead")?;
+    let pre_skip_bytes = head.get(head_idx + 10..head_idx + 12)?;
     let pre_skip = u16::from_le_bytes([pre_skip_bytes[0], pre_skip_bytes[1]]);
 
-    let last_page_idx = data.windows(4).rposition(|w| w == b"OggS")?;
-    let granule_bytes = data.get(last_page_idx + 6..last_page_idx + 14)?;
+    let tail_start = file_len.saturating_sub(TAIL_LEN as u64);
+    let tail_size = (file_len - tail_start) as usize;
+    let mut tail = vec![0u8; tail_size];
+    file.seek(SeekFrom::Start(tail_start)).ok()?;
+    file.read_exact(&mut tail).ok()?;
+
+    let last_page_idx = tail.windows(4).rposition(|w| w == b"OggS")?;
+    let granule_bytes = tail.get(last_page_idx + 6..last_page_idx + 14)?;
     let granule = u64::from_le_bytes(granule_bytes.try_into().ok()?);
     if granule == u64::MAX {
         return None;
@@ -110,14 +121,16 @@ fn filter_cleanable_cards(
     card_files: HashMap<String, Vec<(PathBuf, SystemTime)>>,
     protected_paths: &HashSet<PathBuf>,
 ) -> Vec<(String, SystemTime, Vec<PathBuf>)> {
+    let protected_names: HashSet<&std::ffi::OsStr> = protected_paths
+        .iter()
+        .filter_map(|p| p.file_name())
+        .collect();
     let mut cleanable = Vec::new();
 
     for (stem, files) in card_files {
         let is_protected = files.iter().any(|(p, _)| {
             protected_paths.contains(p)
-                || protected_paths
-                    .iter()
-                    .any(|prot| prot.file_name() == p.file_name())
+                || p.file_name().is_some_and(|n| protected_names.contains(n))
         });
         if is_protected {
             continue;

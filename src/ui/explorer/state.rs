@@ -2,13 +2,14 @@ use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use std::process::Child;
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc;
 
 use crate::dict::{DictionaryService, LookupLimits, LookupResult};
 
 use super::actions;
 use super::model::{
-    build_explorer_sentences, filter_sentences, refresh_sentence_unknowns, ExplorerSentence,
-    SortOrder, TierFilter,
+    build_explorer_sentences, calculate_stats, filter_sentences, refresh_sentence_unknowns,
+    ExplorerSentence, SentenceStats, SortOrder, TierFilter,
 };
 use super::ExplorerParams;
 
@@ -29,12 +30,34 @@ pub struct ExplorerController<'a> {
     pub cached_dict: HashMap<String, LookupResult>,
     pub selected_cards: HashSet<(usize, String)>,
     pub status_msg: Option<(String, Instant)>,
+    pub visible_cache: Vec<usize>,
+    pub stats_cache: SentenceStats,
+    pub dirty: bool,
+    dict_tx: mpsc::Sender<(String, LookupResult)>,
+    dict_rx: mpsc::Receiver<(String, LookupResult)>,
+    in_flight_lookups: HashSet<String>,
+}
+
+impl Drop for ExplorerController<'_> {
+    fn drop(&mut self) {
+        kill_and_reap_child(&mut self.audio_child);
+    }
+}
+
+fn kill_and_reap_child(child: &mut Option<Child>) {
+    if let Some(mut proc) = child.take() {
+        let _ = proc.kill();
+        let _ = proc.wait();
+    }
 }
 
 impl<'a> ExplorerController<'a> {
     pub fn new(p: ExplorerParams<'a>) -> Self {
         let sentences =
             build_explorer_sentences(p.sentences, p.tokenizer, p.known_words, p.ignored_words);
+        let visible_cache: Vec<usize> = (0..sentences.len()).collect();
+        let stats_cache = calculate_stats(&sentences);
+        let (dict_tx, dict_rx) = mpsc::channel(32);
         Self {
             p,
             sentences,
@@ -52,28 +75,46 @@ impl<'a> ExplorerController<'a> {
             cached_dict: HashMap::new(),
             selected_cards: HashSet::new(),
             status_msg: None,
+            visible_cache,
+            stats_cache,
+            dirty: true,
+            dict_tx,
+            dict_rx,
+            in_flight_lookups: HashSet::new(),
         }
+    }
+
+    pub fn invalidate_filter(&mut self) {
+        self.visible_cache = filter_sentences(&self.sentences, self.tier_filter, &self.search);
+        self.selected = self
+            .selected
+            .min(self.visible_cache.len().saturating_sub(1));
+        self.dirty = true;
+    }
+
+    pub fn invalidate_stats_and_filter(&mut self) {
+        self.stats_cache = calculate_stats(&self.sentences);
+        self.invalidate_filter();
     }
 
     pub fn set_status(&mut self, text: impl Into<String>) {
         self.status_msg = Some((text.into(), Instant::now() + Duration::from_secs(3)));
+        self.dirty = true;
     }
 
-    pub fn visible_indices(&self) -> Vec<usize> {
-        filter_sentences(&self.sentences, self.tier_filter, &self.search)
+    pub fn visible_indices(&self) -> &[usize] {
+        &self.visible_cache
     }
 
     pub fn current_sentence_and_word(&self) -> Option<(&ExplorerSentence, usize, String)> {
-        let visible = self.visible_indices();
-        let &s_idx = visible.get(self.selected)?;
+        let &s_idx = self.visible_cache.get(self.selected)?;
         let s = &self.sentences[s_idx];
         let word = s.unknowns.get(s.selected_unknown)?.dictionary_form.clone();
         Some((s, s_idx, word))
     }
 
     pub fn trigger_audio_for_current(&mut self) {
-        let visible = self.visible_indices();
-        let Some(&s_idx) = visible.get(self.selected) else {
+        let Some(&s_idx) = self.visible_cache.get(self.selected) else {
             return;
         };
         let s = &self.sentences[s_idx].sentence;
@@ -81,9 +122,7 @@ impl<'a> ExplorerController<'a> {
             return;
         };
 
-        if let Some(mut child) = self.audio_child.take() {
-            let _ = child.kill();
-        }
+        kill_and_reap_child(&mut self.audio_child);
 
         self.audio_child = actions::play_sentence_audio(video, s.start_ms, s.end_ms);
         self.playing_row = self.audio_child.as_ref().map(|_| s_idx);
@@ -91,34 +130,46 @@ impl<'a> ExplorerController<'a> {
             .playing_row
             .map(|_| Instant::now() + Duration::from_millis(250));
         self.pending_audio = false;
+        self.dirty = true;
     }
 
-    pub async fn ensure_active_word_cached(&mut self) {
+    pub fn poll_dict_results(&mut self) {
+        while let Ok((word, res)) = self.dict_rx.try_recv() {
+            self.in_flight_lookups.remove(&word);
+            self.cached_dict.insert(word, res);
+            self.dirty = true;
+        }
+    }
+
+    pub fn schedule_active_word_lookup(&mut self) {
         let Some((_, _, word)) = self.current_sentence_and_word() else {
             return;
         };
-
-        if !self.cached_dict.contains_key(&word) {
-            let dict_res = DictionaryService::lookup_all_candidates_cached(
-                self.p.http_client,
-                Some(self.p.db),
-                &word,
-                LookupLimits {
-                    max_senses: self.p.cfg.dict.max_definition_senses,
-                    max_glosses: self.p.cfg.dict.max_glosses_per_sense,
-                },
-            )
-            .await
-            .ok()
-            .and_then(|cands| cands.into_iter().next())
-            .unwrap_or_else(|| LookupResult {
-                expression: word.clone(),
-                reading: String::new(),
-                definition: "No definition found".to_string(),
-                pitch_accent: String::new(),
-            });
-            self.cached_dict.insert(word.clone(), dict_res);
+        if self.cached_dict.contains_key(&word) || self.in_flight_lookups.contains(&word) {
+            return;
         }
+        self.in_flight_lookups.insert(word.clone());
+        let client = self.p.http_client.clone();
+        let db = self.p.db.clone();
+        let limits = LookupLimits {
+            max_senses: self.p.cfg.dict.max_definition_senses,
+            max_glosses: self.p.cfg.dict.max_glosses_per_sense,
+        };
+        let tx = self.dict_tx.clone();
+        tokio::spawn(async move {
+            let dict_res =
+                DictionaryService::lookup_all_candidates_cached(&client, Some(&db), &word, limits)
+                    .await
+                    .ok()
+                    .and_then(|cands| cands.into_iter().next())
+                    .unwrap_or_else(|| LookupResult {
+                        expression: word.clone(),
+                        reading: String::new(),
+                        definition: "No definition found".to_string(),
+                        pitch_accent: String::new(),
+                    });
+            let _ = tx.send((word, dict_res)).await;
+        });
     }
 
     pub fn toggle_selection(&mut self) {
@@ -243,6 +294,13 @@ impl<'a> ExplorerController<'a> {
         }
         let mut candidates = Vec::new();
         for s in &self.sentences {
+            let has_selected = s.unknowns.iter().any(|u| {
+                self.selected_cards
+                    .contains(&(s.uid, u.dictionary_form.clone()))
+            });
+            if !has_selected {
+                continue;
+            }
             let tokens = self
                 .p
                 .tokenizer
@@ -277,13 +335,13 @@ impl<'a> ExplorerController<'a> {
             self.p.known_words,
             self.p.ignored_words,
         );
-        self.set_status(format!("🧠 Marked '{target_word}' as known."));
+        self.invalidate_stats_and_filter();
+        self.set_status(format!("Marked '{target_word}' as known."));
         Ok(())
     }
 
     pub async fn handle_mark_all_known(&mut self) -> Result<()> {
-        let visible = self.visible_indices();
-        let Some(&s_idx) = visible.get(self.selected) else {
+        let Some(&s_idx) = self.visible_cache.get(self.selected) else {
             return Ok(());
         };
         let words: Vec<String> = self.sentences[s_idx]
@@ -304,7 +362,8 @@ impl<'a> ExplorerController<'a> {
             self.p.known_words,
             self.p.ignored_words,
         );
-        self.set_status(format!("🧠 Marked all {} words as known!", words.len()));
+        self.invalidate_stats_and_filter();
+        self.set_status(format!("Marked all {} words as known!", words.len()));
         Ok(())
     }
 
@@ -319,7 +378,8 @@ impl<'a> ExplorerController<'a> {
             self.p.known_words,
             self.p.ignored_words,
         );
-        self.set_status(format!("🚫 Marked '{target_word}' as ignored."));
+        self.invalidate_stats_and_filter();
+        self.set_status(format!("Marked '{target_word}' as ignored."));
         Ok(())
     }
 }

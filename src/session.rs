@@ -29,16 +29,12 @@ pub struct ComprehensionStats {
 }
 
 fn collect_unknown_word_counts(
-    sentences: &[SubtitleSentence],
-    tokenizer: &JapaneseTokenizer,
+    tokenized: &[Vec<crate::nlp::TokenInfo>],
     known_words: &HashSet<String>,
     ignored_words: &HashSet<String>,
 ) -> HashMap<String, (usize, String, bool)> {
     let mut word_counts: HashMap<String, (usize, String, bool)> = HashMap::new();
-    for sub in sentences {
-        let Ok(tokens) = tokenizer.tokenize_cue(sub) else {
-            continue;
-        };
+    for tokens in tokenized {
         for t in tokens {
             let track = t.is_content_word
                 && !known_words.contains(&t.dictionary_form)
@@ -59,13 +55,12 @@ fn collect_unknown_word_counts(
 }
 
 pub async fn bootstrap_vocabulary(
-    sentences: &[SubtitleSentence],
-    tokenizer: &JapaneseTokenizer,
+    tokenized: &[Vec<crate::nlp::TokenInfo>],
     db: &mut Database,
     known_words: &HashSet<String>,
     ignored_words: &HashSet<String>,
 ) -> Result<()> {
-    let word_counts = collect_unknown_word_counts(sentences, tokenizer, known_words, ignored_words);
+    let word_counts = collect_unknown_word_counts(tokenized, known_words, ignored_words);
     let mut top_vocab: Vec<(String, usize, String, bool)> = word_counts
         .into_iter()
         .map(|(word, (count, reading, is_pn))| (word, count, reading, is_pn))
@@ -96,12 +91,10 @@ async fn apply_bootstrap_selections(
 ) -> Result<()> {
     if !name_candidates.is_empty() {
         let newly_ignored = TerminalUi::bootstrap_ignored_names(name_candidates)?;
-        for w in &newly_ignored {
-            let _ = db.add_ignored_word(w).await;
-        }
         if !newly_ignored.is_empty() {
+            let _ = db.add_ignored_words(&newly_ignored).await;
             println!(
-                " 🚫 Marked {} character names/proper nouns as ignored!",
+                " Marked {} character names/proper nouns as ignored!",
                 newly_ignored.len()
             );
         }
@@ -144,8 +137,7 @@ fn count_line_unknowns(tokens: &[crate::nlp::TokenInfo], acc: &mut StatsAccum<'_
 }
 
 pub async fn calculate_comprehension_stats(
-    sentences: &[SubtitleSentence],
-    tokenizer: &JapaneseTokenizer,
+    tokenized: &[Vec<crate::nlp::TokenInfo>],
     db: &Database,
     ignored_words: &HashSet<String>,
 ) -> Result<ComprehensionStats> {
@@ -161,11 +153,8 @@ pub async fn calculate_comprehension_stats(
     };
 
     let (mut known_lines, mut i1_lines, mut i2_plus_lines) = (0usize, 0usize, 0usize);
-    for sub in sentences {
-        let unknowns = tokenizer
-            .tokenize_cue(sub)
-            .map(|tokens| count_line_unknowns(&tokens, &mut acc))
-            .unwrap_or(0);
+    for tokens in tokenized {
+        let unknowns = count_line_unknowns(tokens, &mut acc);
         match unknowns {
             0 => known_lines += 1,
             1 => i1_lines += 1,
@@ -173,7 +162,7 @@ pub async fn calculate_comprehension_stats(
         }
     }
 
-    let total_lines = sentences.len();
+    let total_lines = tokenized.len();
     let comp_ratio = if total_lines > 0 {
         (known_lines as f64 / total_lines as f64) * 100.0
     } else {
@@ -217,9 +206,9 @@ fn print_comprehension_stats(stats: &ComprehensionStats, i1_count: usize, single
 
 struct SessionResolveCtx<'a> {
     sentences: &'a [SubtitleSentence],
+    tokenizer: &'a JapaneseTokenizer,
     known_words: &'a HashSet<String>,
     ignored_words: &'a HashSet<String>,
-    user_dict_path: Option<&'a std::path::Path>,
     cfg: &'a AppConfig,
     db: &'a Database,
     http_client: &'a reqwest::Client,
@@ -234,23 +223,19 @@ async fn resolve_session_candidates(
         SessionMode::Exit => Ok(Vec::new()),
         SessionMode::MineI1Candidates => Ok(buckets.sentence_i1),
         SessionMode::SingleWordUnknowns => Ok(buckets.single_word_unknowns),
-        SessionMode::ReviewKnownLines => {
-            let mode_tokenizer = JapaneseTokenizer::for_cues(ctx.sentences, ctx.user_dict_path)?;
-            Ok(collect_review_known_candidates(
-                ctx.sentences,
-                &mode_tokenizer,
-                ctx.known_words,
-                ctx.ignored_words,
-            ))
-        }
+        SessionMode::ReviewKnownLines => Ok(collect_review_known_candidates(
+            ctx.sentences,
+            ctx.tokenizer,
+            ctx.known_words,
+            ctx.ignored_words,
+        )),
         SessionMode::Explore => {
-            let mode_tokenizer = JapaneseTokenizer::for_cues(ctx.sentences, ctx.user_dict_path)?;
             let mut known_set = ctx.known_words.clone();
             let mut ignored_set = ctx.ignored_words.clone();
             let video_path = ctx.sentences.iter().find_map(|s| s.video_path.as_deref());
             TerminalUi::run_explorer(crate::ui::explorer::ExplorerParams {
                 sentences: ctx.sentences,
-                tokenizer: &mode_tokenizer,
+                tokenizer: ctx.tokenizer,
                 known_words: &mut known_set,
                 ignored_words: &mut ignored_set,
                 video_path,
@@ -297,7 +282,7 @@ pub async fn resolve_show_user_dict(
     }
 }
 
-async fn prepare_session_tokenizer(
+pub async fn prepare_session_tokenizer(
     db: &Database,
     sentences: &[SubtitleSentence],
     user_dict_path: Option<&std::path::Path>,
@@ -330,13 +315,18 @@ pub async fn run_session(
 ) -> Result<()> {
     let user_dict_path = resolve_show_user_dict(&http_client, &sentences).await;
     let tokenizer = prepare_session_tokenizer(&db, &sentences, user_dict_path.as_deref()).await?;
-    let (known, ignored) = (db.get_known_words().await?, db.get_ignored_words().await?);
-    bootstrap_vocabulary(&sentences, &tokenizer, &mut db, &known, &ignored).await?;
-    let (known_words, ignored_words) = (db.get_known_words().await?, db.get_ignored_words().await?);
-    let stats = calculate_comprehension_stats(&sentences, &tokenizer, &db, &ignored_words).await?;
+    let tokenized: Vec<Vec<crate::nlp::TokenInfo>> = sentences
+        .iter()
+        .map(|sub| tokenizer.tokenize_cue(sub).unwrap_or_default())
+        .collect();
     flush_pending_normalizations(&db, &tokenizer).await;
-    let buckets = MiningEngine::new(tokenizer).find_candidate_buckets(
+    let (known, ignored) = (db.get_known_words().await?, db.get_ignored_words().await?);
+    bootstrap_vocabulary(&tokenized, &mut db, &known, &ignored).await?;
+    let (known_words, ignored_words) = (db.get_known_words().await?, db.get_ignored_words().await?);
+    let stats = calculate_comprehension_stats(&tokenized, &db, &ignored_words).await?;
+    let buckets = MiningEngine::find_candidate_buckets_from_tokens(
         &sentences,
+        &tokenized,
         &known_words,
         &ignored_words,
     );
@@ -351,21 +341,21 @@ pub async fn run_session(
         stats.known_lines,
     )?;
     if matches!(mode, SessionMode::Exit) {
-        println!(" 🚪 Exiting kotonoha.");
+        println!(" Exiting kotonoha.");
         return db.close().await;
     }
     let ctx = SessionResolveCtx {
         sentences: &sentences,
+        tokenizer: &tokenizer,
         known_words: &known_words,
         ignored_words: &ignored_words,
-        user_dict_path: user_dict_path.as_deref(),
         cfg,
         db: &db,
         http_client: &http_client,
     };
     let all_candidates = resolve_session_candidates(mode, buckets, ctx).await?;
     if all_candidates.is_empty() {
-        println!(" ℹ No candidate sentences available for this mode.");
+        println!(" i No candidate sentences available for this mode.");
         return db.close().await;
     }
     let _ = mining::run_mining_loop(all_candidates, cfg, &mut db, http_client).await?;

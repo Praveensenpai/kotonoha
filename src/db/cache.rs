@@ -1,7 +1,7 @@
 use anyhow::Result;
 use sea_orm::{
     sea_query::OnConflict, ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait,
-    QueryFilter, QueryOrder, QuerySelect, Set,
+    QueryFilter, QueryOrder, QuerySelect, Set, TransactionTrait,
 };
 
 use super::entities::*;
@@ -13,6 +13,35 @@ pub struct GetCachedAiParams<'a> {
     pub model: &'a str,
     pub card_index: usize,
     pub ttl_minutes: usize,
+}
+
+fn ai_cache_key(sentence: &str, target_word: &str, model: &str) -> String {
+    format!("{sentence}\0{target_word}\0{model}")
+}
+
+fn is_ai_cache_expired(updated_at: &str, ttl_minutes: usize) -> bool {
+    let prefix = updated_at.get(..19).unwrap_or(updated_at);
+    let normalized = prefix.replace('T', " ");
+    let Ok(ts) = chrono::NaiveDateTime::parse_from_str(&normalized, "%Y-%m-%d %H:%M:%S") else {
+        return true;
+    };
+    let cutoff = chrono::Utc::now().naive_utc() - chrono::Duration::minutes(ttl_minutes as i64);
+    ts < cutoff
+}
+
+fn next_prefix(word: &str) -> Option<String> {
+    let mut chars: Vec<char> = word.chars().collect();
+    while let Some(last) = chars.pop() {
+        let mut next = last as u32 + 1;
+        while next <= 0x10_FFFF {
+            if let Some(ch) = char::from_u32(next) {
+                chars.push(ch);
+                return Some(chars.into_iter().collect());
+            }
+            next += 1;
+        }
+    }
+    None
 }
 
 impl Database {
@@ -121,8 +150,11 @@ impl Database {
         if p.ttl_minutes == 0 {
             return Ok(None);
         }
-        let key = format!("{}:{}:{}", p.sentence, p.target_word, p.model);
+        let key = ai_cache_key(p.sentence, p.target_word, p.model);
         if let Some(m) = AiAnalysisCache::find_by_id(&key).one(&self.conn).await? {
+            if is_ai_cache_expired(&m.updated_at, p.ttl_minutes) {
+                return Ok(None);
+            }
             let res = crate::ai::AiAnalysisResult {
                 card_index: p.card_index,
                 recommended_candidate_index: m.recommended_candidate_index.map(|v| v as usize),
@@ -148,7 +180,7 @@ impl Database {
         model: &str,
         res: &crate::ai::AiAnalysisResult,
     ) -> Result<()> {
-        let key = format!("{}:{}:{}", sentence, target_word, model);
+        let key = ai_cache_key(sentence, target_word, model);
         let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
         let active = ai_analysis_cache::ActiveModel {
             cache_key: Set(key),
@@ -228,11 +260,11 @@ impl Database {
             )
             .collect();
 
+        let txn = self.conn.begin().await?;
         for chunk in models.chunks(500) {
-            OfflineTerms::insert_many(chunk.to_vec())
-                .exec(&self.conn)
-                .await?;
+            OfflineTerms::insert_many(chunk.to_vec()).exec(&txn).await?;
         }
+        txn.commit().await?;
         Ok(total)
     }
 
@@ -274,19 +306,26 @@ impl Database {
             return Ok(results);
         }
 
-        let like_param = format!("{}%", word);
-        let fallback_query = OfflineTerms::find();
-        let fallback_query = if is_short_hiragana {
-            fallback_query.filter(offline_terms::Column::Expression.like(&like_param))
+        let expr_range = match next_prefix(word) {
+            Some(upper) => Condition::all()
+                .add(offline_terms::Column::Expression.gte(word))
+                .add(offline_terms::Column::Expression.lt(upper)),
+            None => Condition::all().add(offline_terms::Column::Expression.gte(word)),
+        };
+        let fallback_cond = if is_short_hiragana {
+            expr_range
         } else {
-            fallback_query.filter(
-                Condition::any()
-                    .add(offline_terms::Column::Expression.like(&like_param))
-                    .add(offline_terms::Column::Reading.like(&like_param)),
-            )
+            let read_range = match next_prefix(word) {
+                Some(upper) => Condition::all()
+                    .add(offline_terms::Column::Reading.gte(word))
+                    .add(offline_terms::Column::Reading.lt(upper)),
+                None => Condition::all().add(offline_terms::Column::Reading.gte(word)),
+            };
+            Condition::any().add(expr_range).add(read_range)
         };
 
-        let fallback_items = fallback_query
+        let fallback_items = OfflineTerms::find()
+            .filter(fallback_cond)
             .order_by_desc(offline_terms::Column::Score)
             .limit(50)
             .all(&self.conn)

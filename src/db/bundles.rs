@@ -84,14 +84,6 @@ impl Database {
             .context("Failed to load bundled media list")
     }
 
-    pub async fn delete_bundled_media_by_id(&self, id: i32) -> Result<()> {
-        BundledMedia::delete_by_id(id)
-            .exec(&self.conn)
-            .await
-            .context("Failed to delete bundled media by id")?;
-        Ok(())
-    }
-
     pub async fn delete_bundled_media_by_path(&self, bundle_path: &str) -> Result<()> {
         BundledMedia::delete_many()
             .filter(bundled_media::Column::BundlePath.eq(bundle_path))
@@ -103,13 +95,20 @@ impl Database {
 
     pub async fn prune_missing_bundles(&self) -> Result<usize> {
         let all = self.get_all_bundled_media().await?;
-        let mut pruned = 0;
-        for record in all {
-            if !Path::new(&record.bundle_path).exists() {
-                self.delete_bundled_media_by_id(record.id).await?;
-                pruned += 1;
-            }
+        let missing_ids: Vec<i32> = all
+            .into_iter()
+            .filter(|record| !Path::new(&record.bundle_path).exists())
+            .map(|record| record.id)
+            .collect();
+        if missing_ids.is_empty() {
+            return Ok(0);
         }
-        Ok(pruned)
+        let count = missing_ids.len();
+        BundledMedia::delete_many()
+            .filter(bundled_media::Column::Id.is_in(missing_ids))
+            .exec(&self.conn)
+            .await
+            .context("Failed to prune missing bundled media")?;
+        Ok(count)
     }
 }

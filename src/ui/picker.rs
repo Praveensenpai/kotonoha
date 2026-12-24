@@ -149,8 +149,7 @@ pub fn select_media_file() -> Result<PathBuf> {
         return Ok(PathBuf::from(input));
     }
 
-    let mut items: Vec<SelectableFile> =
-        files.into_iter().filter_map(classify_media_file).collect();
+    let mut items = classify_media_files(files);
     sort_items_by_sub_priority(&mut items);
 
     let mut selected = run_file_selector("Select Subtitle or Anime Video File", items, false)?;
@@ -174,8 +173,7 @@ pub fn select_media_files() -> Result<Vec<PathBuf>> {
         return Ok(vec![PathBuf::from(input)]);
     }
 
-    let mut items: Vec<SelectableFile> =
-        files.into_iter().filter_map(classify_media_file).collect();
+    let mut items = classify_media_files(files);
     sort_items_by_sub_priority(&mut items);
 
     run_file_selector("Select Subtitle, Video, or Bundle File(s)", items, true)
@@ -201,13 +199,44 @@ pub fn select_bundle_source_files() -> Result<Vec<PathBuf>> {
     sort_items_by_sub_priority(&mut items);
 
     run_file_selector(
-        "📦 Select Video or Subtitle File(s) to Bundle into .koto",
+        "Select Video or Subtitle File(s) to Bundle into .koto",
         items,
         true,
     )
 }
 
-fn classify_media_file(path: PathBuf) -> Option<SelectableFile> {
+fn classify_media_files(files: Vec<PathBuf>) -> Vec<SelectableFile> {
+    let mut videos_by_dir: std::collections::HashMap<PathBuf, Vec<String>> =
+        std::collections::HashMap::new();
+    for path in &files {
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if matches!(ext.as_str(), "mkv" | "mp4" | "webm") {
+            let parent = path
+                .parent()
+                .unwrap_or_else(|| Path::new("."))
+                .to_path_buf();
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                videos_by_dir
+                    .entry(parent)
+                    .or_default()
+                    .push(stem.to_string());
+            }
+        }
+    }
+    files
+        .into_iter()
+        .filter_map(|path| classify_media_file(path, &videos_by_dir))
+        .collect()
+}
+
+fn classify_media_file(
+    path: PathBuf,
+    videos_by_dir: &std::collections::HashMap<PathBuf, Vec<String>>,
+) -> Option<SelectableFile> {
     let ext = path
         .extension()
         .and_then(|s| s.to_str())
@@ -235,25 +264,14 @@ fn classify_media_file(path: PathBuf) -> Option<SelectableFile> {
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
         let clean_stem = crate::commands::strip_lang_suffix(stem);
 
-        let has_video = std::fs::read_dir(parent).ok().is_some_and(|entries| {
-            entries.flatten().any(|e| {
-                let p = e.path();
-                let p_ext = p
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_lowercase();
-                if matches!(p_ext.as_str(), "mkv" | "mp4" | "webm") {
-                    let p_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                    crate::commands::stems_match(
-                        p_stem,
-                        crate::commands::strip_lang_suffix(p_stem),
-                        stem,
-                        clean_stem,
-                    )
-                } else {
-                    false
-                }
+        let has_video = videos_by_dir.get(parent).is_some_and(|stems| {
+            stems.iter().any(|p_stem| {
+                crate::commands::stems_match(
+                    p_stem,
+                    crate::commands::strip_lang_suffix(p_stem),
+                    stem,
+                    clean_stem,
+                )
             })
         });
 

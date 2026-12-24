@@ -122,7 +122,8 @@ impl SyncRuntime<'_> {
 
 pub async fn sync_to_anki(cfg: &AppConfig, db: &Database) -> Result<()> {
     let spinner = startup_spinner("Checking AnkiConnect...");
-    if !anki_connected(&cfg.anki.connect_url).await {
+    let client = reqwest::Client::new();
+    if !anki_connected(&client, &cfg.anki.connect_url).await {
         spinner.finish_and_clear();
         anyhow::bail!(
             "Anki is not connected. Please open Anki and make sure AnkiConnect is installed."

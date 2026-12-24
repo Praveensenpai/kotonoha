@@ -1,11 +1,10 @@
 use anyhow::Result;
 use std::path::Path;
-use std::sync::Arc;
 
 use crate::ai::AiAnalysisResult;
 use crate::config::AppConfig;
 use crate::db::{Database, SaveMinedCardParams};
-use crate::dict::{self, DictionaryService, LookupLimits, LookupResult};
+use crate::dict::{self, LookupResult};
 use crate::media::MediaExtractor;
 use crate::miner::CandidateSentence;
 use crate::ui::card_dashboard::{DashboardAction, DashboardParams};
@@ -29,32 +28,12 @@ pub struct CardActionContext<'a> {
     pub ignored_count: usize,
     pub cand: &'a CandidateSentence,
     pub dict_info: &'a mut LookupResult,
+    pub all_candidates: Vec<LookupResult>,
     pub ai_analysis: Option<&'a AiAnalysisResult>,
     pub is_ai_selected: bool,
     pub video_path: &'a Path,
     pub cfg: &'a AppConfig,
     pub db: &'a mut Database,
-    pub http_client: &'a Arc<reqwest::Client>,
-}
-
-async fn load_sorted_candidates(ctx: &CardActionContext<'_>) -> Vec<LookupResult> {
-    let mut all_candidates = DictionaryService::lookup_all_candidates_cached(
-        ctx.http_client,
-        Some(ctx.db),
-        &ctx.cand.target_word,
-        LookupLimits {
-            max_senses: ctx.cfg.dict.max_definition_senses,
-            max_glosses: ctx.cfg.dict.max_glosses_per_sense,
-        },
-    )
-    .await
-    .unwrap_or_default();
-    dict::sort_candidates_for_context(
-        &mut all_candidates,
-        &ctx.cand.target_word,
-        &ctx.cand.target_reading,
-    );
-    all_candidates
 }
 
 fn resolve_ai_suggestion(
@@ -108,13 +87,14 @@ pub async fn handle_card_interaction(mut ctx: CardActionContext<'_>) -> Result<C
         ctx.cand.sentence.index,
     );
     let audio_path = ctx.cfg.media_dir.join(format!("{media_stem}.opus"));
-    let _ = MediaExtractor::ensure_preview_audio(
-        ctx.video_path,
-        ctx.cand.sentence.start_ms,
-        ctx.cand.sentence.end_ms,
-        &audio_path,
-    );
-    let all_candidates = load_sorted_candidates(&ctx).await;
+    let video_for_audio = ctx.video_path.to_path_buf();
+    let audio_for_task = audio_path.clone();
+    let (start_ms, end_ms) = (ctx.cand.sentence.start_ms, ctx.cand.sentence.end_ms);
+    let _ = tokio::task::spawn_blocking(move || {
+        MediaExtractor::ensure_preview_audio(&video_for_audio, start_ms, end_ms, &audio_for_task)
+    })
+    .await;
+    let all_candidates = std::mem::take(&mut ctx.all_candidates);
     let ai_suggestion = resolve_ai_suggestion(ctx.ai_analysis, &all_candidates);
     let report_path = crate::reports::reports_file_path();
 
@@ -163,12 +143,18 @@ async fn save_card_on_mine(
             .end_ms
             .saturating_sub(ctx.cand.sentence.start_ms))
             / 2;
-    let _ = MediaExtractor::extract_screenshot_with_index(
-        ctx.video_path,
-        mid_ms,
-        Some(ctx.cand.sentence.index),
-        &image_path,
-    );
+    let video_for_shot = ctx.video_path.to_path_buf();
+    let image_for_task = image_path.clone();
+    let cue_index = ctx.cand.sentence.index;
+    let _ = tokio::task::spawn_blocking(move || {
+        MediaExtractor::extract_screenshot_with_index(
+            &video_for_shot,
+            mid_ms,
+            Some(cue_index),
+            &image_for_task,
+        )
+    })
+    .await;
 
     let eng_nat = ctx.ai_analysis.and_then(|r| r.english_natural.as_deref());
     let eng_lit = ctx.ai_analysis.and_then(|r| r.english_literal.as_deref());

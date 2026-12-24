@@ -1,6 +1,6 @@
 use anyhow::Result;
 use indicatif::{ProgressBar, ProgressStyle};
-use std::io::Read;
+use std::io::{Read, Write};
 
 fn locate_or_migrate_dict_dir() -> std::path::PathBuf {
     let home = dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
@@ -129,6 +129,45 @@ fn parse_jmdict_entry(entry: serde_json::Value, pitch_map: &PitchMap) -> Option<
     Some((expr, reading, def, pitch, "JMdict".to_string(), score))
 }
 
+async fn index_jmdict_zip(
+    zip_path: &std::path::Path,
+    pitch_map: &PitchMap,
+    db: &mut crate::db::Database,
+) -> Result<usize> {
+    let Ok(file) = std::fs::File::open(zip_path) else {
+        return Ok(0);
+    };
+    let Ok(mut archive) = zip::ZipArchive::new(file) else {
+        return Ok(0);
+    };
+    let mut total_inserted = 0usize;
+    for i in 0..archive.len() {
+        let terms = {
+            let Ok(mut zip_file) = archive.by_index(i) else {
+                continue;
+            };
+            let name = zip_file.name();
+            if !name.starts_with("term_bank_") || !name.ends_with(".json") {
+                continue;
+            }
+            let mut contents = String::new();
+            if zip_file.read_to_string(&mut contents).is_err() {
+                continue;
+            }
+            let Ok(arr) = serde_json::from_str::<Vec<serde_json::Value>>(&contents) else {
+                continue;
+            };
+            arr.into_iter()
+                .filter_map(|entry| parse_jmdict_entry(entry, pitch_map))
+                .collect::<Vec<TermRow>>()
+        };
+        if !terms.is_empty() {
+            total_inserted += db.insert_offline_terms_batch(&terms).await?;
+        }
+    }
+    Ok(total_inserted)
+}
+
 pub async fn ensure_offline_dictionaries_ready(
     client: &reqwest::Client,
     db: &mut crate::db::Database,
@@ -157,19 +196,16 @@ pub async fn ensure_offline_dictionaries_ready(
     )
     .await;
 
-    println!(" ⚡ Indexing offline Yomitan dictionaries into local SQLite database...");
+    println!(" Indexing offline Yomitan dictionaries into local SQLite database...");
     let mut pitch_map = PitchMap::new();
     for entry in read_zip_json_entries(&pitch_path, "term_meta_bank_") {
         parse_pitch_entry(entry, &mut pitch_map);
     }
-    let all_terms: Vec<TermRow> = read_zip_json_entries(&jmdict_path, "term_bank_")
-        .into_iter()
-        .filter_map(|entry| parse_jmdict_entry(entry, &pitch_map))
-        .collect();
-
-    if !all_terms.is_empty() {
-        let inserted = db.insert_offline_terms_batch(&all_terms).await?;
-        println!(" ✨ Successfully indexed {inserted} offline vocabulary terms into local SQLite (< 1ms queries)!");
+    let inserted = index_jmdict_zip(&jmdict_path, &pitch_map, db).await?;
+    if inserted > 0 {
+        println!(
+            " Successfully indexed {inserted} offline vocabulary terms into local SQLite (< 1ms queries)!"
+        );
     }
     Ok(())
 }
@@ -179,7 +215,7 @@ pub async fn download_file_with_progress(
     url: &str,
     target_path: &std::path::Path,
 ) -> Result<()> {
-    let resp = client.get(url).send().await?;
+    let mut resp = client.get(url).send().await?;
     if !resp.status().is_success() {
         anyhow::bail!("Failed to download file from {}: {}", url, resp.status());
     }
@@ -192,10 +228,17 @@ pub async fn download_file_with_progress(
             .progress_chars("#>-"),
     );
 
-    let bytes = resp.bytes().await?;
+    let parent = target_path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    while let Some(chunk) = resp.chunk().await? {
+        tmp.write_all(&chunk)?;
+        pb.inc(chunk.len() as u64);
+    }
+    tmp.as_file().sync_all()?;
+    tmp.persist(target_path)?;
     pb.finish_with_message("Download complete");
-
-    std::fs::write(target_path, bytes)?;
     Ok(())
 }
 

@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use super::pgs::{decode_sup_cues, PgsCue};
+use super::pgs::{decode_sup_cues, DecodedSup, PgsCue};
 use super::{clean_text, format_sentences_as_srt, parse_srt, SubtitleSentence};
 
 const TESSDATA_BASE_URL: &str =
@@ -37,13 +37,14 @@ pub(super) fn parse_sup(path: &Path) -> Result<Vec<SubtitleSentence>> {
         return Ok(cached);
     }
 
-    let cues = decode_sup_cues(&bytes)?;
-    if cues.is_empty() {
+    let decoded = decode_sup_cues(&bytes)?;
+    drop(bytes);
+    if decoded.cues.is_empty() {
         return Ok(Vec::new());
     }
 
     let tess_cfg = ensure_tesseract_ready()?;
-    let sentences = ocr_pgs_cues(&cues, &tess_cfg, path)?;
+    let sentences = ocr_pgs_cues(&decoded, &tess_cfg, path)?;
     save_cached_srt(&fingerprint, &sentences);
     Ok(sentences)
 }
@@ -132,33 +133,45 @@ fn ensure_traineddata(dir: &Path, lang: &str) -> Result<()> {
         style(lang).yellow().bold()
     );
 
-    let bytes = download_bytes_blocking(&url)
+    download_to_file_blocking(&url, &target)
         .with_context(|| format!("Failed to download {lang}.traineddata from {url}"))?;
-    let tmp_path = dir.join(format!("{lang}.traineddata.tmp"));
-    std::fs::write(&tmp_path, bytes)?;
-    std::fs::rename(&tmp_path, &target)?;
     Ok(())
 }
 
-fn download_bytes_blocking(url: &str) -> Result<Vec<u8>> {
+fn download_to_file_blocking(url: &str, target: &Path) -> Result<()> {
     let url = url.to_string();
-    std::thread::spawn(move || -> Result<Vec<u8>> {
+    let target = target.to_path_buf();
+    std::thread::spawn(move || -> Result<()> {
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(60))
             .build()?;
-        let resp = client.get(&url).send()?.error_for_status()?;
-        Ok(resp.bytes()?.to_vec())
+        let mut resp = client.get(&url).send()?.error_for_status()?;
+        let parent = target.parent().unwrap_or_else(|| Path::new("."));
+        let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+        std::io::copy(&mut resp, &mut tmp)?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(&target)?;
+        Ok(())
     })
     .join()
     .map_err(|_| anyhow::anyhow!("Download thread panicked"))?
 }
 
 fn ocr_pgs_cues(
-    cues: &[PgsCue],
+    decoded: &DecodedSup,
     cfg: &TesseractConfig,
     path: &Path,
 ) -> Result<Vec<SubtitleSentence>> {
-    let unique_jobs = collect_unique_jobs(cues);
+    let unique_jobs: Vec<OcrJob<'_>> = decoded
+        .bitmaps
+        .iter()
+        .map(|(&hash, bmp)| OcrJob {
+            hash,
+            width: bmp.width,
+            height: bmp.height,
+            pgm_bytes: &bmp.pgm_bytes,
+        })
+        .collect();
     let pb = create_ocr_progress_bar(unique_jobs.len(), path);
 
     let results: Vec<(u64, String)> = unique_jobs
@@ -172,23 +185,7 @@ fn ocr_pgs_cues(
     pb.finish_and_clear();
 
     let text_by_hash: HashMap<u64, String> = results.into_iter().collect();
-    Ok(assemble_sentences(cues, &text_by_hash))
-}
-
-fn collect_unique_jobs(cues: &[PgsCue]) -> Vec<OcrJob<'_>> {
-    let mut seen = std::collections::HashSet::with_capacity(cues.len());
-    let mut jobs = Vec::with_capacity(cues.len());
-    for cue in cues {
-        if seen.insert(cue.bitmap_hash) {
-            jobs.push(OcrJob {
-                hash: cue.bitmap_hash,
-                width: cue.width,
-                height: cue.height,
-                pgm_bytes: &cue.pgm_bytes,
-            });
-        }
-    }
-    jobs
+    Ok(assemble_sentences(&decoded.cues, &text_by_hash))
 }
 
 fn create_ocr_progress_bar(total: usize, path: &Path) -> ProgressBar {

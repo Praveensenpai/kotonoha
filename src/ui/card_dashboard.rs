@@ -63,6 +63,16 @@ struct DashboardState {
     audio_child: Option<std::process::Child>,
     audio_playing: bool,
     report_status: Option<ReportStatus>,
+    dirty: bool,
+}
+
+impl Drop for DashboardState {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.audio_child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
 }
 
 struct TerminalGuard;
@@ -73,6 +83,13 @@ impl Drop for TerminalGuard {
     }
 }
 
+fn kill_and_reap(child: &mut Option<std::process::Child>) {
+    if let Some(mut proc) = child.take() {
+        let _ = proc.kill();
+        let _ = proc.wait();
+    }
+}
+
 fn poll_dashboard_action(
     p: &mut DashboardParams<'_>,
     state: &mut DashboardState,
@@ -80,13 +97,17 @@ fn poll_dashboard_action(
     if !event::poll(Duration::from_millis(100))? {
         return Ok(None);
     }
-    let Event::Key(key) = event::read()? else {
-        return Ok(None);
-    };
-    if key.kind != KeyEventKind::Press {
-        return Ok(None);
+    match event::read()? {
+        Event::Resize(_, _) => {
+            state.dirty = true;
+            Ok(None)
+        }
+        Event::Key(key) if key.kind == KeyEventKind::Press => {
+            state.dirty = true;
+            Ok(handle_dashboard_key(p, state, key.code, key.modifiers))
+        }
+        _ => Ok(None),
     }
-    Ok(handle_dashboard_key(p, state, key.code, key.modifiers))
 }
 
 fn build_render_ctx<'a>(
@@ -136,14 +157,16 @@ pub fn run_card_dashboard(mut p: DashboardParams<'_>) -> Result<DashboardAction>
         audio_child: p.audio_path.and_then(MediaExtractor::play_preview_audio),
         audio_playing: p.audio_path.is_some(),
         report_status,
+        dirty: true,
     };
 
     loop {
-        terminal.draw(|f| render_dashboard(f, &build_render_ctx(&p, &state)))?;
+        if state.dirty {
+            terminal.draw(|f| render_dashboard(f, &build_render_ctx(&p, &state)))?;
+            state.dirty = false;
+        }
         if let Some(action) = poll_dashboard_action(&mut p, &mut state)? {
-            if let Some(mut child) = state.audio_child.take() {
-                let _ = child.kill();
-            }
+            kill_and_reap(&mut state.audio_child);
             return Ok(action);
         }
         if state
@@ -151,7 +174,9 @@ pub fn run_card_dashboard(mut p: DashboardParams<'_>) -> Result<DashboardAction>
             .as_mut()
             .is_some_and(|c| matches!(c.try_wait(), Ok(Some(_))))
         {
+            state.audio_child = None;
             state.audio_playing = false;
+            state.dirty = true;
         }
     }
 }
@@ -333,9 +358,7 @@ fn report_current_card(p: &DashboardParams<'_>, state: &mut DashboardState) {
 }
 
 fn replay_audio(audio_path: Option<&Path>, state: &mut DashboardState) {
-    if let Some(mut child) = state.audio_child.take() {
-        let _ = child.kill();
-    }
+    kill_and_reap(&mut state.audio_child);
     if let Some(path) = audio_path {
         state.audio_child = MediaExtractor::play_preview_audio(path);
         state.audio_playing = state.audio_child.is_some();

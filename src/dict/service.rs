@@ -74,6 +74,15 @@ const STEM_FALLBACKS: &[(&str, &str)] = &[
     ("し", "す"),
 ];
 
+fn missing_lookup(word: &str) -> LookupResult {
+    LookupResult {
+        expression: word.to_string(),
+        reading: word.to_string(),
+        definition: "No dictionary definition found".to_string(),
+        pitch_accent: "LH".to_string(),
+    }
+}
+
 fn is_usable_definition(def: &str) -> bool {
     !is_placeholder_definition(def) && def != "No dictionary definition found"
 }
@@ -154,20 +163,14 @@ impl DictionaryService {
     }
 
     async fn try_fallback_word(
-        client: &reqwest::Client,
+        db: &crate::db::Database,
         word: &str,
         fallback_word: &str,
         limits: LookupLimits,
     ) -> Option<LookupResult> {
-        let fallback_res = Self::lookup_internal(
-            client,
-            fallback_word,
-            true,
-            limits.max_senses,
-            limits.max_glosses,
-        )
-        .await
-        .ok()?;
+        let fallback_res = Self::lookup_with_db_mode(db, fallback_word, true, limits)
+            .await
+            .ok()?;
         is_usable_definition(&fallback_res.definition).then_some(LookupResult {
             expression: word.to_string(),
             reading: fallback_res.reading,
@@ -177,7 +180,7 @@ impl DictionaryService {
     }
 
     async fn try_suffix_fallbacks(
-        client: &reqwest::Client,
+        db: &crate::db::Database,
         word: &str,
         table: &[(&str, &str)],
         limits: LookupLimits,
@@ -187,15 +190,44 @@ impl DictionaryService {
                 continue;
             };
             let verb_form = format!("{stem}{verb_end}");
-            if let Some(hit) = Self::try_fallback_word(client, word, &verb_form, limits).await {
+            if let Some(hit) = Self::try_fallback_word(db, word, &verb_form, limits).await {
                 return Some(hit);
             }
         }
         None
     }
 
+    pub async fn lookup_with_db(
+        db: &crate::db::Database,
+        word: &str,
+        limits: LookupLimits,
+    ) -> Result<LookupResult> {
+        let res = Self::lookup_with_db_mode(db, word, true, limits).await?;
+        if is_usable_definition(&res.definition) && !res.definition.contains("[Noun] serif") {
+            return Ok(res);
+        }
+        if let Some((_, fallback)) = GRAMMAR_DIRECT_FALLBACKS.iter().find(|(t, _)| *t == word) {
+            if let Some(hit) = Self::try_fallback_word(db, word, fallback, limits).await {
+                return Ok(hit);
+            }
+        }
+        if let Some(hit) = Self::try_suffix_fallbacks(db, word, COMPLEX_FALLBACKS, limits).await {
+            return Ok(hit);
+        }
+        if let Some(hit) = Self::try_suffix_fallbacks(db, word, STEM_FALLBACKS, limits).await {
+            return Ok(hit);
+        }
+        if let Ok(inexact) = Self::lookup_with_db_mode(db, word, false, limits).await {
+            if is_usable_definition(&inexact.definition) {
+                return Ok(inexact);
+            }
+        }
+        Ok(res)
+    }
+
+    #[cfg(test)]
     pub async fn lookup_with_limits(
-        client: &reqwest::Client,
+        _client: &reqwest::Client,
         word: &str,
         max_senses: usize,
         max_glosses: usize,
@@ -204,58 +236,32 @@ impl DictionaryService {
             max_senses,
             max_glosses,
         };
-        let res = Self::lookup_internal(client, word, true, max_senses, max_glosses).await?;
-        if is_usable_definition(&res.definition) && !res.definition.contains("[Noun] serif") {
-            return Ok(res);
-        }
-        if let Some((_, fallback)) = GRAMMAR_DIRECT_FALLBACKS.iter().find(|(t, _)| *t == word) {
-            if let Some(hit) = Self::try_fallback_word(client, word, fallback, limits).await {
-                return Ok(hit);
-            }
-        }
-        if let Some(hit) = Self::try_suffix_fallbacks(client, word, COMPLEX_FALLBACKS, limits).await
-        {
-            return Ok(hit);
-        }
-        if let Some(hit) = Self::try_suffix_fallbacks(client, word, STEM_FALLBACKS, limits).await {
-            return Ok(hit);
-        }
-        if let Ok(inexact) =
-            Self::lookup_internal(client, word, false, max_senses, max_glosses).await
-        {
-            if is_usable_definition(&inexact.definition) {
-                return Ok(inexact);
-            }
-        }
-        Ok(res)
-    }
-
-    async fn lookup_internal(
-        _client: &reqwest::Client,
-        word: &str,
-        exact_only: bool,
-        max_senses: usize,
-        max_glosses: usize,
-    ) -> Result<LookupResult> {
-        let missing = || LookupResult {
-            expression: word.to_string(),
-            reading: word.to_string(),
-            definition: "No dictionary definition found".to_string(),
-            pitch_accent: "LH".to_string(),
-        };
         let Some(cfg) = crate::config::AppConfig::load().ok() else {
-            return Ok(missing());
+            return Ok(missing_lookup(word));
         };
         let Ok(db) = crate::db::Database::open(&cfg.db_path).await else {
-            return Ok(missing());
+            return Ok(missing_lookup(word));
         };
-        let offline = db.query_offline_terms(word, exact_only).await;
+        let res = Self::lookup_with_db(&db, word, limits).await;
         let _ = db.close().await;
+        res
+    }
+
+    async fn lookup_with_db_mode(
+        db: &crate::db::Database,
+        word: &str,
+        exact_only: bool,
+        limits: LookupLimits,
+    ) -> Result<LookupResult> {
+        let offline = db.query_offline_terms(word, exact_only).await;
         let Some(mut first) = offline.ok().and_then(|v| v.into_iter().next()) else {
-            return Ok(missing());
+            return Ok(missing_lookup(word));
         };
-        first.definition =
-            super::context::truncate_definition(&first.definition, max_senses, max_glosses);
+        first.definition = super::context::truncate_definition(
+            &first.definition,
+            limits.max_senses,
+            limits.max_glosses,
+        );
         Ok(first)
     }
 

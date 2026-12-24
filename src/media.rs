@@ -295,16 +295,22 @@ impl MediaExtractor {
     }
 }
 
-fn which_exists(bin: &str) -> bool {
-    if let Some(paths) = std::env::var_os("PATH") {
-        for path in std::env::split_paths(&paths) {
-            let full_path = path.join(bin);
-            if full_path.is_file() {
-                return true;
-            }
+fn which_exists(bin: &'static str) -> bool {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    static CACHE: LazyLock<Mutex<HashMap<&'static str, bool>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+    if let Ok(cache) = CACHE.lock() {
+        if let Some(&found) = cache.get(bin) {
+            return found;
         }
     }
-    false
+    let found = std::env::var_os("PATH")
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|path| path.join(bin).is_file()));
+    if let Ok(mut cache) = CACHE.lock() {
+        cache.insert(bin, found);
+    }
+    found
 }
 
 #[cfg(test)]

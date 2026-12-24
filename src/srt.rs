@@ -133,15 +133,25 @@ fn clean_text(text: &str) -> String {
 }
 
 fn parse_time_srt(s: &str) -> Option<u64> {
-    let s = s.replace(',', ".");
-    let parts: Vec<&str> = s.split(':').collect();
-    if parts.len() != 3 {
+    let mut parts = s.split(':');
+    let h: u64 = parts.next()?.trim().parse().ok()?;
+    let m: u64 = parts.next()?.trim().parse().ok()?;
+    let sec_part = parts.next()?.trim();
+    if parts.next().is_some() {
         return None;
     }
-    let h: u64 = parts[0].trim().parse().ok()?;
-    let m: u64 = parts[1].trim().parse().ok()?;
-    let secs: f64 = parts[2].trim().parse().ok()?;
-    Some((h * 3600 + m * 60) * 1000 + (secs * 1000.0) as u64)
+    let (sec_str, frac_str) = match sec_part.split_once([',', '.']) {
+        Some((sec, frac)) => (sec, frac),
+        None => (sec_part, "0"),
+    };
+    let secs: u64 = sec_str.parse().ok()?;
+    let ms: u64 = match frac_str.len() {
+        0 => 0,
+        1 => frac_str.parse::<u64>().ok()? * 100,
+        2 => frac_str.parse::<u64>().ok()? * 10,
+        _ => frac_str.get(..3)?.parse().ok()?,
+    };
+    Some((h * 3600 + m * 60 + secs) * 1000 + ms)
 }
 
 fn parse_srt(content: &str) -> Result<Vec<SubtitleSentence>> {
@@ -153,11 +163,6 @@ fn parse_srt(content: &str) -> Result<Vec<SubtitleSentence>> {
         let end_str = &cap[3];
         let raw_text = &cap[4];
 
-        let joined_text = clean_text(raw_text);
-        if joined_text.is_empty() {
-            continue;
-        }
-
         let lines: Vec<String> = raw_text
             .lines()
             .map(clean_text)
@@ -166,6 +171,7 @@ fn parse_srt(content: &str) -> Result<Vec<SubtitleSentence>> {
         if lines.is_empty() {
             continue;
         }
+        let joined_text = lines.join(" ");
 
         if let (Some(start_ms), Some(end_ms)) = (parse_time_srt(start_str), parse_time_srt(end_str))
         {
@@ -182,22 +188,27 @@ fn parse_srt(content: &str) -> Result<Vec<SubtitleSentence>> {
     Ok(coalesce_srt_cues(merge_contiguous_duplicate_cues(raw_cues)))
 }
 
-fn merge_contiguous_duplicate_cues(raw_cues: Vec<RawSrtCue>) -> Vec<RawSrtCue> {
+fn merge_contiguous_duplicate_cues(mut raw_cues: Vec<RawSrtCue>) -> Vec<RawSrtCue> {
+    raw_cues.sort_by_key(|c| (c.start_ms, c.end_ms, c.index));
     let mut merged: Vec<RawSrtCue> = Vec::with_capacity(raw_cues.len());
+    let mut last_by_text: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
     for cue in raw_cues {
-        if let Some(prev) = merged.iter_mut().rev().find(|prev| {
-            prev.joined_text == cue.joined_text
-                && prev.lines == cue.lines
+        if let Some(&idx) = last_by_text.get(&cue.joined_text) {
+            let prev = &mut merged[idx];
+            if prev.lines == cue.lines
                 && cue.start_ms <= prev.end_ms.saturating_add(CONTIGUOUS_GAP_MS)
                 && prev.start_ms <= cue.end_ms.saturating_add(CONTIGUOUS_GAP_MS)
-        }) {
-            prev.start_ms = prev.start_ms.min(cue.start_ms);
-            prev.end_ms = prev.end_ms.max(cue.end_ms);
-            continue;
+            {
+                prev.start_ms = prev.start_ms.min(cue.start_ms);
+                prev.end_ms = prev.end_ms.max(cue.end_ms);
+                continue;
+            }
         }
+        let idx = merged.len();
+        last_by_text.insert(cue.joined_text.clone(), idx);
         merged.push(cue);
     }
-    merged.sort_by_key(|c| (c.start_ms, c.end_ms, c.index));
     merged
 }
 

@@ -68,7 +68,7 @@ pub fn render_dashboard(f: &mut Frame<'_>, ctx: &DashboardRenderContext<'_>) {
 fn build_header_title(ctx: &DashboardRenderContext<'_>) -> Line<'static> {
     let percent = ((ctx.card_index + 1) * 100)
         .checked_div(ctx.total_cards)
-        .unwrap_or(100);
+        .unwrap_or(0);
 
     Line::from(vec![
         Span::styled(

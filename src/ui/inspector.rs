@@ -69,6 +69,21 @@ fn build_sentence_spans(
     (spans, unknown_set.len() == 1)
 }
 
+struct TerminalGuard;
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        let _ = disable_raw_mode();
+        let _ = execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show);
+    }
+}
+
+fn kill_and_reap(child: &mut Option<std::process::Child>) {
+    if let Some(mut proc) = child.take() {
+        let _ = proc.kill();
+        let _ = proc.wait();
+    }
+}
+
 pub fn inspect_sentences(p: InspectSentencesParams<'_>) -> Result<()> {
     let mut rows = Vec::new();
     for s in p.sentences {
@@ -99,16 +114,15 @@ pub fn inspect_sentences(p: InspectSentencesParams<'_>) -> Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
+    let _guard = TerminalGuard;
     let mut terminal = Terminal::new(CrosstermBackend::new(stdout))?;
-    let result = run_inspector(&mut terminal, &rows, p.video_path);
-    let _ = disable_raw_mode();
-    let _ = execute!(terminal.backend_mut(), LeaveAlternateScreen);
-    let _ = terminal.show_cursor();
-    result
+    run_inspector(&mut terminal, &rows, p.video_path)
 }
 
 struct InspectorState {
     filter: String,
+    filter_dirty: bool,
+    dirty: bool,
     selected: usize,
     audio_child: Option<std::process::Child>,
     loading_until: Option<Instant>,
@@ -117,10 +131,18 @@ struct InspectorState {
     spinner_index: usize,
 }
 
+impl Drop for InspectorState {
+    fn drop(&mut self) {
+        kill_and_reap(&mut self.audio_child);
+    }
+}
+
 impl InspectorState {
     fn new() -> Self {
         Self {
             filter: String::new(),
+            filter_dirty: true,
+            dirty: true,
             selected: 0,
             audio_child: None,
             loading_until: None,
@@ -138,6 +160,14 @@ impl InspectorState {
         {
             self.audio_child = None;
             self.playing_row = None;
+            self.dirty = true;
+        }
+        if self
+            .loading_until
+            .is_some_and(|until| Instant::now() >= until)
+        {
+            self.loading_until = None;
+            self.dirty = true;
         }
     }
 }
@@ -167,18 +197,32 @@ fn handle_inspector_key(
         return false;
     }
     match key.code {
-        KeyCode::Up => state.selected = state.selected.saturating_sub(1),
-        KeyCode::Down if state.selected + 1 < visible.len() => state.selected += 1,
+        KeyCode::Up => {
+            state.selected = state.selected.saturating_sub(1);
+            state.dirty = true;
+        }
+        KeyCode::Down if state.selected + 1 < visible.len() => {
+            state.selected += 1;
+            state.dirty = true;
+        }
         KeyCode::Enter => return true,
         KeyCode::Esc if state.filter.is_empty() => return true,
-        KeyCode::Esc => state.filter.clear(),
+        KeyCode::Esc => {
+            state.filter.clear();
+            state.filter_dirty = true;
+            state.dirty = true;
+        }
         KeyCode::Backspace => {
             state.filter.pop();
             state.selected = 0;
+            state.filter_dirty = true;
+            state.dirty = true;
         }
         KeyCode::Char(c) => {
             state.filter.push(c);
             state.selected = 0;
+            state.filter_dirty = true;
+            state.dirty = true;
         }
         _ => {}
     }
@@ -191,33 +235,43 @@ fn run_inspector(
     video_path: Option<&Path>,
 ) -> Result<()> {
     let mut state = InspectorState::new();
+    let lower_texts: Vec<String> = rows.iter().map(|(s, _)| s.text.to_lowercase()).collect();
+    let mut visible: Vec<usize> = (0..rows.len()).collect();
     loop {
         state.reap_audio();
-        let needle = state.filter.to_lowercase();
-        let visible: Vec<usize> = rows
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, (s, _))| s.text.to_lowercase().contains(&needle).then_some(idx))
-            .collect();
-        state.selected = state.selected.min(visible.len().saturating_sub(1));
-        terminal.draw(|f| {
-            render::draw_inspector_frame(f, rows, &visible, &state, video_path.is_some())
-        })?;
+        if state.filter_dirty {
+            let needle = state.filter.to_lowercase();
+            visible = lower_texts
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, text)| text.contains(&needle).then_some(idx))
+                .collect();
+            state.selected = state.selected.min(visible.len().saturating_sub(1));
+            state.filter_dirty = false;
+            state.dirty = true;
+        }
+        if state.dirty || state.loading_until.is_some() {
+            terminal.draw(|f| {
+                render::draw_inspector_frame(f, rows, &visible, &state, video_path.is_some())
+            })?;
+            state.dirty = false;
+        }
         if !event::poll(Duration::from_millis(100))? {
-            state.spinner_index = state.spinner_index.wrapping_add(1);
+            if state.loading_until.is_some() {
+                state.spinner_index = state.spinner_index.wrapping_add(1);
+            }
             continue;
         }
-        let Event::Key(key) = event::read()? else {
-            continue;
-        };
-        if key.kind == KeyEventKind::Press
-            && handle_inspector_key(key, video_path, &visible, rows, &mut state)
-        {
-            break;
+        match event::read()? {
+            Event::Resize(_, _) => state.dirty = true,
+            Event::Key(key) if key.kind == KeyEventKind::Press => {
+                state.dirty = true;
+                if handle_inspector_key(key, video_path, &visible, rows, &mut state) {
+                    break;
+                }
+            }
+            _ => {}
         }
-    }
-    if let Some(mut child) = state.audio_child {
-        let _ = child.kill();
     }
     Ok(())
 }
@@ -242,9 +296,7 @@ fn play_inspector_row(
     if visible.is_empty() {
         return;
     }
-    if let Some(mut child) = playback.audio_child.take() {
-        let _ = child.kill();
-    }
+    kill_and_reap(playback.audio_child);
     let row_index = visible[selected];
     let sentence = rows[row_index].0;
     *playback.audio_child = crate::media::MediaExtractor::play_subtitle_segment(

@@ -131,9 +131,10 @@ fn render_file_list(frame: &mut Frame<'_>, area: Rect, state: &FileSelectorState
 }
 
 fn format_short_path(path: &std::path::Path) -> (String, String) {
-    let home = dirs::home_dir();
+    static HOME_DIR: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    let home = HOME_DIR.get_or_init(dirs::home_dir);
     let path_str = if let Some(home_path) = home {
-        if let Ok(rel) = path.strip_prefix(&home_path) {
+        if let Ok(rel) = path.strip_prefix(home_path) {
             format!("~/{}", rel.display())
         } else {
             path.display().to_string()

@@ -224,7 +224,12 @@ impl AppConfig {
 
         if config_file.exists() {
             let content = std::fs::read_to_string(&config_file)?;
-            let mut cfg: AppConfig = toml::from_str(&content).unwrap_or_default();
+            let mut cfg: AppConfig = toml::from_str(&content).map_err(|err| {
+                anyhow::anyhow!(
+                    "Failed to parse config file {}: {err}",
+                    config_file.display()
+                )
+            })?;
             cfg.media_dir = expand_home_path(cfg.media_dir, &home);
             cfg.db_path = expand_home_path(cfg.db_path, &home);
             cfg.bundles_dir = expand_home_path(cfg.bundles_dir, &home);
@@ -248,11 +253,14 @@ impl AppConfig {
     }
 
     fn save_to_dir(&self, config_dir: &std::path::Path) -> Result<()> {
+        use std::io::Write;
         std::fs::create_dir_all(config_dir)?;
         let config_file = config_dir.join("config.toml");
-
         let content = toml::to_string_pretty(self)?;
-        std::fs::write(&config_file, content)?;
+        let mut tmp = tempfile::NamedTempFile::new_in(config_dir)?;
+        tmp.write_all(content.as_bytes())?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(&config_file)?;
         Ok(())
     }
 
@@ -265,7 +273,12 @@ impl AppConfig {
         let config_file = config_dir.join("config.toml");
         if config_file.exists() {
             let content = std::fs::read_to_string(&config_file)?;
-            Ok(toml::from_str::<AppConfig>(&content).unwrap_or_default())
+            toml::from_str::<AppConfig>(&content).map_err(|err| {
+                anyhow::anyhow!(
+                    "Failed to parse config file {}: {err}",
+                    config_file.display()
+                )
+            })
         } else {
             Ok(AppConfig {
                 ai: AiSettings {

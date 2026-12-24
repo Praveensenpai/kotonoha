@@ -17,7 +17,7 @@ use crate::ui::TerminalUi;
 
 mod dict_resolve;
 
-use dict_resolve::{align_contextual_reading, apply_ai_gloss_or_candidate, resolve_dict_info};
+use dict_resolve::resolve_card_dict;
 
 #[derive(Default)]
 struct MiningStats {
@@ -80,11 +80,8 @@ async fn mine_batch_cards(
     let (cfg, db, http_client) = ctx_deps;
 
     for (idx, cand) in candidates.iter().enumerate() {
-        let mut dict_info = resolve_dict_info(cand, cfg, db, http_client).await?;
         let ai_analysis = ai_results_map.get(&idx);
-
-        apply_ai_gloss_or_candidate(ai_analysis, &mut dict_info, cand, cfg, db, http_client).await;
-        align_contextual_reading(cand, &mut dict_info, cfg, db, http_client).await;
+        let mut resolved = resolve_card_dict(cand, ai_analysis, cfg, db, http_client).await?;
 
         let is_ai_selected = ai_analysis.is_some_and(|r| {
             r.custom_definition_suggestion.is_some()
@@ -100,13 +97,13 @@ async fn mine_batch_cards(
             skipped_count: stats.skipped,
             ignored_count: stats.ignored,
             cand,
-            dict_info: &mut dict_info,
+            dict_info: &mut resolved.dict_info,
+            all_candidates: resolved.all_candidates,
             ai_analysis,
             is_ai_selected,
             video_path: &cand.video_path,
             cfg,
             db,
-            http_client,
         })
         .await?;
         if stats.record_action(action) {
@@ -117,12 +114,16 @@ async fn mine_batch_cards(
     Ok(false)
 }
 
-async fn auto_sync_unsynced_cards(cfg: &AppConfig, db: &Database) -> Result<()> {
+async fn auto_sync_unsynced_cards(
+    cfg: &AppConfig,
+    db: &Database,
+    http_client: &reqwest::Client,
+) -> Result<()> {
     let unsynced = db.get_cards_pending_anki_sync().await?;
     if unsynced.is_empty() {
         return Ok(());
     }
-    if anki::anki_connected(&cfg.anki.connect_url).await {
+    if anki::anki_connected(http_client, &cfg.anki.connect_url).await {
         println!(" 🔄 Auto-syncing mined cards to Anki...");
         if let Err(e) = anki::sync_to_anki(cfg, db).await {
             eprintln!(" ❌ Auto-sync error: {e}");
@@ -255,6 +256,6 @@ pub async fn run_mining_loop(
         "\n🎉 Mining session finished! Mined {} cards.\n",
         stats.mined
     );
-    auto_sync_unsynced_cards(&active_cfg, db).await?;
+    auto_sync_unsynced_cards(&active_cfg, db, &http_client).await?;
     Ok(stats.reached)
 }

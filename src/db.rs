@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use sea_orm::{ConnectionTrait, Database as SeaDatabase, DatabaseConnection};
+use sea_orm::{ConnectOptions, ConnectionTrait, Database as SeaDatabase, DatabaseConnection};
 use std::path::Path;
 
 pub mod bundles;
@@ -12,6 +12,22 @@ pub mod words;
 pub use cache::*;
 pub use cards::*;
 pub use entities::*;
+
+const SCHEMA_VERSION: i64 = 1;
+
+fn encode_sqlite_path(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let mut encoded = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        match byte {
+            b'%' => encoded.push_str("%25"),
+            b'#' => encoded.push_str("%23"),
+            b'?' => encoded.push_str("%3F"),
+            _ => encoded.push(byte as char),
+        }
+    }
+    encoded
+}
 
 #[derive(Debug, Clone)]
 pub struct Database {
@@ -30,12 +46,15 @@ impl Database {
             std::env::current_dir()?.join(db_path)
         };
 
-        let db_url = format!("sqlite://{}?mode=rwc", abs_path.to_string_lossy());
-        let conn = SeaDatabase::connect(&db_url)
+        let db_url = format!("sqlite://{}?mode=rwc", encode_sqlite_path(&abs_path));
+        let mut opts = ConnectOptions::new(db_url);
+        opts.max_connections(1).min_connections(1);
+        let conn = SeaDatabase::connect(opts)
             .await
             .with_context(|| format!("Failed to open SQLite database at {}", db_path.display()))?;
 
         let db = Database { conn };
+        db.configure_pragmas().await?;
         db.init_schema().await?;
         Ok(db)
     }
@@ -47,17 +66,55 @@ impl Database {
             .context("Failed to close SQLite database connection pool")
     }
 
+    async fn configure_pragmas(&self) -> Result<()> {
+        self.conn
+            .execute_unprepared(
+                "
+                PRAGMA journal_mode = WAL;
+                PRAGMA synchronous = NORMAL;
+                PRAGMA busy_timeout = 5000;
+                PRAGMA cache_size = -16000;
+                PRAGMA temp_store = MEMORY;
+                ",
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn read_user_version(&self) -> i64 {
+        let Ok(Some(row)) = self
+            .conn
+            .query_one(sea_orm::Statement::from_string(
+                self.conn.get_database_backend(),
+                "PRAGMA user_version".to_string(),
+            ))
+            .await
+        else {
+            return 0;
+        };
+        row.try_get_by_index::<i64>(0).unwrap_or(0)
+    }
+
     async fn init_schema(&self) -> Result<()> {
+        if self.read_user_version().await >= SCHEMA_VERSION {
+            return Ok(());
+        }
         self.create_tables().await?;
-        self.conn.execute_unprepared(
-            "
-            CREATE INDEX IF NOT EXISTS idx_offline_terms_expr ON offline_terms(expression);
-            CREATE INDEX IF NOT EXISTS idx_offline_terms_reading ON offline_terms(reading);
-            CREATE INDEX IF NOT EXISTS idx_bundled_media_fps ON bundled_media(video_fingerprint, subtitle_fingerprint);
-            DELETE FROM dictionary_cache WHERE definition LIKE '%[Noun] serif%' OR definition LIKE '%[Wikipedia definition] Serif%';
-            ",
-        ).await?;
+        self.conn
+            .execute_unprepared(
+                "
+                CREATE INDEX IF NOT EXISTS idx_offline_terms_expr ON offline_terms(expression);
+                CREATE INDEX IF NOT EXISTS idx_offline_terms_reading ON offline_terms(reading);
+                CREATE INDEX IF NOT EXISTS idx_bundled_media_fps ON bundled_media(video_fingerprint, subtitle_fingerprint);
+                CREATE INDEX IF NOT EXISTS idx_bundled_media_sub_fp ON bundled_media(subtitle_fingerprint);
+                DELETE FROM dictionary_cache WHERE definition LIKE '%[Noun] serif%' OR definition LIKE '%[Wikipedia definition] Serif%';
+                ",
+            )
+            .await?;
         self.run_legacy_migrations().await;
+        self.conn
+            .execute_unprepared(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))
+            .await?;
         Ok(())
     }
 

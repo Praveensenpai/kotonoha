@@ -199,40 +199,27 @@ pub fn extract_bundle_screenshots(
     dest_dir: &Path,
     pb: &ProgressBar,
 ) -> Result<()> {
-    let temp_kf_dir = std::env::temp_dir().join(format!(
-        "kotonoha_kf_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
-    std::fs::create_dir_all(&temp_kf_dir)?;
-
     let fps = detect_video_fps(video_path);
 
     // 1. Try single-pass VAAPI
-    let vaapi_res = dump_keyframes_vaapi(video_path, &temp_kf_dir);
-    if vaapi_res.is_ok()
-        && map_keyframes_to_sentences(sentences, &temp_kf_dir, dest_dir, fps, pb).is_ok()
+    let vaapi_dir = tempfile::Builder::new().prefix("kotonoha_kf_").tempdir()?;
+    if dump_keyframes_vaapi(video_path, vaapi_dir.path()).is_ok()
+        && map_keyframes_to_sentences(sentences, vaapi_dir.path(), dest_dir, fps, pb).is_ok()
     {
-        let _ = std::fs::remove_dir_all(&temp_kf_dir);
         return Ok(());
     }
+    drop(vaapi_dir);
 
-    // 2. Clean up and try single-pass CPU
-    let _ = std::fs::remove_dir_all(&temp_kf_dir);
-    std::fs::create_dir_all(&temp_kf_dir)?;
-    let cpu_res = dump_keyframes_cpu(video_path, &temp_kf_dir);
-    if cpu_res.is_ok()
-        && map_keyframes_to_sentences(sentences, &temp_kf_dir, dest_dir, fps, pb).is_ok()
+    // 2. Try single-pass CPU
+    let cpu_dir = tempfile::Builder::new().prefix("kotonoha_kf_").tempdir()?;
+    if dump_keyframes_cpu(video_path, cpu_dir.path()).is_ok()
+        && map_keyframes_to_sentences(sentences, cpu_dir.path(), dest_dir, fps, pb).is_ok()
     {
-        let _ = std::fs::remove_dir_all(&temp_kf_dir);
         return Ok(());
     }
+    drop(cpu_dir);
 
     // 3. Fallback to legacy per-frame extraction
-    let _ = std::fs::remove_dir_all(&temp_kf_dir);
     extract_legacy(video_path, sentences, dest_dir, pb);
     Ok(())
 }

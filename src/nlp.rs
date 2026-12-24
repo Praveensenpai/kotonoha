@@ -105,8 +105,30 @@ const SUDACHI_CONFIG_JSON: &str = r#"{
 }"#;
 
 pub struct JapaneseTokenizer {
-    dict: JapaneseDictionary,
+    dict: std::sync::Arc<JapaneseDictionary>,
     normalizer: Option<std::sync::Arc<normalizer::AnimeNormalizer>>,
+}
+
+static SHARED_DICTS: std::sync::LazyLock<
+    std::sync::Mutex<
+        std::collections::HashMap<Option<PathBuf>, std::sync::Arc<JapaneseDictionary>>,
+    >,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+fn get_or_load_shared_dictionary(
+    user_dict: Option<&Path>,
+) -> Result<std::sync::Arc<JapaneseDictionary>> {
+    let key = user_dict.filter(|p| p.exists()).map(Path::to_path_buf);
+    if let Ok(cache) = SHARED_DICTS.lock() {
+        if let Some(dict) = cache.get(&key) {
+            return Ok(std::sync::Arc::clone(dict));
+        }
+    }
+    let loaded = std::sync::Arc::new(JapaneseTokenizer::load_system_dictionary(key.as_deref())?);
+    if let Ok(mut cache) = SHARED_DICTS.lock() {
+        cache.insert(key, std::sync::Arc::clone(&loaded));
+    }
+    Ok(loaded)
 }
 
 fn locate_or_migrate_system_dic(sudachi_dir: &Path, legacy_config_dir: &Path) -> Result<PathBuf> {
@@ -201,7 +223,7 @@ impl JapaneseTokenizer {
             normalizer::shared_normalizer()
         };
         Ok(Self {
-            dict: Self::load_system_dictionary(user_dict)?,
+            dict: get_or_load_shared_dictionary(user_dict)?,
             normalizer,
         })
     }
@@ -212,7 +234,7 @@ impl JapaneseTokenizer {
 
     pub fn new_without_normalizer_for_show(user_dict: Option<&Path>) -> Result<Self> {
         Ok(Self {
-            dict: Self::load_system_dictionary(user_dict)?,
+            dict: get_or_load_shared_dictionary(user_dict)?,
             normalizer: None,
         })
     }
@@ -255,7 +277,7 @@ impl JapaneseTokenizer {
     }
 
     pub fn tokenize_raw(&self, text: &str) -> Result<Vec<TokenInfo>> {
-        let tokenizer = StatelessTokenizer::new(&self.dict);
+        let tokenizer = StatelessTokenizer::new(self.dict.as_ref());
         let mut tokens = self.extract_morphemes(&tokenizer, text)?;
         self.resolve_lemma_readings(&tokenizer, &mut tokens);
         Ok(tokens)

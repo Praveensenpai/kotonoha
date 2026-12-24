@@ -125,6 +125,9 @@ impl Runner<'_> {
                 break;
             };
             self.finish_batch(range, result, cues, (&mut pending, &mut failure));
+            if failure.is_some() {
+                continue;
+            }
             // Save the result before checking quota. A pause still drains active requests.
             let refresh = schedule
                 .completed(range.1 - range.0, active.is_empty())

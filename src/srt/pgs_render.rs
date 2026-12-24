@@ -2,6 +2,8 @@ use super::pgs::{CompositionObject, ObjectBuffer, PaletteEntry};
 use std::collections::HashMap;
 
 const PADDING_PX: usize = 20;
+const MAX_PGS_DIM: usize = 4096;
+const MAX_PGS_PIXELS: usize = 1920 * 1080 * 2;
 
 pub(super) struct CueImage {
     pub width: u16,
@@ -27,6 +29,12 @@ pub(super) fn compose_cue_image(
     }
 
     let (min_x, min_y, canvas_w, canvas_h) = compute_canvas_bounds(&parts)?;
+    if canvas_w > MAX_PGS_DIM
+        || canvas_h > MAX_PGS_DIM
+        || canvas_w.saturating_mul(canvas_h) > MAX_PGS_PIXELS
+    {
+        return None;
+    }
     let mut canvas = vec![0u8; canvas_w * canvas_h];
     for (x, y, bmp) in &parts {
         blit_bitmap(&mut canvas, canvas_w, x - min_x, y - min_y, bmp);
@@ -123,6 +131,18 @@ fn apply_crop(bmp: DecodedBitmap, crop: Option<(u16, u16, u16, u16)>) -> Decoded
 pub(super) fn decode_rle_bitmap(width: u16, height: u16, rle: &[u8]) -> DecodedBitmap {
     let w = width as usize;
     let h = height as usize;
+    if w == 0
+        || h == 0
+        || w > MAX_PGS_DIM
+        || h > MAX_PGS_DIM
+        || w.saturating_mul(h) > MAX_PGS_PIXELS
+    {
+        return DecodedBitmap {
+            width: 0,
+            height: 0,
+            pixels: Vec::new(),
+        };
+    }
     let mut pixels = vec![0u8; w * h];
     let (mut x, mut y, mut i) = (0usize, 0usize, 0usize);
 

@@ -44,28 +44,34 @@ pub fn run_file_selector(
     let mut terminal = Terminal::new(backend)?;
 
     let mut state = FileSelectorState::new(title, items, multi);
+    let mut visible_height = 10;
+    let mut dirty = true;
 
     loop {
-        let mut visible_height = 10;
-        terminal.draw(|frame| {
-            visible_height = render_selector(frame, &state);
-        })?;
+        if dirty {
+            terminal.draw(|frame| {
+                visible_height = render_selector(frame, &state);
+            })?;
+            dirty = false;
+        }
 
         if !event::poll(Duration::from_millis(50))? {
             continue;
         }
 
-        let Event::Key(key) = event::read()? else {
-            continue;
-        };
-        if key.kind != KeyEventKind::Press {
-            continue;
-        }
-
-        match state.handle_key(key, visible_height) {
-            SelectorAction::Continue => {}
-            SelectorAction::Confirm => break,
-            SelectorAction::Cancel => bail!("No files selected."),
+        match event::read()? {
+            Event::Resize(_, _) => {
+                dirty = true;
+            }
+            Event::Key(key) if key.kind == KeyEventKind::Press => {
+                dirty = true;
+                match state.handle_key(key, visible_height) {
+                    SelectorAction::Continue => {}
+                    SelectorAction::Confirm => break,
+                    SelectorAction::Cancel => bail!("No files selected."),
+                }
+            }
+            _ => {}
         }
     }
 

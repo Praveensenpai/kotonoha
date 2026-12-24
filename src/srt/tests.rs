@@ -150,11 +150,15 @@ fn decode_sup_cues_parses_display_sets_and_timestamps() {
     push_pgs_segment(&mut sup, 3_500, 0x16, &pcs_clear);
     push_pgs_segment(&mut sup, 3_500, 0x80, &[]);
 
-    let cues = pgs::decode_sup_cues(&sup).expect("decode_sup_cues should succeed");
-    assert_eq!(cues.len(), 1);
-    assert_eq!(cues[0].start_ms, 1_000);
-    assert_eq!(cues[0].end_ms, 3_500);
-    assert!(cues[0].pgm_bytes.starts_with(b"P5\n"));
+    let decoded = pgs::decode_sup_cues(&sup).expect("decode_sup_cues should succeed");
+    assert_eq!(decoded.cues.len(), 1);
+    assert_eq!(decoded.cues[0].start_ms, 1_000);
+    assert_eq!(decoded.cues[0].end_ms, 3_500);
+    let bmp = decoded
+        .bitmaps
+        .get(&decoded.cues[0].bitmap_hash)
+        .expect("bitmap should be stored");
+    assert!(bmp.pgm_bytes.starts_with(b"P5\n"));
 }
 
 #[test]

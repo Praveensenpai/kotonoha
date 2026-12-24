@@ -1,6 +1,5 @@
 use anyhow::{bail, Context, Result};
 use flate2::read::GzDecoder;
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use tar::Archive;
 
@@ -93,7 +92,7 @@ pub fn ensure_normalizer_assets() -> Result<NormalizerPaths> {
     })
 }
 
-fn download_bytes(url: &str, label: &str) -> Result<Vec<u8>> {
+fn open_download_stream(url: &str, label: &str) -> Result<reqwest::blocking::Response> {
     eprintln!(" Downloading {label}...");
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(600))
@@ -105,12 +104,12 @@ fn download_bytes(url: &str, label: &str) -> Result<Vec<u8>> {
     if !resp.status().is_success() {
         bail!("Download failed ({}) for {url}", resp.status());
     }
-    Ok(resp.bytes()?.to_vec())
+    Ok(resp)
 }
 
 fn download_and_extract_model(dir: &Path) -> Result<()> {
-    let bytes = download_bytes(MODEL_TARBALL_URL, "anime normalizer model v2 (~1.3 GB)")?;
-    let decoder = GzDecoder::new(Cursor::new(bytes));
+    let resp = open_download_stream(MODEL_TARBALL_URL, "anime normalizer model v2 (~1.3 GB)")?;
+    let decoder = GzDecoder::new(resp);
     let mut archive = Archive::new(decoder);
     archive
         .unpack(dir)
@@ -123,8 +122,8 @@ fn download_and_extract_model(dir: &Path) -> Result<()> {
 }
 
 fn download_and_extract_dylib(dir: &Path) -> Result<()> {
-    let bytes = download_bytes(ORT_TARBALL_URL, "ONNX Runtime 1.31.1 (~20 MB)")?;
-    let decoder = GzDecoder::new(Cursor::new(bytes));
+    let resp = open_download_stream(ORT_TARBALL_URL, "ONNX Runtime 1.31.1 (~20 MB)")?;
+    let decoder = GzDecoder::new(resp);
     let mut archive = Archive::new(decoder);
     let tmp_path = dir.join(format!("{ORT_DYLIB_FILE}.tmp.{}", std::process::id()));
     let dst_path = dir.join(ORT_DYLIB_FILE);

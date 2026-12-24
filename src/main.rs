@@ -283,7 +283,8 @@ async fn run_explore_mode(
     http_client: &reqwest::Client,
 ) -> Result<()> {
     let user_dict_path = session::resolve_show_user_dict(http_client, sentences).await;
-    let tokenizer = nlp::JapaneseTokenizer::for_cues(sentences, user_dict_path.as_deref())?;
+    let tokenizer =
+        session::prepare_session_tokenizer(&db, sentences, user_dict_path.as_deref()).await?;
     let mut known_words = db.get_known_words().await?;
     let mut ignored_words = db.get_ignored_words().await?;
     let video_path = sentences.iter().find_map(|s| s.video_path.as_deref());
@@ -322,9 +323,9 @@ async fn main() -> Result<()> {
     let mut db = Database::open(&cfg.db_path).await?;
     let http_client = ai::build_http_client();
 
-    let anki_connected = anki::anki_connected(&cfg.anki.connect_url).await;
-    let unsynced = db.get_cards_pending_anki_sync().await.unwrap_or_default();
-    print_service_status(&cfg, anki_connected, unsynced.len());
+    let anki_connected = anki::anki_connected(&http_client, &cfg.anki.connect_url).await;
+    let unsynced_count = db.count_cards_pending_anki_sync().await.unwrap_or(0);
+    print_service_status(&cfg, anki_connected, unsynced_count);
     clean_cache_if_needed(&cfg, &db).await;
     println!();
 

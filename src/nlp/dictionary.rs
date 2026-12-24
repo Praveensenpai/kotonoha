@@ -1,6 +1,5 @@
 use anyhow::{bail, Context, Result};
 use std::fs::File;
-use std::io::Cursor;
 use std::path::Path;
 
 const SUDACHI_CORE_DICT_URL: &str =
@@ -28,26 +27,34 @@ pub fn ensure_system_dict(dict_path: &Path) -> Result<()> {
 }
 
 fn download_and_extract_dict(dict_path: &Path) -> Result<()> {
-    eprintln!(" 📥 Downloading Sudachi Japanese dictionary (~72 MB)...");
-    let response = reqwest::blocking::get(SUDACHI_CORE_DICT_URL)
+    eprintln!(" Downloading Sudachi Japanese dictionary (~72 MB)...");
+    let mut response = reqwest::blocking::get(SUDACHI_CORE_DICT_URL)
         .context("Failed to connect to Sudachi dictionary CDN")?;
-    let bytes = response
-        .bytes()
-        .context("Failed to download Sudachi dictionary archive")?;
+    if !response.status().is_success() {
+        bail!(
+            "Failed to download Sudachi dictionary ({})",
+            response.status()
+        );
+    }
 
-    let reader = Cursor::new(bytes);
+    let parent = dict_path.parent().unwrap_or_else(|| Path::new("."));
+    let mut zip_tmp =
+        tempfile::NamedTempFile::new_in(parent).context("Failed to create temp zip file")?;
+    std::io::copy(&mut response, &mut zip_tmp)
+        .context("Failed to stream Sudachi dictionary archive")?;
+    let file = zip_tmp.reopen()?;
     let mut archive =
-        zip::ZipArchive::new(reader).context("Failed to read dictionary zip archive")?;
+        zip::ZipArchive::new(file).context("Failed to read dictionary zip archive")?;
 
     let tmp_path = dict_path.with_extension(format!("tmp.{}", std::process::id()));
     for i in 0..archive.len() {
-        let mut file = archive.by_index(i)?;
-        let name = file.name().to_string();
+        let mut entry = archive.by_index(i)?;
+        let name = entry.name().to_string();
         if name.ends_with(".dic") {
             let mut out = File::create(&tmp_path)?;
-            std::io::copy(&mut file, &mut out)?;
+            std::io::copy(&mut entry, &mut out)?;
             std::fs::rename(&tmp_path, dict_path)?;
-            eprintln!(" ✔ Installed Sudachi system dictionary!");
+            eprintln!(" Installed Sudachi system dictionary!");
             return Ok(());
         }
     }

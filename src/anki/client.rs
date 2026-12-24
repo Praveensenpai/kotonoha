@@ -13,9 +13,9 @@ pub(super) fn is_valid_anki_version_response(body: &serde_json::Value) -> bool {
             .is_some_and(|value| value.as_i64().is_some())
 }
 
-pub async fn anki_connected(url: &str) -> bool {
+pub async fn anki_connected(client: &reqwest::Client, url: &str) -> bool {
     let body = serde_json::json!({"action": "version", "version": 6});
-    let Ok(resp) = reqwest::Client::new()
+    let Ok(resp) = client
         .post(url)
         .json(&body)
         .timeout(std::time::Duration::from_secs(2))

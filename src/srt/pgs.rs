@@ -15,10 +15,20 @@ const MAX_CUE_DURATION_MS: u64 = 20_000;
 pub(super) struct PgsCue {
     pub start_ms: u64,
     pub end_ms: u64,
+    pub bitmap_hash: u64,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct PgsBitmap {
     pub width: u16,
     pub height: u16,
     pub pgm_bytes: Vec<u8>,
-    pub bitmap_hash: u64,
+}
+
+#[derive(Debug)]
+pub(super) struct DecodedSup {
+    pub cues: Vec<PgsCue>,
+    pub bitmaps: HashMap<u64, PgsBitmap>,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -58,17 +68,15 @@ struct PgsDecoderState {
     current_pcs: Option<PcsData>,
     pending_cue: Option<PendingCue>,
     finished_cues: Vec<PgsCue>,
+    bitmaps: HashMap<u64, PgsBitmap>,
 }
 
 struct PendingCue {
     start_ms: u64,
-    width: u16,
-    height: u16,
-    pgm_bytes: Vec<u8>,
     bitmap_hash: u64,
 }
 
-pub(super) fn decode_sup_cues(bytes: &[u8]) -> Result<Vec<PgsCue>> {
+pub(super) fn decode_sup_cues(bytes: &[u8]) -> Result<DecodedSup> {
     if bytes.len() < SEGMENT_HEADER_LEN || bytes[0..2] != PGS_MAGIC {
         bail!("Invalid .sup file: missing Blu-ray PGS 'PG' segment header");
     }
@@ -101,14 +109,14 @@ pub(super) fn decode_sup_cues(bytes: &[u8]) -> Result<Vec<PgsCue>> {
         state.finished_cues.push(PgsCue {
             start_ms: pending.start_ms,
             end_ms: pending.start_ms + FALLBACK_EOF_DURATION_MS,
-            width: pending.width,
-            height: pending.height,
-            pgm_bytes: pending.pgm_bytes,
             bitmap_hash: pending.bitmap_hash,
         });
     }
 
-    Ok(state.finished_cues)
+    Ok(DecodedSup {
+        cues: state.finished_cues,
+        bitmaps: state.bitmaps,
+    })
 }
 
 fn handle_pcs_segment(state: &mut PgsDecoderState, pts_ms: u64, payload: &[u8]) {
@@ -240,9 +248,6 @@ fn finalize_display_set(state: &mut PgsDecoderState) {
         state.finished_cues.push(PgsCue {
             start_ms: pending.start_ms,
             end_ms,
-            width: pending.width,
-            height: pending.height,
-            pgm_bytes: pending.pgm_bytes,
             bitmap_hash: pending.bitmap_hash,
         });
     }
@@ -255,12 +260,15 @@ fn finalize_display_set(state: &mut PgsDecoderState) {
         return;
     };
     if let Some(img) = compose_cue_image(&pcs.objects, palette, &state.objects) {
-        state.pending_cue = Some(PendingCue {
-            start_ms: pcs.pts_ms,
+        let hash = img.bitmap_hash;
+        state.bitmaps.entry(hash).or_insert(PgsBitmap {
             width: img.width,
             height: img.height,
             pgm_bytes: img.pgm_bytes,
-            bitmap_hash: img.bitmap_hash,
+        });
+        state.pending_cue = Some(PendingCue {
+            start_ms: pcs.pts_ms,
+            bitmap_hash: hash,
         });
     }
 }

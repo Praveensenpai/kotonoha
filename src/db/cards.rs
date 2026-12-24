@@ -1,5 +1,7 @@
 use anyhow::Result;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
+use sea_orm::{
+    sea_query::Expr, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set,
+};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -98,8 +100,20 @@ impl Database {
             .collect())
     }
 
+    pub async fn count_cards_pending_anki_sync(&self) -> Result<usize> {
+        let count = MinedCards::find()
+            .filter(
+                mined_cards::Column::AnkiNoteId
+                    .is_null()
+                    .or(mined_cards::Column::AnkiSyncPending.eq(true)),
+            )
+            .count(&self.conn)
+            .await?;
+        Ok(count as usize)
+    }
+
     pub async fn has_mined_cards(&self) -> Result<bool> {
-        Ok(MinedCards::find().one(&self.conn).await?.is_some())
+        Ok(MinedCards::find().count(&self.conn).await? > 0)
     }
 
     pub async fn get_cards_missing_translations(&self) -> Result<Vec<MinedCard>> {
@@ -122,23 +136,32 @@ impl Database {
         english_natural: Option<&str>,
         english_literal: Option<&str>,
     ) -> Result<()> {
-        if let Some(card) = MinedCards::find_by_id(card_id).one(&self.conn).await? {
-            let mut active: mined_cards::ActiveModel = card.into();
-            active.english_natural = Set(english_natural.map(str::to_string));
-            active.english_literal = Set(english_literal.map(str::to_string));
-            active.anki_sync_pending = Set(true);
-            active.update(&self.conn).await?;
-        }
+        MinedCards::update_many()
+            .col_expr(
+                mined_cards::Column::EnglishNatural,
+                Expr::value(english_natural.map(str::to_string)),
+            )
+            .col_expr(
+                mined_cards::Column::EnglishLiteral,
+                Expr::value(english_literal.map(str::to_string)),
+            )
+            .col_expr(mined_cards::Column::AnkiSyncPending, Expr::value(true))
+            .filter(mined_cards::Column::Id.eq(card_id))
+            .exec(&self.conn)
+            .await?;
         Ok(())
     }
 
     pub async fn mark_mined_card_synced(&self, card_id: i64, anki_note_id: i64) -> Result<()> {
-        if let Some(card) = MinedCards::find_by_id(card_id).one(&self.conn).await? {
-            let mut active: mined_cards::ActiveModel = card.into();
-            active.anki_note_id = Set(Some(anki_note_id));
-            active.anki_sync_pending = Set(false);
-            active.update(&self.conn).await?;
-        }
+        MinedCards::update_many()
+            .col_expr(
+                mined_cards::Column::AnkiNoteId,
+                Expr::value(Some(anki_note_id)),
+            )
+            .col_expr(mined_cards::Column::AnkiSyncPending, Expr::value(false))
+            .filter(mined_cards::Column::Id.eq(card_id))
+            .exec(&self.conn)
+            .await?;
         Ok(())
     }
 

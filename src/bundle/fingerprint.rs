@@ -3,16 +3,29 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-/// Compute MD5 fingerprint of a subtitle file.
+/// Compute MD5 fingerprint of a subtitle file by streaming in fixed chunks.
 pub fn compute_subtitle_fingerprint(subtitle_path: &Path) -> Result<String> {
-    let content = std::fs::read(subtitle_path).with_context(|| {
+    let mut file = File::open(subtitle_path).with_context(|| {
         format!(
-            "Failed to read subtitle for fingerprinting: {}",
+            "Failed to open subtitle for fingerprinting: {}",
             subtitle_path.display()
         )
     })?;
-    let digest = md5::compute(&content);
-    Ok(format!("{:x}", digest))
+    let mut ctx = md5::Context::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf).with_context(|| {
+            format!(
+                "Failed to read subtitle for fingerprinting: {}",
+                subtitle_path.display()
+            )
+        })?;
+        if n == 0 {
+            break;
+        }
+        ctx.consume(&buf[..n]);
+    }
+    Ok(format!("{:x}", ctx.compute()))
 }
 
 /// Compute fast multi-chunk sampled fingerprint for large video files.

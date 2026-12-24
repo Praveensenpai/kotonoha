@@ -5,6 +5,7 @@ use self::context::{
     extract_dialogue_context, DEFAULT_MAX_CONTEXT_LINES, DEFAULT_MAX_DIALOGUE_GAP_MS,
 };
 use self::quality::QualityScorer;
+#[cfg(test)]
 use crate::nlp::JapaneseTokenizer;
 use crate::srt::SubtitleSentence;
 use std::collections::HashSet;
@@ -95,10 +96,12 @@ fn sort_candidates(mut candidates: Vec<CandidateSentence>) -> Vec<CandidateSente
 }
 
 pub struct MiningEngine {
+    #[cfg(test)]
     tokenizer: JapaneseTokenizer,
 }
 
 impl MiningEngine {
+    #[cfg(test)]
     pub fn new(tokenizer: JapaneseTokenizer) -> Self {
         Self { tokenizer }
     }
@@ -115,7 +118,6 @@ impl MiningEngine {
     }
 
     fn record_candidate_line(
-        &self,
         sub: &SubtitleSentence,
         tokens: &[crate::nlp::TokenInfo],
         ctx: &CandidateBuildCtx<'_>,
@@ -172,20 +174,32 @@ impl MiningEngine {
         }
     }
 
+    #[cfg(test)]
     pub fn find_candidate_buckets(
         &self,
         sentences: &[SubtitleSentence],
         known_words: &HashSet<String>,
         ignored_words: &HashSet<String>,
     ) -> CandidateBuckets {
-        let episode_word_freq = self.count_word_frequencies(sentences, known_words, ignored_words);
+        let tokenized: Vec<Vec<crate::nlp::TokenInfo>> = sentences
+            .iter()
+            .map(|sub| self.tokenizer.tokenize_cue(sub).unwrap_or_default())
+            .collect();
+        Self::find_candidate_buckets_from_tokens(sentences, &tokenized, known_words, ignored_words)
+    }
+
+    pub fn find_candidate_buckets_from_tokens(
+        sentences: &[SubtitleSentence],
+        tokenized: &[Vec<crate::nlp::TokenInfo>],
+        known_words: &HashSet<String>,
+        ignored_words: &HashSet<String>,
+    ) -> CandidateBuckets {
+        let episode_word_freq =
+            Self::count_word_frequencies_from_tokens(tokenized, known_words, ignored_words);
         let mut best_i1 = std::collections::HashMap::new();
         let mut best_single = std::collections::HashMap::new();
 
-        for (idx, sub) in sentences.iter().enumerate() {
-            let Ok(tokens) = self.tokenizer.tokenize_cue(sub) else {
-                continue;
-            };
+        for (idx, (sub, tokens)) in sentences.iter().zip(tokenized.iter()).enumerate() {
             let ctx = CandidateBuildCtx {
                 sentences,
                 idx,
@@ -193,7 +207,7 @@ impl MiningEngine {
                 ignored_words,
                 episode_word_freq: &episode_word_freq,
             };
-            self.record_candidate_line(sub, &tokens, &ctx, &mut best_i1, &mut best_single);
+            Self::record_candidate_line(sub, tokens, &ctx, &mut best_i1, &mut best_single);
         }
 
         best_single.retain(|word, _| !best_i1.contains_key(word));
@@ -203,18 +217,14 @@ impl MiningEngine {
         }
     }
 
-    fn count_word_frequencies(
-        &self,
-        sentences: &[SubtitleSentence],
+    fn count_word_frequencies_from_tokens(
+        tokenized: &[Vec<crate::nlp::TokenInfo>],
         known_words: &HashSet<String>,
         ignored_words: &HashSet<String>,
     ) -> std::collections::HashMap<String, usize> {
         let mut word_freq = std::collections::HashMap::new();
-        for sub in sentences {
-            let Ok(tokens) = self.tokenizer.tokenize_cue(sub) else {
-                continue;
-            };
-            for t in &tokens {
+        for tokens in tokenized {
+            for t in tokens {
                 let is_unknown = t.is_content_word
                     && !known_words.contains(&t.dictionary_form)
                     && !ignored_words.contains(&t.dictionary_form);

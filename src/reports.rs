@@ -1,8 +1,8 @@
 use anyhow::Result;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use std::fs::OpenOptions;
-use std::io::Write;
+use std::fs::{File, OpenOptions};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
 use crate::dict::LookupResult;
@@ -90,9 +90,10 @@ pub fn read_reports(path: &Path) -> Result<Vec<ReportEntry>> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let content = std::fs::read_to_string(path)?;
+    let reader = BufReader::new(File::open(path)?);
     let mut entries = Vec::new();
-    for line in content.lines() {
+    for line in reader.lines() {
+        let line = line?;
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -105,23 +106,28 @@ pub fn read_reports(path: &Path) -> Result<Vec<ReportEntry>> {
 }
 
 pub fn is_reported(path: &Path, video_path: &Path, cue_index: usize, target_word: &str) -> bool {
-    read_reports(path)
-        .map(|entries| {
-            entries
-                .iter()
-                .any(|entry| entry.matches_key(video_path, cue_index, target_word))
-        })
-        .unwrap_or(false)
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    let reader = BufReader::new(file);
+    for line in reader.lines().map_while(Result::ok) {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Ok(entry) = serde_json::from_str::<ReportEntry>(trimmed) {
+            if entry.matches_key(video_path, cue_index, target_word) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Appends a report entry unless the same `(video_path, cue_index, target_word)` is already saved.
 /// Returns `Ok(true)` when newly appended, or `Ok(false)` when deduplicated.
 pub fn append_report(path: &Path, entry: &ReportEntry) -> Result<bool> {
-    let existing = read_reports(path)?;
-    if existing
-        .iter()
-        .any(|row| row.matches_key(&entry.video_path, entry.cue_index, &entry.target_word))
-    {
+    if is_reported(path, &entry.video_path, entry.cue_index, &entry.target_word) {
         return Ok(false);
     }
     if let Some(parent) = path.parent() {
