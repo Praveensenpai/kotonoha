@@ -32,6 +32,13 @@ pub enum DashboardAction {
     Quit,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReportStatus {
+    Saved,
+    AlreadyReported,
+    Failed,
+}
+
 pub struct DashboardParams<'a> {
     pub card_index: usize,
     pub total_cards: usize,
@@ -47,6 +54,7 @@ pub struct DashboardParams<'a> {
     pub ai_translation_natural: Option<&'a str>,
     pub ai_translation_literal: Option<&'a str>,
     pub audio_path: Option<&'a Path>,
+    pub report_path: Option<&'a Path>,
     pub all_candidates: Vec<LookupResult>,
 }
 
@@ -54,6 +62,7 @@ struct DashboardState {
     modal: ActiveModal,
     audio_child: Option<std::process::Child>,
     audio_playing: bool,
+    report_status: Option<ReportStatus>,
 }
 
 struct TerminalGuard;
@@ -99,6 +108,7 @@ fn build_render_ctx<'a>(
         ai_translation_natural: p.ai_translation_natural,
         ai_translation_literal: p.ai_translation_literal,
         audio_playing: state.audio_playing,
+        report_status: state.report_status.as_ref(),
         modal: &state.modal,
     }
 }
@@ -110,10 +120,22 @@ pub fn run_card_dashboard(mut p: DashboardParams<'_>) -> Result<DashboardAction>
     let _guard = TerminalGuard;
 
     let mut terminal = Terminal::new(CrosstermBackend::new(stdout))?;
+    let report_status = p
+        .report_path
+        .filter(|path| {
+            crate::reports::is_reported(
+                path,
+                &p.cand.video_path,
+                p.cand.sentence.index,
+                &p.cand.target_word,
+            )
+        })
+        .map(|_| ReportStatus::AlreadyReported);
     let mut state = DashboardState {
         modal: ActiveModal::None,
         audio_child: p.audio_path.and_then(MediaExtractor::play_preview_audio),
         audio_playing: p.audio_path.is_some(),
+        report_status,
     };
 
     loop {
@@ -213,6 +235,10 @@ fn handle_main_dashboard_key(
             replay_audio(p.audio_path, state);
             None
         }
+        KeyCode::Char('b') | KeyCode::Char('B') => {
+            report_current_card(p, state);
+            None
+        }
         KeyCode::Char('c') | KeyCode::Char('C') => {
             if !p.all_candidates.is_empty() {
                 state.modal = ActiveModal::SelectCandidate {
@@ -283,6 +309,27 @@ fn handle_reading_modal_key(code: KeyCode, buffer: &mut String) -> ModalOutcome 
         KeyCode::Esc => ModalOutcome::Close,
         _ => ModalOutcome::Continue,
     }
+}
+
+fn report_current_card(p: &DashboardParams<'_>, state: &mut DashboardState) {
+    let Some(path) = p.report_path else {
+        return;
+    };
+    let entry = crate::reports::ReportEntry::from_card(
+        p.cand,
+        p.dict_info,
+        crate::reports::ReportAiMeta {
+            tokenizer_warning: p.ai_parsing_warning,
+            ai_suggestion: p.ai_suggestion,
+            ai_translation_natural: p.ai_translation_natural,
+            ai_translation_literal: p.ai_translation_literal,
+        },
+    );
+    state.report_status = Some(match crate::reports::append_report(path, &entry) {
+        Ok(true) => ReportStatus::Saved,
+        Ok(false) => ReportStatus::AlreadyReported,
+        Err(_) => ReportStatus::Failed,
+    });
 }
 
 fn replay_audio(audio_path: Option<&Path>, state: &mut DashboardState) {

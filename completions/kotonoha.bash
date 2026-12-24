@@ -24,6 +24,7 @@ _kotonoha_completions() {
         --manage-ignored
         --sync
         --queue
+        --reports
         --update
         --force
         --version
@@ -50,6 +51,13 @@ _kotonoha_completions() {
         update|--update|-u)
             if [[ "${cur}" == -* ]]; then
                 COMPREPLY=($(compgen -W "--check --dry-run --force -f --json --help -h" -- "${cur}"))
+                return 0
+            fi
+            return 0
+            ;;
+        --reports|reports)
+            if [[ "${cur}" == -* ]]; then
+                COMPREPLY=($(compgen -W "--json --clear --help -h" -- "${cur}"))
                 return 0
             fi
             return 0

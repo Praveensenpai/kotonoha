@@ -1,6 +1,7 @@
 mod backfill;
 mod pairing;
 pub mod queue;
+pub mod reports;
 pub mod update;
 pub use backfill::*;
 pub use pairing::*;
@@ -36,6 +37,7 @@ fn print_help() {
           kotonoha --backfill-translations | -T Generate missing translations for mined cards\n  \
           kotonoha --sync           | -s     Push locally mined cards to Anki\n  \
           kotonoha --queue          | -q     Review & mine queued mpv moments (Shift+Q in mpv)\n  \
+          kotonoha --reports [--json|--clear] Inspect or clear reported mining cards\n  \
           kotonoha --completions [SHELL]     Generate shell completions (bash, zsh, fish)\n  \
           kotonoha --replace-sub <KOTO> <SRT> Hot-swap subtitle inside an existing .koto bundle\n  \
           kotonoha update           | -u     Check for and install the latest release\n  \
@@ -358,6 +360,10 @@ pub async fn handle_cli_flag(arg: &str) -> Result<bool> {
             run_db_command("backfill").await?;
         }
         "--queue" | "-q" | "queue" => run_db_command("queue").await?,
+        "--reports" | "reports" => {
+            let extra_args: Vec<String> = std::env::args().skip(2).collect();
+            reports::run_reports_command(&extra_args)?;
+        }
         _ => return Ok(false),
     }
     Ok(true)

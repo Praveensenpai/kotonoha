@@ -64,6 +64,7 @@ fn test_handle_main_dashboard_keys() {
         ai_translation_natural: None,
         ai_translation_literal: None,
         audio_path: None,
+        report_path: None,
         all_candidates: Vec::new(),
     };
 
@@ -71,6 +72,7 @@ fn test_handle_main_dashboard_keys() {
         modal: ActiveModal::None,
         audio_child: None,
         audio_playing: false,
+        report_status: None,
     };
 
     // Shift+M -> Mine
@@ -125,6 +127,7 @@ fn test_modal_transitions() {
         ai_translation_natural: None,
         ai_translation_literal: None,
         audio_path: None,
+        report_path: None,
         all_candidates: cand_list,
     };
 
@@ -132,6 +135,7 @@ fn test_modal_transitions() {
         modal: ActiveModal::None,
         audio_child: None,
         audio_playing: false,
+        report_status: None,
     };
 
     // Press 'c' opens candidate modal
@@ -175,6 +179,7 @@ fn test_render_dashboard_visual_layout() {
         ai_translation_natural: Some("Natural test translation"),
         ai_translation_literal: Some("Literal test translation"),
         audio_playing: false,
+        report_status: Some(&ReportStatus::Saved),
         modal: &modal,
     };
     let output = render_to_buffer(&ctx, 120, 32);
@@ -200,6 +205,8 @@ fn test_render_dashboard_visual_layout() {
         "[N/Space]",
         "[K]",
         "[C]",
+        "[B]",
+        "[Reported]",
     ] {
         assert!(output.contains(needle), "Missing dashboard text: {needle}");
     }
@@ -228,6 +235,7 @@ fn test_render_dashboard_modal_overlays() {
         ai_translation_natural: None,
         ai_translation_literal: None,
         audio_playing: false,
+        report_status: None,
         modal: &candidate_modal,
     };
     assert!(render_to_buffer(&ctx, 100, 30).contains("Dictionary Candidates"));
@@ -240,4 +248,50 @@ fn test_render_dashboard_modal_overlays() {
         ..ctx
     };
     assert!(render_to_buffer(&ctx_edit, 100, 30).contains("Edit Reading"));
+}
+
+#[test]
+fn test_report_key_saves_without_skipping_and_deduplicates() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let report_path = dir.path().join("reports.jsonl");
+    let cand = dummy_candidate();
+    let mut dict_info = dummy_dict_info();
+    let mut p = DashboardParams {
+        card_index: 0,
+        total_cards: 10,
+        mined_count: 0,
+        known_count: 0,
+        skipped_count: 0,
+        ignored_count: 0,
+        cand: &cand,
+        dict_info: &mut dict_info,
+        ai_suggestion: Some("Suggested gloss"),
+        ai_parsing_warning: Some("Clipped fragment misparsed"),
+        is_ai_selected: true,
+        ai_translation_natural: Some("Natural"),
+        ai_translation_literal: Some("Literal"),
+        audio_path: None,
+        report_path: Some(&report_path),
+        all_candidates: Vec::new(),
+    };
+    let mut state = DashboardState {
+        modal: ActiveModal::None,
+        audio_child: None,
+        audio_playing: false,
+        report_status: None,
+    };
+
+    assert!(handle_main_dashboard_key(&mut p, &mut state, KeyCode::Char('b')).is_none());
+    assert_eq!(state.report_status, Some(ReportStatus::Saved));
+    assert!(handle_main_dashboard_key(&mut p, &mut state, KeyCode::Char('B')).is_none());
+    assert_eq!(state.report_status, Some(ReportStatus::AlreadyReported));
+
+    let entries = crate::reports::read_reports(&report_path)?;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].sentence, "テスト文");
+    assert_eq!(
+        entries[0].tokenizer_warning.as_deref(),
+        Some("Clipped fragment misparsed")
+    );
+    Ok(())
 }

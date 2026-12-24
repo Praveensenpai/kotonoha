@@ -116,6 +116,7 @@ pub async fn handle_card_interaction(mut ctx: CardActionContext<'_>) -> Result<C
     );
     let all_candidates = load_sorted_candidates(&ctx).await;
     let ai_suggestion = resolve_ai_suggestion(ctx.ai_analysis, &all_candidates);
+    let report_path = crate::reports::reports_file_path();
 
     let action = TerminalUi::run_card_dashboard(DashboardParams {
         card_index: ctx.card_idx,
@@ -132,6 +133,7 @@ pub async fn handle_card_interaction(mut ctx: CardActionContext<'_>) -> Result<C
         ai_translation_natural: ctx.ai_analysis.and_then(|r| r.english_natural.as_deref()),
         ai_translation_literal: ctx.ai_analysis.and_then(|r| r.english_literal.as_deref()),
         audio_path: audio_path.exists().then_some(audio_path.as_path()),
+        report_path: Some(report_path.as_path()),
         all_candidates,
     })?;
     apply_dashboard_action(action, &mut ctx, &media_stem, &audio_path).await

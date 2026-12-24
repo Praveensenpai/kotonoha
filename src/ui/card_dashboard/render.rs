@@ -9,6 +9,7 @@ use ratatui::{
 use super::modal::{render_candidate_modal, render_edit_reading_modal, ActiveModal};
 use super::panes::{render_footer_toolbar, render_sentence_box, render_split_panes};
 use super::theme::Theme;
+use super::ReportStatus;
 use crate::dict::LookupResult;
 use crate::miner::CandidateSentence;
 
@@ -27,6 +28,7 @@ pub struct DashboardRenderContext<'a> {
     pub ai_translation_natural: Option<&'a str>,
     pub ai_translation_literal: Option<&'a str>,
     pub audio_playing: bool,
+    pub report_status: Option<&'a ReportStatus>,
     pub modal: &'a ActiveModal,
 }
 

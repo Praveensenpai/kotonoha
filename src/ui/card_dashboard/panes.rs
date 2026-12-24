@@ -8,6 +8,7 @@ use ratatui::{
 
 use super::render::DashboardRenderContext;
 use super::theme::Theme;
+use super::ReportStatus;
 use crate::miner::CandidateSentence;
 use crate::ui::helpers::format_timestamp;
 
@@ -76,6 +77,18 @@ fn build_sentence_meta_spans(ctx: &DashboardRenderContext<'_>) -> Vec<Span<'stat
             Style::default()
                 .fg(Theme::CYAN)
                 .add_modifier(Modifier::BOLD),
+        ));
+    }
+
+    if let Some(status) = ctx.report_status {
+        let (label, color) = match status {
+            ReportStatus::Saved => (" [Reported] ", Theme::GREEN),
+            ReportStatus::AlreadyReported => (" [Already Reported] ", Theme::YELLOW),
+            ReportStatus::Failed => (" [Report Failed] ", Theme::RED),
+        };
+        spans.push(Span::styled(
+            label,
+            Style::default().fg(color).add_modifier(Modifier::BOLD),
         ));
     }
 
@@ -314,13 +327,14 @@ fn render_dict_pane(f: &mut Frame<'_>, area: Rect, ctx: &DashboardRenderContext<
 }
 
 const TOOLBAR_ITEMS: &[(&str, &str, &str, &str, ratatui::style::Color)] = &[
-    (" [M] ", " [M] ", "Mine   ", "Mine  ", Theme::GREEN),
-    (" [N/Space] ", " [N] ", "Skip   ", "Skip  ", Theme::YELLOW),
-    (" [K] ", " [K] ", "Known   ", "Known  ", Theme::CYAN),
-    (" [R] ", " [R] ", "Audio   ", "Audio  ", Theme::PINK),
-    (" [C] ", " [C] ", "Candidate   ", "Dict  ", Theme::LAVENDER),
-    (" [F] ", " [F] ", "Furigana   ", "Furi  ", Theme::LAVENDER),
-    (" [I] ", " [I] ", "Ignore   ", "Ignore  ", Theme::RED),
+    (" [M] ", " [M] ", "Mine  ", "Mine ", Theme::GREEN),
+    (" [N/Space] ", " [N] ", "Skip  ", "Skip ", Theme::YELLOW),
+    (" [K] ", " [K] ", "Known  ", "Known ", Theme::CYAN),
+    (" [R] ", " [R] ", "Audio  ", "Audio ", Theme::PINK),
+    (" [C] ", " [C] ", "Candidate  ", "Dict ", Theme::LAVENDER),
+    (" [F] ", " [F] ", "Furigana  ", "Furi ", Theme::LAVENDER),
+    (" [B] ", " [B] ", "Report  ", "Rpt ", Theme::YELLOW),
+    (" [I] ", " [I] ", "Ignore  ", "Ignore ", Theme::RED),
     (" [Q] ", " [Q] ", "Quit", "Quit", Theme::SUBTEXT),
 ];
 
@@ -345,7 +359,7 @@ fn build_toolbar_line(compact: bool) -> Line<'static> {
 }
 
 pub fn render_footer_toolbar(f: &mut Frame<'_>, area: Rect) {
-    let p = Paragraph::new(build_toolbar_line(area.width < 115))
+    let p = Paragraph::new(build_toolbar_line(area.width < 118))
         .alignment(ratatui::layout::Alignment::Center)
         .block(
             Block::default()

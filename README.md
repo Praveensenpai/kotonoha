@@ -170,6 +170,7 @@ Fully reviewed episodes bypass the T5 cleanup model when mining.
 | `N` / `Space` | Skip sentence |
 | `K` | Mark word as already known |
 | `R` | Replay audio clip |
+| `B` | Report card to `~/.local/share/kotonoha/reports.jsonl` (stays on card) |
 | `I` | Ignore word or name |
 | `Q` | Quit session |
 
@@ -231,6 +232,7 @@ kotonoha --queue
 | `kotonoha --bundles` | View and manage saved `.koto` bundles |
 | `kotonoha --clean-bundled` | Remove original videos after bundling |
 | `kotonoha --queue` | Review moments saved from `mpv` |
+| `kotonoha --reports [--json \| --clear]` | Inspect or clear reported mining cards |
 | `kotonoha --sync` | Push new or updated cards to Anki with live progress |
 | `kotonoha --config` | Edit Anki, storage, and AI settings |
 | `kotonoha --manage-known` | Manage your known words list |

@@ -274,6 +274,14 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_queue_command (cfg : & AppConfig , db : & mut Database , http_client : reqwest :: Client ,) -> Result < () >
   ```
 
+### `src/commands/reports.rs` (Role: general, Lines: 139)
+- **Responsibility**: Core general logic in src/commands/reports.rs
+- **Imports**: use anyhow :: Result , use console :: style , use std :: path :: Path , use crate :: reports :: { clear_reports , read_reports , reports_file_path , ReportEntry } , use crate :: ui :: helpers :: format_timestamp 
+- **Public Functions & Signatures**:
+  ```rust
+  fn run_reports_command (args : & [String]) -> Result < () >
+  ```
+
 ### `src/commands/update/auto_check.rs` (Role: general, Lines: 169)
 - **Responsibility**: Core general logic in src/commands/update/auto_check.rs
 - **Imports**: use console :: style , use inquire :: Confirm , use serde :: { Deserialize , Serialize } , use std :: io :: IsTerminal , use std :: os :: unix :: process :: CommandExt , use std :: path :: { Path , PathBuf } , use std :: time :: { Duration , SystemTime , UNIX_EPOCH } , use super :: { fetch_latest_release , install_release_into_target , is_outdated , resolve_target_binary_path , CURRENT_VERSION , LATEST_RELEASE_API , } 
@@ -330,7 +338,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_update_command (args : & [String]) -> Result < () >
   ```
 
-### `src/commands.rs` (Role: general, Lines: 364)
+### `src/commands.rs` (Role: general, Lines: 370)
 - **Responsibility**: Core general logic in src/commands.rs
 - **Imports**: pub use backfill :: * , pub use pairing :: * , use anyhow :: Result , use console :: style , use std :: path :: { Path , PathBuf } , use crate :: anki , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: parse_subtitle , use crate :: ui :: TerminalUi 
 - **Public Functions & Signatures**:
@@ -629,7 +637,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub struct LookupResult
   ```
 
-### `src/main.rs` (Role: general, Lines: 368)
+### `src/main.rs` (Role: general, Lines: 369)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use anyhow :: Result , use config :: AppConfig , use console :: style , use db :: Database , use dict :: DictionaryService , use srt :: parse_subtitle , use std :: path :: { Path , PathBuf } , use ui :: TerminalUi 
 
@@ -974,6 +982,28 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn remove_entries (path : & Path , indices_to_remove : & [usize]) -> Result < () >
   ```
 
+### `src/reports/tests.rs` (Role: general, Lines: 120)
+- **Responsibility**: Core general logic in src/reports/tests.rs
+- **Imports**: use super :: * , use crate :: srt :: SubtitleSentence 
+
+### `src/reports.rs` (Role: general, Lines: 144)
+- **Responsibility**: Core general logic in src/reports.rs
+- **Imports**: use anyhow :: Result , use chrono :: Utc , use serde :: { Deserialize , Serialize } , use std :: fs :: OpenOptions , use std :: io :: Write , use std :: path :: { Path , PathBuf } , use crate :: dict :: LookupResult , use crate :: miner :: CandidateSentence , use crate :: preparation :: Decision 
+- **Types & Enums**:
+  ```rust
+  pub struct ReportEntry
+  pub struct ReportAiMeta
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn from_card (cand : & CandidateSentence , dict_info : & LookupResult , meta : ReportAiMeta < '_ > ,) -> Self
+  fn reports_file_path () -> PathBuf
+  fn read_reports (path : & Path) -> Result < Vec < ReportEntry > >
+  fn is_reported (path : & Path , video_path : & Path , cue_index : usize , target_word : & str) -> bool
+  fn append_report (path : & Path , entry : & ReportEntry) -> Result < bool >
+  fn clear_reports (path : & Path) -> Result < usize >
+  ```
+
 ### `src/session/ai_batch/tests.rs` (Role: general, Lines: 266)
 - **Responsibility**: Core general logic in src/session/ai_batch/tests.rs
 - **Imports**: use std :: path :: PathBuf , use std :: sync :: Arc , use std :: time :: { Duration , Instant } , use super :: { collect_ai_results , finalize_or_abort_prefetched , prepare_ai_batch_background , waiter :: { classify_wait_key , WaitKeyAction } , AiBatchPreparation , AiCollectOutcome , } , use crate :: ai :: { AiAnalysisResult , BatchAnalysisOutcome } , use crate :: config :: AppConfig , use crate :: db :: { Database , GetCachedAiParams } , use crate :: miner :: CandidateSentence , use crate :: srt :: SubtitleSentence , use crossterm :: event :: { KeyCode , KeyModifiers } 
@@ -1002,7 +1032,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn collect_ai_results (prep : AiBatchPreparation , candidates : & [CandidateSentence] , cfg : & mut AppConfig , db : & Database ,) -> AiCollectOutcome
   ```
 
-### `src/session/card_actions.rs` (Role: general, Lines: 193)
+### `src/session/card_actions.rs` (Role: general, Lines: 195)
 - **Responsibility**: Core general logic in src/session/card_actions.rs
 - **Imports**: use anyhow :: Result , use std :: path :: Path , use std :: sync :: Arc , use crate :: ai :: AiAnalysisResult , use crate :: config :: AppConfig , use crate :: db :: { Database , SaveMinedCardParams } , use crate :: dict :: { self , DictionaryService , LookupLimits , LookupResult } , use crate :: media :: MediaExtractor , use crate :: miner :: CandidateSentence , use crate :: ui :: card_dashboard :: { DashboardAction , DashboardParams } , use crate :: ui :: TerminalUi 
 - **Types & Enums**:
@@ -1125,9 +1155,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn render_edit_reading_modal (f : & mut Frame < '_ > , area : Rect , buffer : & str)
   ```
 
-### `src/ui/card_dashboard/panes.rs` (Role: tui, Lines: 356)
+### `src/ui/card_dashboard/panes.rs` (Role: tui, Lines: 370)
 - **Responsibility**: Core tui logic in src/ui/card_dashboard/panes.rs
-- **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , Borders , Paragraph , Wrap } , Frame , } , use super :: render :: DashboardRenderContext , use super :: theme :: Theme , use crate :: miner :: CandidateSentence , use crate :: ui :: helpers :: format_timestamp 
+- **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , Borders , Paragraph , Wrap } , Frame , } , use super :: render :: DashboardRenderContext , use super :: theme :: Theme , use super :: ReportStatus , use crate :: miner :: CandidateSentence , use crate :: ui :: helpers :: format_timestamp 
 - **Public Functions & Signatures**:
   ```rust
   fn render_sentence_box (f : & mut Frame < '_ > , area : Rect , ctx : & DashboardRenderContext < '_ >)
@@ -1136,9 +1166,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn render_footer_toolbar (f : & mut Frame < '_ > , area : Rect)
   ```
 
-### `src/ui/card_dashboard/render.rs` (Role: tui, Lines: 158)
+### `src/ui/card_dashboard/render.rs` (Role: tui, Lines: 160)
 - **Responsibility**: Core tui logic in src/ui/card_dashboard/render.rs
-- **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , Borders , Paragraph } , Frame , } , use super :: modal :: { render_candidate_modal , render_edit_reading_modal , ActiveModal } , use super :: panes :: { render_footer_toolbar , render_sentence_box , render_split_panes } , use super :: theme :: Theme , use crate :: dict :: LookupResult , use crate :: miner :: CandidateSentence 
+- **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , Borders , Paragraph } , Frame , } , use super :: modal :: { render_candidate_modal , render_edit_reading_modal , ActiveModal } , use super :: panes :: { render_footer_toolbar , render_sentence_box , render_split_panes } , use super :: theme :: Theme , use super :: ReportStatus , use crate :: dict :: LookupResult , use crate :: miner :: CandidateSentence 
 - **Types & Enums**:
   ```rust
   pub struct DashboardRenderContext
@@ -1148,7 +1178,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn render_dashboard (f : & mut Frame < '_ > , ctx : & DashboardRenderContext < '_ >)
   ```
 
-### `src/ui/card_dashboard/tests.rs` (Role: tui, Lines: 243)
+### `src/ui/card_dashboard/tests.rs` (Role: tui, Lines: 297)
 - **Responsibility**: Core tui logic in src/ui/card_dashboard/tests.rs
 - **Imports**: use super :: * , use crate :: srt :: SubtitleSentence , use std :: path :: PathBuf 
 
@@ -1160,12 +1190,13 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub struct Theme
   ```
 
-### `src/ui/card_dashboard.rs` (Role: tui, Lines: 296)
+### `src/ui/card_dashboard.rs` (Role: tui, Lines: 343)
 - **Responsibility**: Core tui logic in src/ui/card_dashboard.rs
 - **Imports**: use anyhow :: Result , use crossterm :: { event :: { self , Event , KeyCode , KeyEventKind , KeyModifiers } , execute , terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen } , } , use ratatui :: { backend :: CrosstermBackend , Terminal } , use std :: io , use std :: path :: Path , use std :: time :: Duration , use crate :: dict :: LookupResult , use crate :: media :: MediaExtractor , use crate :: miner :: CandidateSentence , use modal :: ActiveModal , use render :: { render_dashboard , DashboardRenderContext } 
 - **Types & Enums**:
   ```rust
   pub enum DashboardAction
+  pub enum ReportStatus
   pub struct DashboardParams
   ```
 - **Public Functions & Signatures**:

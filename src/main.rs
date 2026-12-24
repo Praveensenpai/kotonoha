@@ -10,6 +10,7 @@ mod miner;
 mod nlp;
 mod preparation;
 mod queue;
+mod reports;
 mod session;
 mod srt;
 mod ui;
