@@ -1,8 +1,12 @@
 use anyhow::Result;
 use console::style;
-use inquire::{Confirm, MultiSelect, Select};
 use std::path::{Path, PathBuf};
 
+use super::kit::{
+    run_confirm, run_multi_select, run_select, ConfirmSpec, MultiSelectItem, MultiSelectSpec,
+    SelectItem, SelectSpec,
+};
+use super::theme::Theme;
 use super::TerminalUi;
 use crate::bundle::{
     delete_bundle_archive, delete_source_media_files, format_size,
@@ -13,35 +17,46 @@ use crate::db::Database;
 impl TerminalUi {
     pub async fn manage_bundles_interactive(db: &Database) -> Result<()> {
         loop {
-            println!("\n{}", style("📦 Kotonoha Bundle Manager").bold().magenta());
-            println!("{}", style("═".repeat(50)).dim());
-
-            let options = vec![
-                "1. 📋 List All Recorded Bundles",
-                "2. 🧹 Clean / Remove Original Source Files (Reclaim Disk Space)",
-                "3. 🗑️ Delete .koto Bundles",
-                "4. 🔄 Prune Missing Bundles from Database",
-                "5. 🔙 Back / Exit",
+            let records = db.get_all_bundled_media().await?;
+            let missing = records
+                .iter()
+                .filter(|r| !Path::new(&r.bundle_path).exists())
+                .count();
+            let subtitle = format!("{} recorded bundle(s) · {missing} missing", records.len());
+            let items = vec![
+                SelectItem::simple("List All Recorded Bundles")
+                    .with_badge(format!("{}", records.len()), Theme::CYAN)
+                    .with_detail("Inspect sizes, source status, and screenshots."),
+                SelectItem::simple("Clean Original Source Files")
+                    .with_badge("reclaim", Theme::YELLOW)
+                    .with_detail("Move original video/sub files already saved in .koto to trash."),
+                SelectItem::simple("Delete .koto Bundles")
+                    .with_badge("trash", Theme::RED)
+                    .with_detail("Select one or more .koto archives to move to trash."),
+                SelectItem::simple("Prune Missing Bundle Records")
+                    .with_badge(
+                        format!("{missing}"),
+                        if missing > 0 {
+                            Theme::YELLOW
+                        } else {
+                            Theme::MUTED
+                        },
+                    )
+                    .with_detail("Remove stale database rows whose .koto files no longer exist."),
+                SelectItem::simple("Back").with_detail("Return to Home Hub or shell."),
             ];
-
-            let choice = match Select::new("Choose an action:", options).prompt() {
-                Ok(c) => c,
-                Err(_) => return Ok(()),
+            let spec = SelectSpec {
+                title: "Bundle Manager",
+                subtitle: &subtitle,
+                help: "Esc goes back.",
+                items: &items,
+                default_idx: 0,
             };
-
-            match choice {
-                c if c.starts_with("1.") => {
-                    Self::list_bundles_view(db).await?;
-                }
-                c if c.starts_with("2.") => {
-                    Self::clean_bundled_sources_interactive(db).await?;
-                }
-                c if c.starts_with("3.") => {
-                    Self::delete_bundles_interactive(db).await?;
-                }
-                c if c.starts_with("4.") => {
-                    Self::prune_bundles_interactive(db).await?;
-                }
+            match run_select(&spec)? {
+                Some(0) => Self::list_bundles_view(db).await?,
+                Some(1) => Self::clean_bundled_sources_interactive(db).await?,
+                Some(2) => Self::delete_bundles_interactive(db).await?,
+                Some(3) => Self::prune_bundles_interactive(db).await?,
                 _ => return Ok(()),
             }
         }
@@ -56,246 +71,193 @@ impl TerminalUi {
                 .is_some_and(|f| bundle_dir.join(f).exists())
     }
 
-    fn print_bundle_record(idx: usize, r: &crate::db::entities::bundled_media::Model) {
+    fn build_bundle_detail(r: &crate::db::entities::bundled_media::Model) -> String {
         let bundle_path = PathBuf::from(&r.bundle_path);
-        let exists = bundle_path.exists();
-        let size_str = if exists {
-            std::fs::metadata(&bundle_path)
-                .map(|m| format_size(m.len()))
-                .unwrap_or_else(|_| "Unknown size".to_string())
-        } else {
-            style("MISSING FROM DISK").red().to_string()
-        };
-        let status_badge = if exists {
-            style("✔ OK").green()
-        } else {
-            style("✖ NOT FOUND").red()
-        };
-        println!(
-            "{}. {} [{}] ({})",
-            idx + 1,
-            style(&r.bundle_path).bold(),
-            status_badge,
-            size_str
-        );
         let bundle_dir = bundle_path.parent().unwrap_or_else(|| Path::new("."));
-        let label = |flag: bool| {
-            if flag {
-                style("(on disk)").yellow()
-            } else {
-                style("(cleaned/missing)").dim()
-            }
+        let vid = if Self::source_exists(bundle_dir, &r.source_video) {
+            "source on disk"
+        } else {
+            "source cleaned"
         };
-        println!(
-            "   📹 Source Video: {} {}",
-            style(&r.source_video).dim(),
-            label(Self::source_exists(bundle_dir, &r.source_video))
-        );
-        println!(
-            "   📝 Source Sub:   {} {}",
-            style(&r.source_subtitle).dim(),
-            label(Self::source_exists(bundle_dir, &r.source_subtitle))
-        );
-        if let Ok(manifest) = read_bundle_manifest(&bundle_path) {
-            let shots = if manifest.has_screenshots {
-                style("Yes").green()
-            } else {
-                style("No").dim()
-            };
-            println!(
-                "   📊 Sentences: {} | Screenshots: {}",
-                style(manifest.sentence_count).cyan(),
-                shots
-            );
-        }
-        println!("   🕒 Created At:   {}", style(&r.created_at).dim());
-        println!("{}", style("─".repeat(80)).dim());
+        let meta = read_bundle_manifest(&bundle_path)
+            .map(|m| {
+                format!(
+                    "{} lines · screenshots: {}",
+                    m.sentence_count,
+                    if m.has_screenshots { "yes" } else { "no" }
+                )
+            })
+            .unwrap_or_else(|_| "manifest unreadable".to_string());
+        format!("{vid} · {meta} · {}", r.created_at)
     }
 
     pub async fn list_bundles_view(db: &Database) -> Result<()> {
         let mut records = db.get_all_bundled_media().await?;
         if records.is_empty() {
-            println!(
-                "\n{}",
-                style("ℹ No bundles recorded in the database yet.").yellow()
-            );
+            println!(" No bundles recorded in the database yet.");
             return Ok(());
         }
         records.sort_by(|a, b| super::natural_cmp(&a.bundle_path, &b.bundle_path));
-        println!(
-            "\n{}",
-            style(format!("📋 Recorded Bundles ({})", records.len()))
-                .bold()
-                .cyan()
+        let items: Vec<SelectItem> = records
+            .iter()
+            .map(|r| {
+                let p = Path::new(&r.bundle_path);
+                let name = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&r.bundle_path);
+                let (badge, color) = if p.exists() {
+                    let size = std::fs::metadata(p)
+                        .map(|m| format_size(m.len()))
+                        .unwrap_or_else(|_| "?".to_string());
+                    (size, Theme::GREEN)
+                } else {
+                    ("MISSING".to_string(), Theme::RED)
+                };
+                SelectItem::simple(name)
+                    .with_badge(badge, color)
+                    .with_detail(Self::build_bundle_detail(r))
+            })
+            .collect();
+        let subtitle = format!(
+            "{} recorded archive(s) — Enter or Esc to go back",
+            records.len()
         );
-        println!("{}", style("─".repeat(80)).dim());
-        for (idx, r) in records.iter().enumerate() {
-            Self::print_bundle_record(idx, r);
-        }
+        let spec = SelectSpec {
+            title: "Recorded Bundles",
+            subtitle: &subtitle,
+            help: "Arrow keys inspect bundle details.",
+            items: &items,
+            default_idx: 0,
+        };
+        let _ = run_select(&spec)?;
         Ok(())
-    }
-
-    fn prompt_cleanup_selection(
-        cleanup_items: Vec<crate::bundle::BundledSourceCleanupItem>,
-    ) -> Vec<crate::bundle::BundledSourceCleanupItem> {
-        struct DisplayWrapper(crate::bundle::BundledSourceCleanupItem);
-        impl std::fmt::Display for DisplayWrapper {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                write!(f, "{}", self.0.display_name())
-            }
-        }
-        let display_items: Vec<DisplayWrapper> =
-            cleanup_items.into_iter().map(DisplayWrapper).collect();
-        match MultiSelect::new(
-            "Select source files to delete (Space to tick/untick, Enter to proceed):",
-            display_items,
-        )
-        .with_formatter(&|opts| format!("{} item(s) selected", opts.len()))
-        .prompt()
-        {
-            Ok(selected) => selected.into_iter().map(|w| w.0).collect(),
-            Err(_) => {
-                println!("Deletion cancelled.");
-                Vec::new()
-            }
-        }
     }
 
     pub async fn clean_bundled_sources_interactive(db: &Database) -> Result<()> {
         let cleanup_items = get_bundled_items_with_existing_sources(db).await?;
         if cleanup_items.is_empty() {
-            println!(
-                "\n{}",
-                style("✔ No original source files to clean (all source files are already removed or missing).")
-                    .green()
-            );
+            let _ = run_confirm(&ConfirmSpec {
+                title: "Clean Source Files",
+                message: "No original source files remain on disk to clean.",
+                default_yes: true,
+            })?;
             return Ok(());
         }
-        println!(
-            "\n{}\n{}\n{}\n",
-            style("🧹 Clean Original Source Files (Reclaim Space)")
-                .bold()
-                .yellow(),
-            style("The following source videos and subtitles are safely bundled into standalone .koto files.").dim(),
-            style("You can safely delete the original video/sub files because .koto has all required audio/subs.").dim()
+        let mut items: Vec<MultiSelectItem> = cleanup_items
+            .iter()
+            .map(|it| {
+                MultiSelectItem::new(
+                    it.display_name(),
+                    format_size(it.total_source_size()),
+                    Theme::YELLOW,
+                )
+            })
+            .collect();
+        let mut spec = MultiSelectSpec {
+            title: "Clean Original Source Files",
+            subtitle: "Check bundled episodes whose original video/sub should move to trash",
+            items: &mut items,
+        };
+        let Some(indices) = run_multi_select(&mut spec)? else {
+            return Ok(());
+        };
+        let chosen: Vec<_> = indices
+            .into_iter()
+            .filter_map(|i| cleanup_items.get(i).cloned())
+            .collect();
+        if chosen.is_empty() {
+            return Ok(());
+        }
+        let total_size: u64 = chosen.iter().map(|i| i.total_source_size()).sum();
+        let msg = format!(
+            "Move original source files for {} item(s) to trash (frees ~{})?",
+            chosen.len(),
+            format_size(total_size)
         );
-        let chosen_items = Self::prompt_cleanup_selection(cleanup_items);
-        if chosen_items.is_empty() {
-            println!("No files selected for deletion.");
+        if !run_confirm(&ConfirmSpec {
+            title: "Confirm Source Cleanup",
+            message: &msg,
+            default_yes: false,
+        })? {
             return Ok(());
         }
-        let total_size: u64 = chosen_items.iter().map(|i| i.total_source_size()).sum();
+        let freed = delete_source_media_files(&chosen)?;
         println!(
-            "\n⚠️  {} items selected. You will free approx {}.",
-            style(chosen_items.len()).bold().red(),
-            style(format_size(total_size)).bold().green()
-        );
-        let confirm = Confirm::new(
-            "Are you sure you want to move these original source files to the trash bin?",
-        )
-        .with_default(false)
-        .prompt()?;
-        if !confirm {
-            println!("Operation aborted.");
-            return Ok(());
-        }
-        let freed = delete_source_media_files(&chosen_items)?;
-        println!(
-            "{}",
+            " {}",
             style(format!(
-                "✔ Successfully moved source files to trash! Freed {}.",
+                "Moved source files to trash (freed {}).",
                 format_size(freed)
             ))
-            .bold()
             .green()
         );
         Ok(())
     }
 
-    fn prompt_bundle_deletion(
-        records: Vec<crate::db::entities::bundled_media::Model>,
-    ) -> Vec<PathBuf> {
-        struct BundleRecordWrapper(crate::db::entities::bundled_media::Model);
-        impl std::fmt::Display for BundleRecordWrapper {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                let p = Path::new(&self.0.bundle_path);
-                let name = p
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(&self.0.bundle_path);
-                let size = if p.exists() {
-                    std::fs::metadata(p)
-                        .map(|m| format!(" [{}]", format_size(m.len())))
-                        .unwrap_or_default()
-                } else {
-                    " [MISSING]".to_string()
-                };
-                write!(f, "{name}{size}")
-            }
-        }
-        let display_records: Vec<BundleRecordWrapper> =
-            records.into_iter().map(BundleRecordWrapper).collect();
-        MultiSelect::new(
-            "Select .koto bundles to move to trash (Space to tick, Enter to confirm):",
-            display_records,
-        )
-        .with_formatter(&|opts| format!("{} bundle(s) selected", opts.len()))
-        .prompt()
-        .map(|s| {
-            s.into_iter()
-                .map(|w| PathBuf::from(w.0.bundle_path))
-                .collect()
-        })
-        .unwrap_or_default()
-    }
-
     pub async fn delete_bundles_interactive(db: &Database) -> Result<()> {
         let mut records = db.get_all_bundled_media().await?;
         if records.is_empty() {
-            println!("\n{}", style("ℹ No bundles to delete.").yellow());
             return Ok(());
         }
         records.sort_by(|a, b| super::natural_cmp(&a.bundle_path, &b.bundle_path));
-        let selected = Self::prompt_bundle_deletion(records);
-        if selected.is_empty() {
-            println!("No bundles selected.");
+        let mut items: Vec<MultiSelectItem> = records
+            .iter()
+            .map(|r| {
+                let p = Path::new(&r.bundle_path);
+                let name = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&r.bundle_path);
+                let (meta, color) = if p.exists() {
+                    let s = std::fs::metadata(p)
+                        .map(|m| format_size(m.len()))
+                        .unwrap_or_default();
+                    (s, Theme::CYAN)
+                } else {
+                    ("MISSING".to_string(), Theme::RED)
+                };
+                MultiSelectItem::new(name, meta, color)
+            })
+            .collect();
+        let mut spec = MultiSelectSpec {
+            title: "Delete .koto Bundles",
+            subtitle: "Check bundles to move to trash",
+            items: &mut items,
+        };
+        let Some(indices) = run_multi_select(&mut spec)? else {
+            return Ok(());
+        };
+        if indices.is_empty() {
             return Ok(());
         }
-        let confirm = Confirm::new(&format!(
-            "Are you sure you want to move {} bundle(s) to the trash bin?",
-            selected.len()
-        ))
-        .with_default(false)
-        .prompt()?;
-        if !confirm {
+        let msg = format!("Move {} .koto bundle(s) to trash?", indices.len());
+        if !run_confirm(&ConfirmSpec {
+            title: "Confirm Bundle Deletion",
+            message: &msg,
+            default_yes: false,
+        })? {
             return Ok(());
         }
-        for path in selected {
-            delete_bundle_archive(&path, Some(db)).await?;
-            println!(" 🗑️ Moved to trash: {}", path.display());
+        for i in indices {
+            if let Some(r) = records.get(i) {
+                delete_bundle_archive(Path::new(&r.bundle_path), Some(db)).await?;
+            }
         }
-        println!("{}", style("✔ Selected bundles moved to trash.").green());
         Ok(())
     }
 
     pub async fn prune_bundles_interactive(db: &Database) -> Result<()> {
         let pruned = db.prune_missing_bundles().await?;
-        if pruned > 0 {
-            println!(
-                "{}",
-                style(format!(
-                    "✔ Pruned {} missing bundle records from the database.",
-                    pruned
-                ))
-                .bold()
-                .green()
-            );
+        let msg = if pruned > 0 {
+            format!("Pruned {pruned} missing bundle record(s) from the database.")
         } else {
-            println!(
-                "{}",
-                style("✔ All database bundle records are up to date with disk.").green()
-            );
-        }
+            "All database bundle records are up to date with disk.".to_string()
+        };
+        let _ = run_confirm(&ConfirmSpec {
+            title: "Prune Bundles",
+            message: &msg,
+            default_yes: true,
+        })?;
         Ok(())
     }
 }

@@ -1,189 +1,107 @@
 use anyhow::Result;
-use inquire::MultiSelect;
 
 use super::helpers::format_word_with_reading;
+use super::kit::{run_multi_select, MultiSelectItem, MultiSelectSpec};
+use super::theme::Theme;
 
-pub fn bootstrap_known_words(vocab_items: &[(String, usize, String)]) -> Result<Vec<String>> {
+fn select_vocab_words(
+    title: &str,
+    subtitle: &str,
+    vocab_items: &[(String, usize, String)],
+) -> Result<Vec<String>> {
     if vocab_items.is_empty() {
         return Ok(Vec::new());
     }
-
-    let options: Vec<String> = vocab_items
+    let mut items: Vec<MultiSelectItem> = vocab_items
         .iter()
-        .enumerate()
-        .map(|(idx, (word, count, reading))| {
+        .map(|(word, count, reading)| {
             let has_kanji = word.chars().any(|c| matches!(c, '\u{4E00}'..='\u{9FFF}'));
-            if has_kanji && word != reading && !reading.is_empty() {
-                format!(
-                    "#{:02}  {} ({}) — {} occurrences",
-                    idx + 1,
-                    word,
-                    reading,
-                    count
-                )
+            let label = if has_kanji && word != reading && !reading.is_empty() {
+                format!("{word} ({reading})")
             } else {
-                format!("#{:02}  {} — {} occurrences", idx + 1, word, count)
-            }
+                word.clone()
+            };
+            MultiSelectItem::new(label, format!("{count}x"), Theme::CYAN)
         })
         .collect();
+    let mut spec = MultiSelectSpec {
+        title,
+        subtitle,
+        items: &mut items,
+    };
+    let Some(indices) = run_multi_select(&mut spec)? else {
+        return Ok(Vec::new());
+    };
+    Ok(indices
+        .into_iter()
+        .filter_map(|i| vocab_items.get(i).map(|(w, _, _)| w.clone()))
+        .collect())
+}
 
-    let prompt_msg = format!(
-        "Select words you ALREADY KNOW (Top {} frequent words — Space to toggle, Enter to confirm, type to filter):",
-        vocab_items.len()
-    );
-
-    let selected_indices = MultiSelect::new(&prompt_msg, options)
-        .with_page_size(18)
-        .prompt()?;
-
-    let mut checked_words = Vec::new();
-    for item in selected_indices {
-        let Some(index) = item
-            .split_whitespace()
-            .next()
-            .and_then(|rank| rank.strip_prefix('#'))
-            .and_then(|rank| rank.parse::<usize>().ok())
-            .and_then(|rank| rank.checked_sub(1))
-        else {
-            continue;
-        };
-        if let Some((word, _, _)) = vocab_items.get(index) {
-            checked_words.push(word.clone());
-        }
+fn manage_word_list(
+    title: &str,
+    subtitle: &str,
+    empty_msg: &str,
+    words: &[(String, String)],
+) -> Result<Vec<String>> {
+    if words.is_empty() {
+        println!(" {empty_msg}");
+        return Ok(Vec::new());
     }
+    let mut items: Vec<MultiSelectItem> = words
+        .iter()
+        .map(|(w, r)| MultiSelectItem::new(format_word_with_reading(w, r), "", Theme::SUBTEXT))
+        .collect();
+    let mut spec = MultiSelectSpec {
+        title,
+        subtitle,
+        items: &mut items,
+    };
+    let Some(indices) = run_multi_select(&mut spec)? else {
+        return Ok(Vec::new());
+    };
+    Ok(indices
+        .into_iter()
+        .filter_map(|i| words.get(i).map(|(w, _)| w.clone()))
+        .collect())
+}
 
-    Ok(checked_words)
+pub fn bootstrap_known_words(vocab_items: &[(String, usize, String)]) -> Result<Vec<String>> {
+    let sub = format!("Select words you already know (top {})", vocab_items.len());
+    select_vocab_words("Bootstrap Known Words", &sub, vocab_items)
 }
 
 pub fn bootstrap_ignored_names(vocab_items: &[(String, usize, String)]) -> Result<Vec<String>> {
-    if vocab_items.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let options: Vec<String> = vocab_items
-        .iter()
-        .enumerate()
-        .map(|(idx, (word, count, reading))| {
-            let has_kanji = word.chars().any(|c| matches!(c, '\u{4E00}'..='\u{9FFF}'));
-            if has_kanji && word != reading && !reading.is_empty() {
-                format!(
-                    "#{:02}  {} ({}) — {} occurrences",
-                    idx + 1,
-                    word,
-                    reading,
-                    count
-                )
-            } else {
-                format!("#{:02}  {} — {} occurrences", idx + 1, word, count)
-            }
-        })
-        .collect();
-
-    let prompt_msg = format!(
-        "Select CHARACTER NAMES / PROPER NOUNS to IGNORE (Top {} frequent names — Space to toggle, Enter to confirm, type to filter):",
+    let sub = format!(
+        "Select character names / proper nouns to ignore (top {})",
         vocab_items.len()
     );
-
-    let selected_indices = MultiSelect::new(&prompt_msg, options)
-        .with_page_size(18)
-        .prompt()?;
-
-    let mut checked_words = Vec::new();
-    for item in selected_indices {
-        let Some(index) = item
-            .split_whitespace()
-            .next()
-            .and_then(|rank| rank.strip_prefix('#'))
-            .and_then(|rank| rank.parse::<usize>().ok())
-            .and_then(|rank| rank.checked_sub(1))
-        else {
-            continue;
-        };
-        if let Some((word, _, _)) = vocab_items.get(index) {
-            checked_words.push(word.clone());
-        }
-    }
-
-    Ok(checked_words)
+    select_vocab_words("Bootstrap Ignored Names", &sub, vocab_items)
 }
 
 pub fn manage_known_words(words: &[(String, String)]) -> Result<Vec<String>> {
-    if words.is_empty() {
-        println!(" ℹ No words currently marked as known.");
-        return Ok(Vec::new());
-    }
-
-    let options: Vec<String> = words
-        .iter()
-        .map(|(w, r)| format_word_with_reading(w, r))
-        .collect();
-
-    let selected = MultiSelect::new(
-        "Manage Known Words (Select words to REMOVE from your known list — Space to toggle, Enter to confirm, type to filter):",
-        options,
+    manage_word_list(
+        "Known Words",
+        "Check words to REMOVE from your known list",
+        "No words currently marked as known.",
+        words,
     )
-    .with_page_size(18)
-    .prompt()?;
-
-    let mut to_remove = Vec::new();
-    for sel in selected {
-        let word = sel.split_whitespace().next().unwrap_or(&sel);
-        to_remove.push(word.to_string());
-    }
-
-    Ok(to_remove)
 }
 
 pub fn manage_ignored_words(words: &[(String, String)]) -> Result<Vec<String>> {
-    if words.is_empty() {
-        println!(" ℹ No words currently ignored.");
-        return Ok(Vec::new());
-    }
-
-    let options: Vec<String> = words
-        .iter()
-        .map(|(w, r)| format_word_with_reading(w, r))
-        .collect();
-
-    let selected = MultiSelect::new(
-        "Manage Ignored Words (Select words to REMOVE from your ignore list — Space to toggle, Enter to confirm, type to filter):",
-        options,
+    manage_word_list(
+        "Ignored Words",
+        "Check words to REMOVE from your ignore list",
+        "No words currently ignored.",
+        words,
     )
-    .with_page_size(18)
-    .prompt()?;
-
-    let mut to_remove = Vec::new();
-    for sel in selected {
-        let word = sel.split_whitespace().next().unwrap_or(&sel);
-        to_remove.push(word.to_string());
-    }
-
-    Ok(to_remove)
 }
 
 pub fn manage_mined_words(words: &[(String, String)]) -> Result<Vec<String>> {
-    if words.is_empty() {
-        println!(" ℹ No words currently marked as mined.");
-        return Ok(Vec::new());
-    }
-
-    let options: Vec<String> = words
-        .iter()
-        .map(|(w, r)| format_word_with_reading(w, r))
-        .collect();
-
-    let selected = MultiSelect::new(
-        "Manage Mined Words (Select words to REMOVE from your mined list — Space to toggle, Enter to confirm, type to filter):",
-        options,
+    manage_word_list(
+        "Mined Words",
+        "Check words to REMOVE from your mined list",
+        "No words currently marked as mined.",
+        words,
     )
-    .with_page_size(18)
-    .prompt()?;
-
-    let mut to_remove = Vec::new();
-    for sel in selected {
-        let word = sel.split_whitespace().next().unwrap_or(&sel);
-        to_remove.push(word.to_string());
-    }
-
-    Ok(to_remove)
 }

@@ -5,6 +5,7 @@ mod commands;
 mod config;
 mod db;
 mod dict;
+mod hub;
 mod media;
 mod miner;
 mod nlp;
@@ -313,6 +314,10 @@ async fn main() -> Result<()> {
         if commands::handle_cli_flag(&arg).await? {
             return Ok(());
         }
+    } else if std::io::IsTerminal::is_terminal(&std::io::stdin())
+        && std::io::IsTerminal::is_terminal(&std::io::stdout())
+    {
+        return hub::run_home_loop().await;
     }
 
     TerminalUi::print_banner();

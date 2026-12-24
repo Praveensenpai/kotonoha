@@ -1,13 +1,9 @@
 pub mod render;
 pub mod state;
+pub mod words;
 
 use anyhow::Result;
-use crossterm::{
-    cursor::Show,
-    event::{self, Event, KeyCode, KeyEventKind},
-    execute,
-    terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
-};
+use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::{backend::CrosstermBackend, Terminal};
 use std::io;
 use std::path::Path;
@@ -17,26 +13,10 @@ use std::time::Duration;
 use crate::media::MediaExtractor;
 use crate::nlp::JapaneseTokenizer;
 use crate::srt::SubtitleSentence;
+use crate::ui::kit::TerminalGuard;
 
 use render::render_queue_browser;
 pub use state::{QueueAction, QueueBrowserState, QueueCursor, QueueViewMeta, WordFilterContext};
-
-struct TerminalGuard;
-
-impl TerminalGuard {
-    fn new() -> Result<Self> {
-        enable_raw_mode()?;
-        execute!(io::stdout(), EnterAlternateScreen)?;
-        Ok(Self)
-    }
-}
-
-impl Drop for TerminalGuard {
-    fn drop(&mut self) {
-        let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), LeaveAlternateScreen, Show);
-    }
-}
 
 fn stop_audio(child: &mut Option<Child>) {
     if let Some(mut proc) = child.take() {

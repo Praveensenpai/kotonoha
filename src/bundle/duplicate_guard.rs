@@ -1,6 +1,5 @@
 use anyhow::{Context, Result};
 use console::style;
-use inquire::Confirm;
 use std::path::PathBuf;
 
 use super::unpack::read_bundle_manifest;
@@ -159,10 +158,12 @@ pub fn prompt_duplicate_subtitle_warning(
         return Ok(true);
     }
 
-    let proceed = Confirm::new("Do you want to proceed with this duplicate subtitle anyway?")
-        .with_default(false)
-        .prompt()
-        .with_context(|| "Failed to read confirmation prompt")?;
+    let proceed = crate::ui::kit::run_confirm(&crate::ui::kit::ConfirmSpec {
+        title: "Duplicate Subtitle",
+        message: "Proceed with this duplicate subtitle anyway?",
+        default_yes: false,
+    })
+    .with_context(|| "Failed to read confirmation prompt")?;
 
     Ok(proceed)
 }

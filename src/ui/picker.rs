@@ -1,6 +1,5 @@
 use anyhow::Result;
 use indicatif::{ProgressBar, ProgressStyle};
-use inquire::Text;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
@@ -145,8 +144,17 @@ pub fn select_media_file() -> Result<PathBuf> {
     )?;
 
     if files.is_empty() {
-        let input = Text::new("No media files auto-discovered. Enter file path:").prompt()?;
-        return Ok(PathBuf::from(input));
+        let input = super::kit::run_text_input(&super::kit::TextSpec {
+            title: "Media Path",
+            prompt: "No media files auto-discovered. Enter file path:",
+            default_value: "",
+            masked: false,
+        })?
+        .unwrap_or_default();
+        if input.trim().is_empty() {
+            anyhow::bail!("No file selected.");
+        }
+        return Ok(PathBuf::from(input.trim()));
     }
 
     let mut items = classify_media_files(files);
@@ -169,8 +177,17 @@ pub fn select_media_files() -> Result<Vec<PathBuf>> {
     )?;
 
     if files.is_empty() {
-        let input = Text::new("No media files auto-discovered. Enter file path:").prompt()?;
-        return Ok(vec![PathBuf::from(input)]);
+        let input = super::kit::run_text_input(&super::kit::TextSpec {
+            title: "Media Path",
+            prompt: "No media files auto-discovered. Enter file path:",
+            default_value: "",
+            masked: false,
+        })?
+        .unwrap_or_default();
+        if input.trim().is_empty() {
+            anyhow::bail!("No file selected.");
+        }
+        return Ok(vec![PathBuf::from(input.trim())]);
     }
 
     let mut items = classify_media_files(files);
@@ -188,8 +205,17 @@ pub fn select_bundle_source_files() -> Result<Vec<PathBuf>> {
     )?;
 
     if files.is_empty() {
-        let input = Text::new("No unbundled media files discovered. Enter file path:").prompt()?;
-        return Ok(vec![PathBuf::from(input)]);
+        let input = super::kit::run_text_input(&super::kit::TextSpec {
+            title: "Bundle Source Path",
+            prompt: "No unbundled media files discovered. Enter file path:",
+            default_value: "",
+            masked: false,
+        })?
+        .unwrap_or_default();
+        if input.trim().is_empty() {
+            anyhow::bail!("No file selected.");
+        }
+        return Ok(vec![PathBuf::from(input.trim())]);
     }
 
     let mut items: Vec<SelectableFile> = files

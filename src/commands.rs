@@ -155,7 +155,7 @@ async fn run_bundle_command() -> Result<()> {
     Ok(())
 }
 
-fn resolve_inspect_pair(input_path: &Path) -> (PathBuf, Option<PathBuf>) {
+pub fn resolve_inspect_pair(input_path: &Path) -> (PathBuf, Option<PathBuf>) {
     if let Ok((sub, vid)) = find_paired_media(input_path) {
         return (sub, Some(vid));
     }
@@ -257,7 +257,7 @@ async fn run_explore_command() -> Result<()> {
     db.close().await
 }
 
-async fn run_manage_words_command(mode: &str) -> Result<()> {
+pub async fn run_manage_words_command(mode: &str) -> Result<()> {
     let cfg = AppConfig::load()?;
     let db = Database::open(&cfg.db_path).await?;
     let tokenizer = JapaneseTokenizer::new_without_normalizer()?;

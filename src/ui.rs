@@ -4,13 +4,18 @@ pub mod card_dashboard;
 pub mod config_menu;
 pub mod explorer;
 pub mod helpers;
+pub mod home;
 pub mod inspector;
+pub mod kit;
 pub mod picker;
 pub mod prompts;
 pub mod queue;
+pub mod theme;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tui_tests;
 
 pub use helpers::*;
 pub use inspector::InspectSentencesParams;

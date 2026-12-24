@@ -1,29 +1,26 @@
 use ratatui::{
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    layout::{Constraint, Direction, Layout, Rect},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Paragraph, Wrap},
     Frame,
 };
-use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
 
-use crate::ui::card_dashboard::theme::Theme;
 use crate::ui::helpers::format_timestamp;
+use crate::ui::kit::{
+    pad_width, render_footer, render_header, render_too_small, truncate_width, HeaderPill,
+};
+use crate::ui::theme::Theme;
 
 use super::state::{format_offset, QueueBrowserState, QueueFocus, QueueWord, WordStatus};
-
-const MIN_WIDTH: u16 = 60;
-const MIN_HEIGHT: u16 = 14;
-const ROW_HIGHLIGHT_BG: Color = Color::Rgb(49, 50, 68);
 
 pub fn render_queue_browser(
     frame: &mut Frame<'_>,
     state: &mut QueueBrowserState,
 ) -> (usize, usize) {
     let area = frame.area();
-    if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
-        render_too_small(frame, area);
+    frame.render_widget(Block::default().style(Style::default().bg(Theme::BG)), area);
+    if render_too_small(frame, area) {
         return (1, 1);
     }
 
@@ -36,64 +33,57 @@ pub fn render_queue_browser(
         ])
         .split(area);
 
-    render_header(frame, chunks[0], state);
+    let meta = &state.meta;
+    let pills = vec![
+        HeaderPill::new(
+            format!("pressed {}", format_timestamp(meta.timestamp_ms)),
+            Theme::CYAN,
+        ),
+        HeaderPill::new(format!("±{}s", state.window_ms / 1000), Theme::LAVENDER),
+    ];
+    render_header(
+        frame,
+        chunks[0],
+        &format!("Queue {}/{}", meta.entry_idx + 1, meta.total_entries),
+        &meta.title,
+        &pills,
+    );
+
     let heights = if !state.meta.has_subtitle {
         render_missing_subtitle(frame, chunks[1], state);
         (1, 1)
     } else {
         render_split_body(frame, chunks[1], state)
     };
-    render_footer(frame, chunks[2], state);
+
+    let status = state
+        .status_note
+        .as_deref()
+        .or(state.meta.banner.as_deref())
+        .unwrap_or("Ready. Select a line and pick any unknown or known word to mine.");
+    let status_color = if state.meta.banner.is_some() && state.status_note.is_none() {
+        Theme::GREEN
+    } else {
+        Theme::CYAN
+    };
+    render_footer(
+        frame,
+        chunks[2],
+        status,
+        status_color,
+        &[
+            ("j/k", "move"),
+            ("Tab", "pane"),
+            ("Space", "audio"),
+            ("-/+", "window"),
+            ("t", "all"),
+            ("Enter", "mine"),
+            ("d", "remove"),
+            ("n/p", "queue"),
+            ("q", "quit"),
+        ],
+    );
     heights
-}
-
-fn render_too_small(frame: &mut Frame<'_>, area: Rect) {
-    let msg = Paragraph::new(format!(
-        "Terminal too small ({}x{}). Resize to at least {}x{}.",
-        area.width, area.height, MIN_WIDTH, MIN_HEIGHT
-    ))
-    .style(Style::default().fg(Theme::YELLOW))
-    .alignment(Alignment::Center);
-    frame.render_widget(msg, area);
-}
-
-fn render_header(frame: &mut Frame<'_>, area: Rect, state: &QueueBrowserState) {
-    let meta = &state.meta;
-    let title_line = Line::from(vec![
-        Span::styled(
-            format!(" Queue {}/{} ", meta.entry_idx + 1, meta.total_entries),
-            Style::default()
-                .fg(Theme::BG)
-                .bg(Theme::PINK)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled("  ", Style::default()),
-        Span::styled(
-            meta.title.clone(),
-            Style::default()
-                .fg(Theme::TEXT)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled("  ·  pressed ", Style::default().fg(Theme::SUBTEXT)),
-        Span::styled(
-            format_timestamp(meta.timestamp_ms),
-            Style::default()
-                .fg(Theme::CYAN)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled("  ·  window ", Style::default().fg(Theme::SUBTEXT)),
-        Span::styled(
-            format!("±{}s", state.window_ms / 1000),
-            Style::default()
-                .fg(Theme::LAVENDER)
-                .add_modifier(Modifier::BOLD),
-        ),
-    ]);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Theme::BORDER));
-    frame.render_widget(Paragraph::new(title_line).block(block), area);
 }
 
 fn render_split_body(
@@ -101,19 +91,18 @@ fn render_split_body(
     area: Rect,
     state: &mut QueueBrowserState,
 ) -> (usize, usize) {
-    let direction = if area.width >= 90 {
-        Direction::Horizontal
-    } else {
-        Direction::Vertical
-    };
-    let constraints = if direction == Direction::Horizontal {
-        [Constraint::Percentage(60), Constraint::Percentage(40)]
-    } else {
-        [Constraint::Percentage(55), Constraint::Percentage(45)]
-    };
+    let horizontal = area.width >= 90;
     let panes = Layout::default()
-        .direction(direction)
-        .constraints(constraints)
+        .direction(if horizontal {
+            Direction::Horizontal
+        } else {
+            Direction::Vertical
+        })
+        .constraints(if horizontal {
+            [Constraint::Percentage(60), Constraint::Percentage(40)]
+        } else {
+            [Constraint::Percentage(55), Constraint::Percentage(45)]
+        })
         .split(area);
 
     let line_height = panes[0].height.saturating_sub(2) as usize;
@@ -132,26 +121,17 @@ fn render_lines_pane(
     visible_height: usize,
 ) {
     let focused = state.focus == QueueFocus::Lines;
-    let border_color = if focused {
-        Theme::BORDER_FOCUSED
-    } else {
-        Theme::BORDER
-    };
     let header = format!(
         " Lines near {} ({}) ",
         format_timestamp(state.meta.timestamp_ms),
         state.lines.len()
     );
     let block = Block::default()
-        .title(Span::styled(
-            header,
-            Style::default()
-                .fg(if focused { Theme::PINK } else { Theme::SUBTEXT })
-                .add_modifier(Modifier::BOLD),
-        ))
+        .title(Span::styled(header, Theme::title(focused)))
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(border_color));
+        .border_style(Theme::border(focused))
+        .style(Style::default().bg(Theme::CARD_BG));
 
     if state.lines.is_empty() {
         let empty = Paragraph::new(
@@ -173,6 +153,11 @@ fn render_lines_pane(
         .take(visible_height)
         .map(|(idx, line)| {
             let selected = idx == state.line_idx;
+            let row_bg = if selected {
+                Theme::SURFACE
+            } else {
+                Theme::CARD_BG
+            };
             let offset = format_offset(line.offset_ms);
             let offset_color = if line.offset_ms == 0 {
                 Theme::CYAN
@@ -187,16 +172,10 @@ fn render_lines_pane(
             } else {
                 Theme::SUBTEXT
             };
-            let prefix = if selected { "> " } else { "  " };
-            let row_bg = if selected {
-                ROW_HIGHLIGHT_BG
-            } else {
-                Color::Reset
-            };
-            let dialog = truncate_display_width(&line.text, text_width);
+            let dialog = truncate_width(&line.text, text_width);
             Line::from(vec![
                 Span::styled(
-                    prefix,
+                    if selected { "▎ " } else { "  " },
                     Style::default()
                         .fg(Theme::PINK)
                         .bg(row_bg)
@@ -211,7 +190,7 @@ fn render_lines_pane(
                     Style::default().fg(offset_color).bg(row_bg),
                 ),
                 Span::styled(
-                    pad_display_width(&dialog, text_width),
+                    pad_width(&dialog, text_width),
                     Style::default()
                         .fg(if selected {
                             Theme::TEXT
@@ -243,11 +222,6 @@ fn render_words_pane(
     visible_height: usize,
 ) {
     let focused = state.focus == QueueFocus::Words;
-    let border_color = if focused {
-        Theme::BORDER_FOCUSED
-    } else {
-        Theme::BORDER
-    };
     let title = match state.current_line() {
         Some(line) => {
             let actor = line
@@ -265,15 +239,11 @@ fn render_words_pane(
         None => " Words ".to_string(),
     };
     let block = Block::default()
-        .title(Span::styled(
-            title,
-            Style::default()
-                .fg(if focused { Theme::PINK } else { Theme::SUBTEXT })
-                .add_modifier(Modifier::BOLD),
-        ))
+        .title(Span::styled(title, Theme::title(focused)))
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(border_color));
+        .border_style(Theme::border(focused))
+        .style(Style::default().bg(Theme::CARD_BG));
 
     let words = state.current_words();
     if words.is_empty() {
@@ -305,9 +275,9 @@ fn render_words_pane(
 
 fn format_word_row(word: &QueueWord, selected: bool, focused: bool, width: usize) -> Line<'static> {
     let row_bg = if selected && focused {
-        ROW_HIGHLIGHT_BG
+        Theme::SURFACE
     } else {
-        Color::Reset
+        Theme::CARD_BG
     };
     let status_color = match word.status {
         WordStatus::Unknown => Theme::YELLOW,
@@ -315,7 +285,6 @@ fn format_word_row(word: &QueueWord, selected: bool, focused: bool, width: usize
         WordStatus::Mined => Theme::GREEN,
         WordStatus::Ignored => Theme::RED,
     };
-    let prefix = if selected { "> " } else { "  " };
     let lemma_suffix = if word.surface != word.lemma {
         format!(" -> {}", word.lemma)
     } else {
@@ -326,19 +295,14 @@ fn format_word_row(word: &QueueWord, selected: bool, focused: bool, width: usize
     } else {
         String::new()
     };
-    let text_budget = width.saturating_sub(8).max(8);
-    let label = truncate_display_width(
+    let budget = width.saturating_sub(8).max(8);
+    let label = truncate_width(
         &format!("{}{}{}", word.surface, lemma_suffix, reading_suffix),
-        text_budget,
+        budget,
     );
-    let text_color = if word.is_content_word {
-        Theme::TEXT
-    } else {
-        Theme::SUBTEXT
-    };
     Line::from(vec![
         Span::styled(
-            prefix,
+            if selected { "▎ " } else { "  " },
             Style::default()
                 .fg(if focused { Theme::PINK } else { Theme::SUBTEXT })
                 .bg(row_bg)
@@ -352,8 +316,14 @@ fn format_word_row(word: &QueueWord, selected: bool, focused: bool, width: usize
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            pad_display_width(&label, text_budget),
-            Style::default().fg(text_color).bg(row_bg),
+            pad_width(&label, budget),
+            Style::default()
+                .fg(if word.is_content_word {
+                    Theme::TEXT
+                } else {
+                    Theme::SUBTEXT
+                })
+                .bg(row_bg),
         ),
     ])
 }
@@ -368,7 +338,8 @@ fn render_missing_subtitle(frame: &mut Frame<'_>, area: Rect, state: &QueueBrows
         ))
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Theme::YELLOW));
+        .border_style(Style::default().fg(Theme::YELLOW))
+        .style(Style::default().bg(Theme::CARD_BG));
     let text =
         vec![
         Line::from(""),
@@ -397,59 +368,6 @@ fn render_missing_subtitle(frame: &mut Frame<'_>, area: Rect, state: &QueueBrows
     );
 }
 
-fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &QueueBrowserState) {
-    let banner = state
-        .status_note
-        .as_deref()
-        .or(state.meta.banner.as_deref())
-        .unwrap_or("Ready. Select a line and pick any unknown or known word to mine.");
-    let banner_color = if state.meta.banner.is_some() && state.status_note.is_none() {
-        Theme::GREEN
-    } else {
-        Theme::CYAN
-    };
-    let lines = vec![
-        Line::from(Span::styled(
-            format!(" {banner}"),
-            Style::default().fg(banner_color),
-        )),
-        Line::from(vec![
-            hint_key(" j/k"),
-            hint_desc(" move  "),
-            hint_key("Tab"),
-            hint_desc(" pane  "),
-            hint_key("Space"),
-            hint_desc(" audio  "),
-            hint_key("-/+"),
-            hint_desc(" window ±5s  "),
-            hint_key("t"),
-            hint_desc(" all tokens  "),
-            hint_key("Enter"),
-            hint_desc(" mine  "),
-            hint_key("d"),
-            hint_desc(" remove  "),
-            hint_key("n/p"),
-            hint_desc(" queue  "),
-            hint_key("q"),
-            hint_desc(" quit"),
-        ]),
-    ];
-    frame.render_widget(Paragraph::new(lines), area);
-}
-
-fn hint_key(label: &str) -> Span<'static> {
-    Span::styled(
-        label.to_string(),
-        Style::default()
-            .fg(Theme::PINK)
-            .add_modifier(Modifier::BOLD),
-    )
-}
-
-fn hint_desc(label: &str) -> Span<'static> {
-    Span::styled(label.to_string(), Style::default().fg(Theme::SUBTEXT))
-}
-
 fn line_badge(unknown_count: usize, content_count: usize) -> String {
     if unknown_count > 0 {
         format!("{unknown_count}U")
@@ -458,35 +376,4 @@ fn line_badge(unknown_count: usize, content_count: usize) -> String {
     } else {
         "-".to_string()
     }
-}
-
-pub fn truncate_display_width(text: &str, max_width: usize) -> String {
-    let flat = text.replace('\n', " ");
-    if UnicodeWidthStr::width(flat.as_str()) <= max_width {
-        return flat;
-    }
-    if max_width == 0 {
-        return String::new();
-    }
-    let target = max_width.saturating_sub(1);
-    let mut out = String::new();
-    let mut width = 0;
-    for g in flat.graphemes(true) {
-        let gw = UnicodeWidthStr::width(g).clamp(1, 2);
-        if width + gw > target {
-            break;
-        }
-        out.push_str(g);
-        width += gw;
-    }
-    out.push('…');
-    out
-}
-
-fn pad_display_width(text: &str, width: usize) -> String {
-    let used = UnicodeWidthStr::width(text);
-    if used >= width {
-        return text.to_string();
-    }
-    format!("{text}{}", " ".repeat(width - used))
 }

@@ -1,5 +1,4 @@
 use console::style;
-use inquire::Confirm;
 use serde::{Deserialize, Serialize};
 use std::io::IsTerminal;
 use std::os::unix::process::CommandExt;
@@ -103,9 +102,11 @@ async fn prompt_and_install_update(release: &super::GitHubRelease, latest_versio
         return;
     }
 
-    let confirm = Confirm::new("Install this update now?")
-        .with_default(true)
-        .prompt();
+    let confirm = crate::ui::kit::run_confirm(&crate::ui::kit::ConfirmSpec {
+        title: "Update Available",
+        message: "Install this kotonoha update now?",
+        default_yes: true,
+    });
     if !matches!(confirm, Ok(true)) {
         return;
     }

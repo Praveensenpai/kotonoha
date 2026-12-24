@@ -1,8 +1,9 @@
 use super::*;
 use crate::ui::queue::render::render_queue_browser;
 use crate::ui::queue::state::{
-    cue_offset_ms, filter_window_lines, format_offset, pick_initial_line, QueueFocus, WordStatus,
+    filter_window_lines, format_offset, pick_initial_line, QueueFocus, WordStatus,
 };
+use crate::ui::queue::words::cue_offset_ms;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{backend::TestBackend, Terminal};
 
@@ -174,7 +175,7 @@ fn headless_render_displays_layout_and_handles_small_terminals() {
         .collect();
     let normalized = rendered.replace("  ", " ");
     assert!(normalized.contains("Queue 1/2"));
-    assert!(normalized.contains("window ±10s"));
+    assert!(normalized.contains("±10s"));
     assert!(normalized.contains("Done with"));
     assert!(normalized.contains("Mine more?"));
 

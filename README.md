@@ -37,6 +37,11 @@ Review one new word at a time, surrounded by real dialogue context, pitch accent
 
 ## What It Does
 
+Run `kotonoha` with no arguments to open the fullscreen **Home Hub** (Catppuccin
+Mocha Ratatui UI with live `Anki`, `AI`, `Queue`, and `Unsync` status pills and
+`1-9` quick launch for every workflow). Every CLI flag stays available for
+scripts and shortcuts.
+
 | | Feature | Why you'll like it |
 | :---: | :--- | :--- |
 | <img src="https://api.iconify.design/lucide/list-checks.svg?color=%23a6e3a1" width="18" height="18" /> | **Season preparation** | Have Codex or agy review Japanese vocabulary once, then reuse the corrections offline. |

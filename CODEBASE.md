@@ -157,9 +157,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn resolve_bundle_destination (source_path : & Path , clean_stem : & str , strategy : BundleStorageStrategy , central_dir : & Path ,) -> Result < PathBuf >
   ```
 
-### `src/bundle/duplicate_guard.rs` (Role: general, Lines: 168)
+### `src/bundle/duplicate_guard.rs` (Role: general, Lines: 169)
 - **Responsibility**: Core general logic in src/bundle/duplicate_guard.rs
-- **Imports**: use anyhow :: { Context , Result } , use console :: style , use inquire :: Confirm , use std :: path :: PathBuf , use super :: unpack :: read_bundle_manifest , use crate :: db :: Database 
+- **Imports**: use anyhow :: { Context , Result } , use console :: style , use std :: path :: PathBuf , use super :: unpack :: read_bundle_manifest , use crate :: db :: Database 
 - **Types & Enums**:
   ```rust
   pub struct DuplicateSubtitleMatch
@@ -262,9 +262,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn find_paired_media_for_bundling (input_path : & Path) -> Result < (PathBuf , PathBuf) >
   ```
 
-### `src/commands/queue/tests.rs` (Role: general, Lines: 211)
+### `src/commands/queue/tests.rs` (Role: general, Lines: 212)
 - **Responsibility**: Core general logic in src/commands/queue/tests.rs
-- **Imports**: use super :: * , use crate :: ui :: queue :: render :: render_queue_browser , use crate :: ui :: queue :: state :: { cue_offset_ms , filter_window_lines , format_offset , pick_initial_line , QueueFocus , WordStatus , } , use crossterm :: event :: { KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { backend :: TestBackend , Terminal } 
+- **Imports**: use super :: * , use crate :: ui :: queue :: render :: render_queue_browser , use crate :: ui :: queue :: state :: { filter_window_lines , format_offset , pick_initial_line , QueueFocus , WordStatus , } , use crate :: ui :: queue :: words :: cue_offset_ms , use crossterm :: event :: { KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { backend :: TestBackend , Terminal } 
 
 ### `src/commands/queue.rs` (Role: general, Lines: 263)
 - **Responsibility**: Core general logic in src/commands/queue.rs
@@ -282,9 +282,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn run_reports_command (args : & [String]) -> Result < () >
   ```
 
-### `src/commands/update/auto_check.rs` (Role: general, Lines: 169)
+### `src/commands/update/auto_check.rs` (Role: general, Lines: 170)
 - **Responsibility**: Core general logic in src/commands/update/auto_check.rs
-- **Imports**: use console :: style , use inquire :: Confirm , use serde :: { Deserialize , Serialize } , use std :: io :: IsTerminal , use std :: os :: unix :: process :: CommandExt , use std :: path :: { Path , PathBuf } , use std :: time :: { Duration , SystemTime , UNIX_EPOCH } , use super :: { fetch_latest_release , install_release_into_target , is_outdated , resolve_target_binary_path , CURRENT_VERSION , LATEST_RELEASE_API , } 
+- **Imports**: use console :: style , use serde :: { Deserialize , Serialize } , use std :: io :: IsTerminal , use std :: os :: unix :: process :: CommandExt , use std :: path :: { Path , PathBuf } , use std :: time :: { Duration , SystemTime , UNIX_EPOCH } , use super :: { fetch_latest_release , install_release_into_target , is_outdated , resolve_target_binary_path , CURRENT_VERSION , LATEST_RELEASE_API , } 
 - **Types & Enums**:
   ```rust
   pub struct UpdateCheckCache
@@ -343,6 +343,8 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Imports**: pub use backfill :: * , pub use pairing :: * , use anyhow :: Result , use console :: style , use std :: path :: { Path , PathBuf } , use crate :: anki , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: parse_subtitle , use crate :: ui :: TerminalUi 
 - **Public Functions & Signatures**:
   ```rust
+  fn resolve_inspect_pair (input_path : & Path) -> (PathBuf , Option < PathBuf >)
+  async fn run_manage_words_command (mode : & str) -> Result < () >
   async fn handle_cli_flag (arg : & str) -> Result < bool >
   ```
 
@@ -639,7 +641,15 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub struct LookupResult
   ```
 
-### `src/main.rs` (Role: general, Lines: 367)
+### `src/hub.rs` (Role: general, Lines: 231)
+- **Responsibility**: Core general logic in src/hub.rs
+- **Imports**: use anyhow :: Result , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: DictionaryService , use crate :: ui :: home :: { run_home_hub , HomeAction , HomeStats } , use crate :: ui :: kit :: { run_select , SelectItem , SelectSpec } , use crate :: ui :: theme :: Theme , use crate :: ui :: TerminalUi , use crate :: { ai , anki , commands , queue , reports , session } 
+- **Public Functions & Signatures**:
+  ```rust
+  async fn run_home_loop () -> Result < () >
+  ```
+
+### `src/main.rs` (Role: general, Lines: 372)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use anyhow :: Result , use config :: AppConfig , use console :: style , use db :: Database , use dict :: DictionaryService , use srt :: parse_subtitle , use std :: path :: { Path , PathBuf } , use ui :: TerminalUi 
 
@@ -1124,9 +1134,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn format_sentences_as_srt (sentences : & [SubtitleSentence]) -> String
   ```
 
-### `src/ui/bootstrap.rs` (Role: tui, Lines: 189)
+### `src/ui/bootstrap.rs` (Role: tui, Lines: 107)
 - **Responsibility**: Core tui logic in src/ui/bootstrap.rs
-- **Imports**: use anyhow :: Result , use inquire :: MultiSelect , use super :: helpers :: format_word_with_reading 
+- **Imports**: use anyhow :: Result , use super :: helpers :: format_word_with_reading , use super :: kit :: { run_multi_select , MultiSelectItem , MultiSelectSpec } , use super :: theme :: Theme 
 - **Public Functions & Signatures**:
   ```rust
   fn bootstrap_known_words (vocab_items : & [(String , usize , String)]) -> Result < Vec < String > >
@@ -1136,9 +1146,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn manage_mined_words (words : & [(String , String)]) -> Result < Vec < String > >
   ```
 
-### `src/ui/bundles.rs` (Role: tui, Lines: 301)
+### `src/ui/bundles.rs` (Role: tui, Lines: 263)
 - **Responsibility**: Core tui logic in src/ui/bundles.rs
-- **Imports**: use anyhow :: Result , use console :: style , use inquire :: { Confirm , MultiSelect , Select } , use std :: path :: { Path , PathBuf } , use super :: TerminalUi , use crate :: bundle :: { delete_bundle_archive , delete_source_media_files , format_size , get_bundled_items_with_existing_sources , read_bundle_manifest , } , use crate :: db :: Database 
+- **Imports**: use anyhow :: Result , use console :: style , use std :: path :: { Path , PathBuf } , use super :: kit :: { run_confirm , run_multi_select , run_select , ConfirmSpec , MultiSelectItem , MultiSelectSpec , SelectItem , SelectSpec , } , use super :: theme :: Theme , use super :: TerminalUi , use crate :: bundle :: { delete_bundle_archive , delete_source_media_files , format_size , get_bundled_items_with_existing_sources , read_bundle_manifest , } , use crate :: db :: Database 
 - **Public Functions & Signatures**:
   ```rust
   async fn manage_bundles_interactive (db : & Database) -> Result < () >
@@ -1188,13 +1198,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core tui logic in src/ui/card_dashboard/tests.rs
 - **Imports**: use super :: * , use crate :: srt :: SubtitleSentence , use std :: path :: PathBuf 
 
-### `src/ui/card_dashboard/theme.rs` (Role: tui, Lines: 18)
+### `src/ui/card_dashboard/theme.rs` (Role: tui, Lines: 1)
 - **Responsibility**: Core tui logic in src/ui/card_dashboard/theme.rs
-- **Imports**: use ratatui :: style :: Color 
-- **Types & Enums**:
-  ```rust
-  pub struct Theme
-  ```
+- **Imports**: pub use crate :: ui :: theme :: Theme 
 
 ### `src/ui/card_dashboard.rs` (Role: tui, Lines: 366)
 - **Responsibility**: Core tui logic in src/ui/card_dashboard.rs
@@ -1214,9 +1220,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core tui logic in src/ui/config_menu/ai.rs
 - **Imports**: use console :: Style , use crate :: config :: AppConfig 
 
-### `src/ui/config_menu.rs` (Role: tui, Lines: 335)
+### `src/ui/config_menu.rs` (Role: tui, Lines: 340)
 - **Responsibility**: Core tui logic in src/ui/config_menu.rs
-- **Imports**: use anyhow :: Result , use console :: Style , use inquire :: { Select , Text } , use ai :: { print_ai_config , short_key_preview } 
+- **Imports**: use anyhow :: Result , use console :: Style , use super :: kit :: { run_select , run_text_input , SelectItem , SelectSpec , TextSpec } , use super :: theme :: Theme , use ai :: { print_ai_config , short_key_preview } 
 - **Public Functions & Signatures**:
   ```rust
   fn show_config (cfg : & crate :: config :: AppConfig)
@@ -1336,6 +1342,30 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn print_banner ()
   ```
 
+### `src/ui/home/render.rs` (Role: tui, Lines: 263)
+- **Responsibility**: Core tui logic in src/ui/home/render.rs
+- **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Paragraph , Wrap } , Frame , } , use super :: { HomeAction , HomeStats } , use crate :: ui :: kit :: { pad_width , render_footer , render_header , render_too_small , HeaderPill } , use crate :: ui :: theme :: Theme 
+- **Public Functions & Signatures**:
+  ```rust
+  fn render_home (frame : & mut Frame < '_ > , stats : & HomeStats , selected : usize)
+  ```
+
+### `src/ui/home.rs` (Role: tui, Lines: 148)
+- **Responsibility**: Core tui logic in src/ui/home.rs
+- **Imports**: use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEventKind , KeyModifiers } , use ratatui :: { backend :: CrosstermBackend , Terminal } , use std :: io , use std :: time :: Duration , use crate :: ui :: kit :: TerminalGuard , use render :: render_home 
+- **Types & Enums**:
+  ```rust
+  pub enum HomeAction
+  pub struct HomeStats
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn label (self) -> & 'static str
+  fn description (self) -> & 'static str
+  fn badge (self , stats : & HomeStats) -> Option < (String , bool) >
+  fn run_home_hub (stats : & HomeStats , initial_idx : usize) -> Result < (HomeAction , usize) >
+  ```
+
 ### `src/ui/inspector/render.rs` (Role: tui, Lines: 201)
 - **Responsibility**: Core tui logic in src/ui/inspector/render.rs
 - **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Position , Rect } , style :: { Color , Modifier , Style as TuiStyle } , text :: { Line , Span } , widgets :: { Block , Borders , List , ListItem , Paragraph } , Frame , } , use std :: time :: Instant , use super :: InspectorState , use crate :: ui :: format_timestamp , use crate :: ui :: helpers :: visual_width 
@@ -1350,6 +1380,88 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Public Functions & Signatures**:
   ```rust
   fn inspect_sentences (p : InspectSentencesParams < '_ >) -> Result < () >
+  ```
+
+### `src/ui/kit/chrome.rs` (Role: tui, Lines: 157)
+- **Responsibility**: Core tui logic in src/ui/kit/chrome.rs
+- **Imports**: use ratatui :: { layout :: { Alignment , Constraint , Direction , Layout , Rect } , style :: { Color , Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Paragraph } , Frame , } , use unicode_segmentation :: UnicodeSegmentation , use unicode_width :: UnicodeWidthStr , use crate :: ui :: theme :: Theme 
+- **Types & Enums**:
+  ```rust
+  pub struct HeaderPill
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn new (label : impl Into < String > , color : Color) -> Self
+  fn render_too_small (frame : & mut Frame < '_ > , area : Rect) -> bool
+  fn render_header (frame : & mut Frame < '_ > , area : Rect , brand : & str , subtitle : & str , pills : & [HeaderPill] ,)
+  fn render_footer (frame : & mut Frame < '_ > , area : Rect , status : & str , status_color : Color , hints : & [(& str , & str)] ,)
+  fn centered_rect (area : Rect , width_pct : u16 , max_width : u16 , height : u16) -> Rect
+  fn truncate_width (text : & str , max_width : usize) -> String
+  fn pad_width (text : & str , width : usize) -> String
+  ```
+
+### `src/ui/kit/input.rs` (Role: tui, Lines: 225)
+- **Responsibility**: Core tui logic in src/ui/kit/input.rs
+- **Imports**: use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEventKind , KeyModifiers } , use ratatui :: { backend :: CrosstermBackend , layout :: { Alignment , Constraint , Direction , Layout } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Clear , Paragraph , Wrap } , Frame , Terminal , } , use std :: io , use std :: time :: Duration , use super :: chrome :: { centered_rect , render_too_small } , use super :: TerminalGuard , use crate :: ui :: theme :: Theme 
+- **Types & Enums**:
+  ```rust
+  pub struct ConfirmSpec
+  pub struct TextSpec
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn run_confirm (spec : & ConfirmSpec < '_ >) -> Result < bool >
+  fn render_confirm (frame : & mut Frame < '_ > , spec : & ConfirmSpec < '_ > , yes_selected : bool)
+  fn run_text_input (spec : & TextSpec < '_ >) -> Result < Option < String > >
+  fn render_text_input (frame : & mut Frame < '_ > , spec : & TextSpec < '_ > , value : & str)
+  ```
+
+### `src/ui/kit/multi.rs` (Role: tui, Lines: 299)
+- **Responsibility**: Core tui logic in src/ui/kit/multi.rs
+- **Imports**: use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEvent , KeyEventKind , KeyModifiers } , use ratatui :: { backend :: CrosstermBackend , layout :: { Constraint , Direction , Layout } , style :: { Color , Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Paragraph } , Frame , Terminal , } , use std :: io , use std :: time :: Duration , use super :: chrome :: { pad_width , render_footer , render_header , render_too_small , truncate_width , HeaderPill , } , use super :: TerminalGuard , use crate :: ui :: theme :: Theme 
+- **Types & Enums**:
+  ```rust
+  pub struct MultiSelectItem
+  pub struct MultiSelectSpec
+  pub struct MultiSelectState
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn new (label : impl Into < String > , meta : impl Into < String > , meta_color : Color) -> Self
+  fn new (len : usize) -> Self
+  fn refilter (& mut self , items : & [MultiSelectItem])
+  fn handle_key (& mut self , key : KeyEvent , items : & mut [MultiSelectItem]) -> Option < bool >
+  fn run_multi_select (spec : & mut MultiSelectSpec < '_ >) -> Result < Option < Vec < usize > > >
+  fn render_multi (frame : & mut Frame < '_ > , spec : & MultiSelectSpec < '_ > , state : & mut MultiSelectState ,)
+  ```
+
+### `src/ui/kit/select.rs` (Role: tui, Lines: 228)
+- **Responsibility**: Core tui logic in src/ui/kit/select.rs
+- **Imports**: use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEventKind , KeyModifiers } , use ratatui :: { backend :: CrosstermBackend , layout :: { Constraint , Direction , Layout } , style :: { Color , Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Clear , Paragraph } , Frame , Terminal , } , use std :: io , use std :: time :: Duration , use super :: chrome :: { centered_rect , pad_width , render_too_small , truncate_width } , use super :: TerminalGuard , use crate :: ui :: theme :: Theme 
+- **Types & Enums**:
+  ```rust
+  pub struct SelectItem
+  pub struct SelectSpec
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn simple (label : impl Into < String >) -> Self
+  fn with_badge (mut self , badge : impl Into < String > , color : Color) -> Self
+  fn with_detail (mut self , detail : impl Into < String >) -> Self
+  fn run_select (spec : & SelectSpec < '_ >) -> Result < Option < usize > >
+  fn render_select (frame : & mut Frame < '_ > , spec : & SelectSpec < '_ > , selected : usize , scroll : & mut usize ,)
+  ```
+
+### `src/ui/kit.rs` (Role: tui, Lines: 36)
+- **Responsibility**: Core tui logic in src/ui/kit.rs
+- **Imports**: use anyhow :: Result , use crossterm :: { cursor :: Show , execute , terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen } , } , use std :: io , pub use chrome :: { pad_width , render_footer , render_header , render_too_small , truncate_width , HeaderPill , } , pub use input :: { run_confirm , run_text_input , ConfirmSpec , TextSpec } , pub use multi :: { run_multi_select , MultiSelectItem , MultiSelectSpec } , pub use select :: { run_select , SelectItem , SelectSpec } 
+- **Types & Enums**:
+  ```rust
+  pub struct TerminalGuard
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn new () -> Result < Self >
   ```
 
 ### `src/ui/picker/render.rs` (Role: tui, Lines: 265)
@@ -1394,9 +1506,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn build_result (self) -> Vec < PathBuf >
   ```
 
-### `src/ui/picker.rs` (Role: tui, Lines: 316)
+### `src/ui/picker.rs` (Role: tui, Lines: 342)
 - **Responsibility**: Core tui logic in src/ui/picker.rs
-- **Imports**: use anyhow :: Result , use indicatif :: { ProgressBar , ProgressStyle } , use inquire :: Text , use std :: path :: { Path , PathBuf } , use walkdir :: WalkDir , pub use selector :: run_file_selector , pub use state :: { SelectableFile , SubtitleStatus } , use super :: helpers :: natural_cmp 
+- **Imports**: use anyhow :: Result , use indicatif :: { ProgressBar , ProgressStyle } , use std :: path :: { Path , PathBuf } , use walkdir :: WalkDir , pub use selector :: run_file_selector , pub use state :: { SelectableFile , SubtitleStatus } , use super :: helpers :: natural_cmp 
 - **Public Functions & Signatures**:
   ```rust
   fn is_hidden_or_ignored_entry (entry : & walkdir :: DirEntry) -> bool
@@ -1406,9 +1518,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn select_bundle_source_files () -> Result < Vec < PathBuf > >
   ```
 
-### `src/ui/prompts.rs` (Role: tui, Lines: 120)
+### `src/ui/prompts.rs` (Role: tui, Lines: 132)
 - **Responsibility**: Core tui logic in src/ui/prompts.rs
-- **Imports**: use anyhow :: Result , use inquire :: Select , use super :: SessionMode 
+- **Imports**: use anyhow :: Result , use super :: kit :: { run_select , SelectItem , SelectSpec } , use super :: theme :: Theme , use super :: SessionMode 
 - **Public Functions & Signatures**:
   ```rust
   fn select_session_mode (i1_count : usize , single_word_count : usize , known_lines_count : usize ,) -> Result < SessionMode >
@@ -1417,18 +1529,17 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn choose_provider (pending : & [u32]) -> Option < crate :: preparation :: Provider >
   ```
 
-### `src/ui/queue/render.rs` (Role: tui, Lines: 492)
+### `src/ui/queue/render.rs` (Role: tui, Lines: 379)
 - **Responsibility**: Core tui logic in src/ui/queue/render.rs
-- **Imports**: use ratatui :: { layout :: { Alignment , Constraint , Direction , Layout , Rect } , style :: { Color , Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Paragraph , Wrap } , Frame , } , use unicode_segmentation :: UnicodeSegmentation , use unicode_width :: UnicodeWidthStr , use crate :: ui :: card_dashboard :: theme :: Theme , use crate :: ui :: helpers :: format_timestamp , use super :: state :: { format_offset , QueueBrowserState , QueueFocus , QueueWord , WordStatus } 
+- **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Paragraph , Wrap } , Frame , } , use crate :: ui :: helpers :: format_timestamp , use crate :: ui :: kit :: { pad_width , render_footer , render_header , render_too_small , truncate_width , HeaderPill , } , use crate :: ui :: theme :: Theme , use super :: state :: { format_offset , QueueBrowserState , QueueFocus , QueueWord , WordStatus } 
 - **Public Functions & Signatures**:
   ```rust
   fn render_queue_browser (frame : & mut Frame < '_ > , state : & mut QueueBrowserState ,) -> (usize , usize)
-  fn truncate_display_width (text : & str , max_width : usize) -> String
   ```
 
-### `src/ui/queue/state.rs` (Role: tui, Lines: 489)
+### `src/ui/queue/state.rs` (Role: tui, Lines: 377)
 - **Responsibility**: Core tui logic in src/ui/queue/state.rs
-- **Imports**: use crossterm :: event :: { KeyCode , KeyEvent , KeyModifiers } , use std :: collections :: HashSet , use crate :: nlp :: { JapaneseTokenizer , TokenInfo } , use crate :: srt :: SubtitleSentence 
+- **Imports**: use crossterm :: event :: { KeyCode , KeyEvent , KeyModifiers } , use std :: collections :: HashSet , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use super :: words :: build_word_lists , pub use super :: words :: { filter_window_lines , format_offset , pick_initial_line } 
 - **Types & Enums**:
   ```rust
   pub enum QueueFocus
@@ -1455,15 +1566,22 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn adjust_window (& mut self , expand : bool) -> bool
   fn handle_key (& mut self , key : KeyEvent) -> QueueAction
   fn sync_scroll (& mut self , line_height : usize , word_height : usize)
+  ```
+
+### `src/ui/queue/words.rs` (Role: tui, Lines: 121)
+- **Responsibility**: Core tui logic in src/ui/queue/words.rs
+- **Imports**: use std :: collections :: HashSet , use crate :: nlp :: TokenInfo , use crate :: srt :: SubtitleSentence , use super :: state :: { QueueWord , WindowLine , WordFilterContext , WordStatus } 
+- **Public Functions & Signatures**:
+  ```rust
   fn cue_offset_ms (start_ms : u64 , end_ms : u64 , ts_ms : u64) -> i64
   fn format_offset (offset_ms : i64) -> String
   fn filter_window_lines (subs : & [SubtitleSentence] , ts_ms : u64 , window_ms : u64 ,) -> Vec < WindowLine >
   fn pick_initial_line (lines : & [WindowLine]) -> usize
   ```
 
-### `src/ui/queue.rs` (Role: tui, Lines: 122)
+### `src/ui/queue.rs` (Role: tui, Lines: 102)
 - **Responsibility**: Core tui logic in src/ui/queue.rs
-- **Imports**: use anyhow :: Result , use crossterm :: { cursor :: Show , event :: { self , Event , KeyCode , KeyEventKind } , execute , terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen } , } , use ratatui :: { backend :: CrosstermBackend , Terminal } , use std :: io , use std :: path :: Path , use std :: process :: Child , use std :: time :: Duration , use crate :: media :: MediaExtractor , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use render :: render_queue_browser , pub use state :: { QueueAction , QueueBrowserState , QueueCursor , QueueViewMeta , WordFilterContext } 
+- **Imports**: use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEventKind } , use ratatui :: { backend :: CrosstermBackend , Terminal } , use std :: io , use std :: path :: Path , use std :: process :: Child , use std :: time :: Duration , use crate :: media :: MediaExtractor , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use crate :: ui :: kit :: TerminalGuard , use render :: render_queue_browser , pub use state :: { QueueAction , QueueBrowserState , QueueCursor , QueueViewMeta , WordFilterContext } 
 - **Types & Enums**:
   ```rust
   pub struct QueueBrowserContext
@@ -1477,7 +1595,27 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core tui logic in src/ui/tests.rs
 - **Imports**: use super :: helpers :: natural_cmp , use super :: picker :: is_hidden_or_ignored_entry , use super :: picker :: state :: SubtitleStatus , use walkdir :: WalkDir 
 
-### `src/ui.rs` (Role: tui, Lines: 112)
+### `src/ui/theme.rs` (Role: tui, Lines: 50)
+- **Responsibility**: Core tui logic in src/ui/theme.rs
+- **Imports**: use ratatui :: style :: { Color , Modifier , Style } 
+- **Types & Enums**:
+  ```rust
+  pub struct Theme
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn pill (bg : Color) -> Style
+  fn title (focused : bool) -> Style
+  fn border (focused : bool) -> Style
+  fn key_style () -> Style
+  fn desc_style () -> Style
+  ```
+
+### `src/ui/tui_tests.rs` (Role: tui, Lines: 122)
+- **Responsibility**: Core tui logic in src/ui/tui_tests.rs
+- **Imports**: use crossterm :: event :: { KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { backend :: TestBackend , Terminal } , use super :: home :: { render :: render_home , HomeStats } , use super :: kit :: input :: { render_confirm , render_text_input , ConfirmSpec , TextSpec } , use super :: kit :: multi :: { render_multi , MultiSelectItem , MultiSelectSpec , MultiSelectState } , use super :: kit :: select :: { render_select , SelectItem , SelectSpec } , use super :: theme :: Theme 
+
+### `src/ui.rs` (Role: tui, Lines: 117)
 - **Responsibility**: Core tui logic in src/ui.rs
 - **Imports**: pub use helpers :: * , pub use inspector :: InspectSentencesParams , use anyhow :: Result , use std :: path :: PathBuf 
 - **Types & Enums**:

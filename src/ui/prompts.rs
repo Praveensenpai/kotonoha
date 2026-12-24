@@ -1,6 +1,7 @@
 use anyhow::Result;
-use inquire::Select;
 
+use super::kit::{run_select, SelectItem, SelectSpec};
+use super::theme::Theme;
 use super::SessionMode;
 
 pub fn select_session_mode(
@@ -8,29 +9,35 @@ pub fn select_session_mode(
     single_word_count: usize,
     known_lines_count: usize,
 ) -> Result<SessionMode> {
-    let options = vec![
-        format!("🎯  Mine i+1 Candidate Cards ({} candidates)", i1_count),
-        format!("Single-Word Unknowns ({} words)", single_word_count),
-        "🧭  Explore Subtitles by Difficulty (i+0 → i+n Browser)".to_string(),
-        format!(
-            "🔍  Review & Verify Known Sentences ({} lines)",
-            known_lines_count
-        ),
-        "🚪  Exit".to_string(),
+    let items = vec![
+        SelectItem::simple("Mine i+1 Candidate Cards")
+            .with_badge(format!("{i1_count} ready"), Theme::GREEN)
+            .with_detail("Mine sentences containing exactly one unknown word."),
+        SelectItem::simple("Single-Word Unknowns")
+            .with_badge(format!("{single_word_count} words"), Theme::YELLOW)
+            .with_detail("Focus on isolated unknown vocabulary terms."),
+        SelectItem::simple("Explore Subtitles by Difficulty")
+            .with_badge("i+0 -> i+n", Theme::CYAN)
+            .with_detail("Browse every subtitle line sorted from easiest to hardest."),
+        SelectItem::simple("Review & Verify Known Sentences")
+            .with_badge(format!("{known_lines_count} lines"), Theme::LAVENDER)
+            .with_detail("Double-check lines kotonoha considers fully known."),
+        SelectItem::simple("Exit").with_detail("Close this mining session."),
     ];
-
-    let choice = Select::new("Select session mode:", options).prompt()?;
-    if choice.contains("Mine i+1 Candidate") {
-        Ok(SessionMode::MineI1Candidates)
-    } else if choice.contains("Single-Word Unknowns") {
-        Ok(SessionMode::SingleWordUnknowns)
-    } else if choice.contains("Explore Subtitles") {
-        Ok(SessionMode::Explore)
-    } else if choice.contains("Review & Verify Known") {
-        Ok(SessionMode::ReviewKnownLines)
-    } else {
-        Ok(SessionMode::Exit)
-    }
+    let spec = SelectSpec {
+        title: "Session Mode",
+        subtitle: "Choose how to mine this episode",
+        help: "Use arrows or 1-5 to pick a mode.",
+        items: &items,
+        default_idx: 0,
+    };
+    Ok(match run_select(&spec)? {
+        Some(0) => SessionMode::MineI1Candidates,
+        Some(1) => SessionMode::SingleWordUnknowns,
+        Some(2) => SessionMode::Explore,
+        Some(3) => SessionMode::ReviewKnownLines,
+        _ => SessionMode::Exit,
+    })
 }
 
 pub fn ask_next_batch(
@@ -38,51 +45,49 @@ pub fn ask_next_batch(
     total_batches: usize,
     remaining_lines: usize,
 ) -> Result<bool> {
-    let prompt = format!(
-        "Proceed to Batch {}/{} ({} candidate lines remaining)?",
-        next_batch, total_batches, remaining_lines
-    );
-    let options = vec![
-        format!(
-            "🚀  Continue to Batch {}/{} ({} remaining)",
-            next_batch, total_batches, remaining_lines
-        ),
-        "🚪  Finish & Exit mining session".to_string(),
+    let subtitle =
+        format!("Batch {next_batch}/{total_batches} · {remaining_lines} candidate lines remaining");
+    let items = vec![
+        SelectItem::simple(format!("Continue to Batch {next_batch}/{total_batches}"))
+            .with_badge(format!("{remaining_lines} left"), Theme::GREEN)
+            .with_detail("Prepare AI analysis for the next batch and keep mining."),
+        SelectItem::simple("Finish & Exit")
+            .with_detail("Save progress and return to the terminal or Home Hub."),
     ];
-    let choice = Select::new(&prompt, options).prompt()?;
-    Ok(choice.contains("Continue"))
-}
-
-fn parse_sense_choice(ans_str: &str, senses: &[String]) -> Option<String> {
-    if ans_str.contains("Cancel / Go back") {
-        return None;
-    }
-    let parsed_idx = ans_str
-        .split_whitespace()
-        .next()
-        .and_then(|s| s.strip_prefix('#'))
-        .and_then(|s| s.parse::<usize>().ok());
-    if let Some(sense) = parsed_idx.and_then(|num| senses.get(num.saturating_sub(1))) {
-        return Some(sense.clone());
-    }
-    senses.first().cloned()
+    let spec = SelectSpec {
+        title: "Next Batch",
+        subtitle: &subtitle,
+        help: "Continue mining or stop here.",
+        items: &items,
+        default_idx: 0,
+    };
+    Ok(matches!(run_select(&spec)?, Some(0)))
 }
 
 pub fn select_sense(senses: &[String], target_word: &str) -> Result<Option<String>> {
     if senses.len() <= 1 {
         return Ok(senses.first().cloned());
     }
-    let mut options: Vec<String> = senses
+    let title = format!("Select Sense · {target_word}");
+    let mut items: Vec<SelectItem> = senses
         .iter()
         .enumerate()
-        .map(|(idx, s)| format!("#{:<2} {}", idx + 1, s))
+        .map(|(idx, s)| {
+            SelectItem::simple(s.clone()).with_badge(format!("#{}", idx + 1), Theme::CYAN)
+        })
         .collect();
-    options.push("🔙 Cancel / Go back to card menu".to_string());
-    let prompt = format!("Select sense for 【{}】:", target_word);
-    Ok(Select::new(&prompt, options)
-        .prompt()
-        .ok()
-        .and_then(|ans| parse_sense_choice(&ans, senses)))
+    items.push(
+        SelectItem::simple("Cancel / Go back")
+            .with_detail("Return to the card dashboard without changing sense."),
+    );
+    let spec = SelectSpec {
+        title: &title,
+        subtitle: "Pick the dictionary sense that matches this sentence",
+        help: "Esc cancels.",
+        items: &items,
+        default_idx: 0,
+    };
+    Ok(run_select(&spec)?.and_then(|idx| senses.get(idx).cloned()))
 }
 
 pub fn choose_provider(pending: &[u32]) -> Option<crate::preparation::Provider> {
@@ -97,20 +102,27 @@ pub fn choose_provider(pending: &[u32]) -> Option<crate::preparation::Provider> 
     } else {
         "episodes"
     };
-    println!("\n {} {noun} remaining ({episodes})", pending.len());
-    let options = vec![
-        format!("1. {}", Provider::Codex),
-        format!("2. {}", Provider::Agy),
-        "3. Skip preparation this time".to_owned(),
+    let subtitle = format!("{} {noun} remaining ({episodes})", pending.len());
+    let items = vec![
+        SelectItem::simple(Provider::Codex.to_string())
+            .with_badge("quota-aware", Theme::CYAN)
+            .with_detail("Uses 1-4 concurrent batches and pauses below 18% remaining quota."),
+        SelectItem::simple(Provider::Agy.to_string())
+            .with_badge("streaming", Theme::LAVENDER)
+            .with_detail("Reviews selected episodes with Gemini Helium High."),
+        SelectItem::simple("Skip review this time")
+            .with_detail("Continue immediately using Sudachi tokenization and any cached lines."),
     ];
-    let selection = Select::new("Which provider should review the subtitles?", options)
-        .with_help_message(
-            "This launch only. Esc skips. Codex uses 1–4 batches and pauses below 18%.",
-        )
-        .prompt_skippable();
-    match selection {
-        Ok(Some(choice)) if choice.starts_with("1.") => Some(Provider::Codex),
-        Ok(Some(choice)) if choice.starts_with("2.") => Some(Provider::Agy),
+    let spec = SelectSpec {
+        title: "Subtitle Review",
+        subtitle: &subtitle,
+        help: "This launch only. Esc skips.",
+        items: &items,
+        default_idx: 0,
+    };
+    match run_select(&spec) {
+        Ok(Some(0)) => Some(Provider::Codex),
+        Ok(Some(1)) => Some(Provider::Agy),
         Ok(_) => None,
         Err(err) => {
             eprintln!(" Skipping review: {err}");
