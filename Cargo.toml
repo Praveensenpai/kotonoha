@@ -1,6 +1,6 @@
 [package]
 name = "kotonoha"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 description = "言の葉 — Blazing-fast CLI Japanese $i+1$ sentence miner & card generator"
 authors = ["Praveensenpai"]
@@ -52,7 +52,7 @@ debug = 1
 opt-level = 2
 
 [profile.release]
-opt-level = "z"
+opt-level = 3
 lto = "thin"
 codegen-units = 4
 panic = "abort"
