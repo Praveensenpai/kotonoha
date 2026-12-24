@@ -1,5 +1,6 @@
 mod cache;
 mod codex;
+mod progress;
 mod provider;
 mod review;
 mod season;
@@ -128,26 +129,24 @@ async fn run_episode(
     }
     let dict = crate::session::resolve_show_user_dict(client, cues).await;
     let tokenizer = JapaneseTokenizer::new_without_normalizer_for_show(dict.as_deref())?;
+    let mut reporter = progress::Reporter::new(ep, provider, cues.len(), progress.count());
     while progress.count() < cues.len() {
         let start = progress.count();
         let end = cues.len().min(start + BATCH);
-        println!(
-            " {provider} · Episode {} · Reviewing lines {}–{} of {}",
-            ep.number,
-            start + 1,
-            end,
-            cues.len()
-        );
+        reporter.begin_batch(start, end);
         let batch = &mut cues[start..end];
         let prompt = review::prompt(&ep.title, start, batch, &tokenizer)?;
-        let decisions = provider.review(prompt).await?;
+        let decisions = match provider.review(prompt).await {
+            Ok(items) => items,
+            Err(err) => {
+                reporter.finish_paused();
+                return Err(err);
+            }
+        };
         progress.commit(batch, decisions, provider)?;
+        reporter.finish_batch(progress.count());
     }
-    println!(
-        " Saved {} reviewed lines for episode {}.",
-        progress.count(),
-        ep.number
-    );
+    reporter.finish_ok(progress.count());
     Ok(())
 }
 

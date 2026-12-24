@@ -1,0 +1,177 @@
+use super::{season::Episode, Provider};
+use console::style;
+use indicatif::{ProgressBar, ProgressStyle};
+use std::io::IsTerminal;
+use std::time::{Duration, Instant};
+
+const TICK_INTERVAL: Duration = Duration::from_millis(80);
+const BAR_TEMPLATE: &str =
+    " {spinner:.cyan} {bar:20.green/black.bright} {pos}/{len}  {percent:>3}%  {elapsed}  {msg}";
+const SPINNER_CHARS: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", " "];
+
+pub(super) struct Reporter {
+    pb: Option<ProgressBar>,
+    episode: u32,
+    total_lines: usize,
+    batch_size: usize,
+    total_batches: usize,
+    completed_batches: usize,
+    started: Instant,
+}
+
+impl Reporter {
+    pub fn new(ep: &Episode, provider: Provider, total_lines: usize, cached: usize) -> Self {
+        let interactive = std::io::stderr().is_terminal() && std::io::stdout().is_terminal();
+        let total_batches = total_lines.div_ceil(super::BATCH);
+        let pb = if interactive {
+            println!(
+                " {} · {}",
+                style(format!("Preparing Episode {}", ep.number)).bold(),
+                style(provider).cyan()
+            );
+            Some(build_bar(total_lines, cached))
+        } else {
+            println!(
+                "[ep {}] starting with {provider} ({cached}/{total_lines} lines cached)",
+                ep.number
+            );
+            None
+        };
+        Self {
+            pb,
+            episode: ep.number,
+            total_lines,
+            batch_size: super::BATCH,
+            total_batches,
+            completed_batches: 0,
+            started: Instant::now(),
+        }
+    }
+
+    pub fn begin_batch(&self, start: usize, end: usize) {
+        let batch_no = (start / self.batch_size) + 1;
+        let remaining_batches = batch_count_remaining(self.total_lines, start, self.batch_size);
+        let eta = eta_label(estimate_eta(
+            self.completed_batches,
+            remaining_batches,
+            self.started.elapsed(),
+        ));
+        if let Some(pb) = &self.pb {
+            let detail = format!(
+                "batch {batch_no}/{} · lines {}–{end}",
+                self.total_batches,
+                start + 1
+            );
+            pb.set_message(format!("{eta}\n   {}", style(detail).dim()));
+            return;
+        }
+        let elapsed = format_duration(self.started.elapsed());
+        println!(
+            "[ep {}] batch {batch_no}/{} (lines {}–{end}/{}) · {start}/{} ({}%) · {elapsed} · {eta}",
+            self.episode,
+            self.total_batches,
+            start + 1,
+            self.total_lines,
+            self.total_lines,
+            percent(start, self.total_lines),
+        );
+    }
+
+    pub fn finish_batch(&mut self, done_lines: usize) {
+        self.completed_batches += 1;
+        if let Some(pb) = &self.pb {
+            pb.set_position(done_lines as u64);
+        }
+    }
+
+    pub fn finish_ok(mut self, done_lines: usize) {
+        let elapsed = format_duration(self.started.elapsed());
+        if let Some(pb) = self.pb.take() {
+            pb.finish_and_clear();
+            println!(
+                " {} Saved {done_lines}/{} lines for Episode {} in {elapsed}",
+                style("✓").green().bold(),
+                self.total_lines,
+                self.episode,
+            );
+            return;
+        }
+        println!(
+            "[ep {}] saved {done_lines}/{} lines in {elapsed}",
+            self.episode, self.total_lines
+        );
+    }
+
+    pub fn finish_paused(mut self) {
+        if let Some(pb) = self.pb.take() {
+            pb.finish_and_clear();
+        }
+    }
+}
+
+impl Drop for Reporter {
+    fn drop(&mut self) {
+        if let Some(pb) = self.pb.take() {
+            pb.finish_and_clear();
+        }
+    }
+}
+
+fn build_bar(total_lines: usize, cached: usize) -> ProgressBar {
+    let pb = ProgressBar::new(total_lines as u64);
+    if let Ok(style) = ProgressStyle::default_bar().template(BAR_TEMPLATE) {
+        pb.set_style(style.tick_strings(SPINNER_CHARS).progress_chars("━╺─"));
+    }
+    pb.set_position(cached as u64);
+    pb.enable_steady_tick(TICK_INTERVAL);
+    pb
+}
+
+pub(super) fn batch_count_remaining(total: usize, start: usize, batch_size: usize) -> usize {
+    if batch_size == 0 || start >= total {
+        return 0;
+    }
+    (total - start).div_ceil(batch_size)
+}
+
+pub(super) fn estimate_eta(
+    completed_batches: usize,
+    remaining_batches: usize,
+    elapsed: Duration,
+) -> Option<Duration> {
+    if completed_batches == 0 || remaining_batches == 0 {
+        return None;
+    }
+    let per_batch = elapsed.as_secs_f64() / completed_batches as f64;
+    Some(Duration::from_secs_f64(
+        per_batch * remaining_batches as f64,
+    ))
+}
+
+pub(super) fn eta_label(eta: Option<Duration>) -> String {
+    match eta {
+        None => "eta calculating".to_owned(),
+        Some(d) if d.as_secs() == 0 => "eta <1s".to_owned(),
+        Some(d) => format!("eta ~{}", format_duration(d)),
+    }
+}
+
+pub(super) fn format_duration(duration: Duration) -> String {
+    let secs = duration.as_secs();
+    if secs < 60 {
+        return format!("{secs}s");
+    }
+    let mins = secs / 60;
+    if mins < 60 {
+        let rem = secs % 60;
+        return format!("{mins}m {rem:02}s");
+    }
+    format!("{}h {:02}m", mins / 60, mins % 60)
+}
+
+fn percent(done: usize, total: usize) -> usize {
+    if total == 0 {
+        return 0;
+    }
+    (done * 100) / total
+}

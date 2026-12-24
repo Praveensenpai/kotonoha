@@ -153,6 +153,35 @@ fn corrected_word_drives_mining_without_replacing_the_sentence() -> Result<()> {
 }
 
 #[test]
+fn formats_durations_and_estimates_eta_from_current_run() {
+    use std::time::Duration;
+    assert_eq!(progress::format_duration(Duration::from_secs(9)), "9s");
+    assert_eq!(progress::format_duration(Duration::from_secs(81)), "1m 21s");
+    assert_eq!(
+        progress::format_duration(Duration::from_secs(3840)),
+        "1h 04m"
+    );
+    assert_eq!(progress::estimate_eta(0, 10, Duration::from_secs(5)), None);
+    assert_eq!(progress::estimate_eta(2, 0, Duration::from_secs(10)), None);
+    assert_eq!(
+        progress::estimate_eta(2, 5, Duration::from_secs(20)),
+        Some(Duration::from_secs(50))
+    );
+    assert_eq!(progress::eta_label(None), "eta calculating");
+    assert_eq!(
+        progress::eta_label(Some(Duration::from_millis(550))),
+        "eta <1s"
+    );
+    assert_eq!(
+        progress::eta_label(Some(Duration::from_secs(81))),
+        "eta ~1m 21s"
+    );
+    assert_eq!(progress::batch_count_remaining(495, 0, 24), 21);
+    assert_eq!(progress::batch_count_remaining(495, 480, 24), 1);
+    assert_eq!(progress::batch_count_remaining(495, 495, 24), 0);
+}
+
+#[test]
 fn prompts_on_any_episode_once_per_season() {
     assert!(should_ask(false, false, false));
     assert!(!should_ask(true, false, false));
