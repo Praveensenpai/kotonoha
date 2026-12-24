@@ -1,9 +1,3 @@
 /target
-/tools/normalizer/data/
-/tools/normalizer/artifacts/
-/tools/normalizer/.venv/
-/tools/normalizer/.mypy_cache/
-/tools/normalizer/.pytest_cache/
-/tools/normalizer/.ruff_cache/
 **/__pycache__/
 *.pyc
