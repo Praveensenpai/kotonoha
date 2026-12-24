@@ -99,8 +99,9 @@ episodes. Review uses your account quota.
 Codex checks usage before each batch and pauses if either window has 10% or
 less remaining or usage is unavailable. Kotonoha never switches reviewers automatically.
 
-Episode 1 runs first. The remaining episodes run in the background, even
-after you exit. Reopen the season to resume interrupted work. Kotonoha saves
+All selected episodes run first in the foreground in episode order. Any
+unselected approved episodes run in the background, even after you exit. Reopen
+the season to resume interrupted work. Kotonoha saves
 each validated batch of up to 250 lines (auto-splitting down to 24 on error) under
 `~/.local/share/kotonoha/corrections/`. Each season folder includes the saved
 choice in `plan.json` and background progress in `background.log` when applicable.

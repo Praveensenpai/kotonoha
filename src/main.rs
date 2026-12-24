@@ -219,18 +219,21 @@ async fn load_and_pair_inputs(
     input_paths: &[PathBuf],
     client: &reqwest::Client,
 ) -> Result<Vec<srt::SubtitleSentence>> {
-    let mut all_sentences = Vec::new();
-    let mut paired_count = 0;
-    let mut handled_seasons = std::collections::HashSet::new();
+    let mut loaded = Vec::new();
 
     for input_path in input_paths {
-        let Some(mut sentences) = load_single_input(input_path) else {
+        let Some(sentences) = load_single_input(input_path) else {
             continue;
         };
-        preparation::open(input_path, &mut sentences, client, &mut handled_seasons).await;
-        all_sentences.extend(sentences);
-        paired_count += 1;
+        loaded.push((input_path.clone(), sentences));
     }
+
+    preparation::open_batch(&mut loaded, client).await;
+    let paired_count = loaded.len();
+    let all_sentences: Vec<srt::SubtitleSentence> = loaded
+        .into_iter()
+        .flat_map(|(_, sentences)| sentences)
+        .collect();
 
     if all_sentences.is_empty() {
         anyhow::bail!("No valid subtitle lines found from selected file(s).");

@@ -242,6 +242,27 @@ fn does_not_split_quota_or_login_errors() {
 }
 
 #[test]
+fn groups_and_sorts_selected_episodes_by_season() {
+    let mut items = vec![
+        (PathBuf::from("Show - E16.mkv"), vec![cue("c")]),
+        (PathBuf::from("Show - E14.mkv"), vec![cue("a")]),
+        (PathBuf::from("Show - E15.mkv"), vec![cue("b")]),
+        (PathBuf::from("Movie (2025).mkv"), vec![cue("m")]),
+    ];
+    let (episodes, groups) = collect_seasons(&mut items, false);
+    assert_eq!(groups.len(), 1);
+    let ordered: Vec<u32> = groups
+        .values()
+        .next()
+        .expect("season group")
+        .iter()
+        .map(|&i| episodes[i].as_ref().expect("episode").number)
+        .collect();
+    assert_eq!(ordered, vec![14, 15, 16]);
+    assert!(episodes[3].is_none());
+}
+
+#[test]
 fn prompts_on_any_episode_once_per_season() {
     assert!(should_ask(false, false, false));
     assert!(!should_ask(true, false, false));

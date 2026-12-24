@@ -627,7 +627,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub struct LookupResult
   ```
 
-### `src/main.rs` (Role: general, Lines: 364)
+### `src/main.rs` (Role: general, Lines: 367)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use anyhow :: Result , use config :: AppConfig , use console :: style , use db :: Database , use dict :: DictionaryService , use srt :: parse_subtitle , use std :: path :: { Path , PathBuf } , use ui :: TerminalUi 
 
@@ -910,28 +910,28 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn resolve (& self , text : & str , tokenizer : & JapaneseTokenizer) -> Result < Vec < TokenInfo > >
   ```
 
-### `src/preparation/season.rs` (Role: general, Lines: 187)
+### `src/preparation/season.rs` (Role: general, Lines: 190)
 - **Responsibility**: Core general logic in src/preparation/season.rs
-- **Imports**: use crate :: { bundle , commands , config , srt } , use anyhow :: { Context , Result } , use regex :: Regex , use serde :: { Deserialize , Serialize } , use std :: collections :: BTreeMap , use std :: path :: { Path , PathBuf } , use std :: sync :: LazyLock 
+- **Imports**: use crate :: { bundle , commands , config , srt } , use anyhow :: { Context , Result } , use regex :: Regex , use serde :: { Deserialize , Serialize } , use std :: collections :: { BTreeMap , BTreeSet } , use std :: path :: { Path , PathBuf } , use std :: sync :: LazyLock 
 - **Public Functions & Signatures**:
   ```rust
   fn detect (input : & Path) -> Option < Self >
   fn discover (& self) -> Result < BTreeMap < u32 , PathBuf > >
-  fn choose (ep : & Episode) -> Result < Self >
+  fn choose (ep : & Episode , selected : & BTreeSet < u32 >) -> Result < Self >
   fn includes (& self , ep : & Episode) -> bool
   ```
 
-### `src/preparation/tests.rs` (Role: general, Lines: 261)
+### `src/preparation/tests.rs` (Role: general, Lines: 282)
 - **Responsibility**: Core general logic in src/preparation/tests.rs
 - **Imports**: use super :: * , use anyhow :: Result , use serde_json :: json , use std :: fs 
 
-### `src/preparation.rs` (Role: general, Lines: 253)
+### `src/preparation.rs` (Role: general, Lines: 307)
 - **Responsibility**: Core general logic in src/preparation.rs
-- **Imports**: use cache :: Progress , pub (crate) use provider :: Provider , pub (crate) use review :: Decision , use season :: { Episode , Plan } , use crate :: { config , nlp :: JapaneseTokenizer , srt :: SubtitleSentence } , use anyhow :: { ensure , Context , Result } , use std :: collections :: HashSet , use std :: io :: IsTerminal , use std :: os :: unix :: process :: CommandExt , use std :: path :: { Path , PathBuf } , use std :: process :: { Command , Stdio } 
+- **Imports**: use cache :: Progress , pub (crate) use provider :: Provider , pub (crate) use review :: Decision , use season :: { Episode , Plan } , use crate :: { config , nlp :: JapaneseTokenizer , srt :: SubtitleSentence } , use anyhow :: { ensure , Context , Result } , use std :: collections :: { BTreeMap , BTreeSet } , use std :: io :: IsTerminal , use std :: os :: unix :: process :: CommandExt , use std :: path :: { Path , PathBuf } , use std :: process :: { Command , Stdio } 
 - **Public Functions & Signatures**:
   ```rust
   fn reuse (input : & Path , cues : & mut [SubtitleSentence])
-  async fn open (input : & Path , cues : & mut [SubtitleSentence] , client : & reqwest :: Client , handled : & mut HashSet < PathBuf > ,)
+  async fn open_batch (items : & mut [(PathBuf , Vec < SubtitleSentence >)] , client : & reqwest :: Client)
   async fn background (key : & str) -> Result < () >
   ```
 
@@ -1347,7 +1347,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn select_bundle_source_files () -> Result < Vec < PathBuf > >
   ```
 
-### `src/ui/prompts.rs` (Role: tui, Lines: 125)
+### `src/ui/prompts.rs` (Role: tui, Lines: 130)
 - **Responsibility**: Core tui logic in src/ui/prompts.rs
 - **Imports**: use anyhow :: Result , use inquire :: Select , use super :: SessionMode 
 - **Types & Enums**:
@@ -1359,7 +1359,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn select_session_mode (i1_count : usize , single_word_count : usize , known_lines_count : usize ,) -> Result < SessionMode >
   fn ask_next_batch (next_batch : usize , total_batches : usize , remaining_lines : usize ,) -> Result < bool >
   fn select_sense (senses : & [String] , target_word : & str) -> Result < Option < String > >
-  fn choose_preparation (title : & str , count : usize) -> Result < Preparation >
+  fn choose_preparation (title : & str , count : usize , selected_count : usize) -> Result < Preparation >
   fn choose_provider () -> Result < crate :: preparation :: Provider >
   ```
 

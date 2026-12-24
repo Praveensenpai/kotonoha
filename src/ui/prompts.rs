@@ -87,16 +87,21 @@ pub fn select_sense(senses: &[String], target_word: &str) -> Result<Option<Strin
 
 pub enum Preparation {
     Season,
-    Episode,
+    Selected,
     Skip,
 }
 
-pub fn choose_preparation(title: &str, count: usize) -> Result<Preparation> {
+pub fn choose_preparation(title: &str, count: usize, selected_count: usize) -> Result<Preparation> {
     let noun = if count == 1 { "episode" } else { "episodes" };
     println!("\n {title}\n {count} {noun} detected\n");
+    let second = if selected_count > 1 {
+        format!("2. Prepare selected episodes only ({selected_count})")
+    } else {
+        "2. Prepare this episode only".to_owned()
+    };
     let options = vec![
         "1. Prepare entire season",
-        "2. Prepare this episode only",
+        second.as_str(),
         "3. Skip preparation",
     ];
     let selected = Select::new(
@@ -109,7 +114,7 @@ pub fn choose_preparation(title: &str, count: usize) -> Result<Preparation> {
     .prompt()?;
     Ok(match selected.as_bytes().first() {
         Some(b'1') => Preparation::Season,
-        Some(b'2') => Preparation::Episode,
+        Some(b'2') => Preparation::Selected,
         _ => Preparation::Skip,
     })
 }

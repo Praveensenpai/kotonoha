@@ -217,8 +217,7 @@ async fn run_explore_command() -> Result<()> {
     } else {
         raw_paths
     };
-    let mut sentences = Vec::new();
-    let mut handled_seasons = std::collections::HashSet::new();
+    let mut loaded = Vec::new();
     for p in &input_paths {
         let (sub_path, vid_path) = find_paired_media(p)
             .map(|(s, v)| (s, Some(v)))
@@ -231,9 +230,10 @@ async fn run_explore_command() -> Result<()> {
                 .iter_mut()
                 .for_each(|s| s.video_path = Some(vid.clone()));
         }
-        crate::preparation::open(p, &mut parsed, &http_client, &mut handled_seasons).await;
-        sentences.extend(parsed);
+        loaded.push((p.clone(), parsed));
     }
+    crate::preparation::open_batch(&mut loaded, &http_client).await;
+    let sentences: Vec<_> = loaded.into_iter().flat_map(|(_, cues)| cues).collect();
     let dict = crate::session::resolve_show_user_dict(&http_client, &sentences).await;
     let tokenizer = JapaneseTokenizer::for_cues(&sentences, dict.as_deref())?;
     let mut known_words = db.get_known_words().await?;

@@ -15,7 +15,7 @@ use season::{Episode, Plan};
 
 use crate::{config, nlp::JapaneseTokenizer, srt::SubtitleSentence};
 use anyhow::{ensure, Context, Result};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::IsTerminal;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -34,27 +34,62 @@ pub fn reuse(input: &Path, cues: &mut [SubtitleSentence]) {
     }
 }
 
-pub async fn open(
-    input: &Path,
-    cues: &mut [SubtitleSentence],
-    client: &reqwest::Client,
-    handled: &mut HashSet<PathBuf>,
-) {
+pub async fn open_batch(items: &mut [(PathBuf, Vec<SubtitleSentence>)], client: &reqwest::Client) {
     let force = std::env::args().any(|arg| arg == "--prepare");
-    let Some(ep) = Episode::detect(input) else {
-        if force {
-            eprintln!(
-                " Could not identify an episode number in {}",
-                input.display()
-            );
-        }
-        return;
+    let (episodes, groups) = collect_seasons(items, force);
+    let mut ctx = BatchCtx {
+        items,
+        episodes: &episodes,
+        client,
+        force,
     };
-    if cues.is_empty() {
-        return;
+    for (folder, indices) in groups {
+        if let Err(err) = ctx.run_season(&folder, &indices).await {
+            eprintln!(" Preparation paused: {err:#}. Continuing with available vocabulary.");
+        }
     }
-    if let Err(err) = foreground(&ep, cues, client, handled).await {
-        eprintln!(" Preparation paused: {err:#}. Continuing with available vocabulary.");
+}
+
+fn collect_seasons(
+    items: &mut [(PathBuf, Vec<SubtitleSentence>)],
+    force: bool,
+) -> (Vec<Option<Episode>>, BTreeMap<PathBuf, Vec<usize>>) {
+    let mut episodes = Vec::with_capacity(items.len());
+    let mut groups: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
+    for (idx, (input, cues)) in items.iter_mut().enumerate() {
+        let Some(ep) = Episode::detect(input) else {
+            if force {
+                eprintln!(
+                    " Could not identify an episode number in {}",
+                    input.display()
+                );
+            }
+            episodes.push(None);
+            continue;
+        };
+        if cues.is_empty() {
+            episodes.push(None);
+            continue;
+        }
+        load_cached_notice(&ep, cues);
+        groups.entry(ep.folder.clone()).or_default().push(idx);
+        episodes.push(Some(ep));
+    }
+    for indices in groups.values_mut() {
+        indices.sort_by_key(|&i| episodes[i].as_ref().map(|e| e.number).unwrap_or(u32::MAX));
+    }
+    (episodes, groups)
+}
+
+fn load_cached_notice(ep: &Episode, cues: &mut [SubtitleSentence]) {
+    match Progress::load(ep, cues) {
+        Ok(cached) if cached.count() > 0 => println!(
+            " Using {} reviewed lines for episode {}.",
+            cached.count(),
+            ep.number
+        ),
+        Ok(_) => {}
+        Err(err) => eprintln!(" Could not load corrections: {err:#}"),
     }
 }
 
@@ -62,52 +97,71 @@ fn should_ask(has_plan: bool, force: bool, already_handled: bool) -> bool {
     !already_handled && (!has_plan || force)
 }
 
-async fn foreground(
-    ep: &Episode,
-    cues: &mut [SubtitleSentence],
-    client: &reqwest::Client,
-    handled: &mut HashSet<PathBuf>,
-) -> Result<()> {
-    let force = std::env::args().any(|arg| arg == "--prepare");
-    let path = ep.folder.join(PLAN);
-    let cached = Progress::load(ep, cues)?;
-    if cached.count() > 0 {
-        println!(
-            " Using {} reviewed lines for episode {}.",
-            cached.count(),
-            ep.number
-        );
+struct BatchCtx<'a> {
+    items: &'a mut [(PathBuf, Vec<SubtitleSentence>)],
+    episodes: &'a [Option<Episode>],
+    client: &'a reqwest::Client,
+    force: bool,
+}
+
+impl BatchCtx<'_> {
+    async fn run_season(&mut self, folder: &Path, indices: &[usize]) -> Result<()> {
+        let path = folder.join(PLAN);
+        let ask = should_ask(path.exists(), self.force, false);
+        if !ask && !path.exists() {
+            return Ok(());
+        }
+        if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+            return Ok(());
+        }
+        let guard = cache::lock(folder)?;
+        let selected: BTreeSet<u32> = indices
+            .iter()
+            .filter_map(|&i| self.episodes[i].as_ref().map(|e| e.number))
+            .collect();
+        let first_ep = indices
+            .iter()
+            .find_map(|&i| self.episodes[i].as_ref())
+            .context("Missing episode metadata")?;
+        let mut plan = if self.force || !path.exists() {
+            let choice = Plan::choose(first_ep, &selected)?;
+            cache::save(&path, &choice)?;
+            choice
+        } else {
+            cache::read::<Plan>(&path)?.context("Missing preparation plan")?
+        };
+        let Some(provider) = plan.provider else {
+            return Ok(());
+        };
+        self.run_selected(indices, &mut plan, provider).await?;
+        if !plan.pending.is_empty() {
+            drop(guard);
+            launch(folder)?;
+            let count = plan.pending.len();
+            let noun = if count == 1 { "episode" } else { "episodes" };
+            println!(" Preparing {count} remaining {noun} in the background with {provider}.");
+        }
+        Ok(())
     }
-    let already_handled = handled.contains(&ep.folder);
-    let ask = should_ask(path.exists(), force, already_handled);
-    if already_handled || (!ask && !path.exists()) {
-        return Ok(());
+
+    async fn run_selected(
+        &mut self,
+        indices: &[usize],
+        plan: &mut Plan,
+        provider: Provider,
+    ) -> Result<()> {
+        for &idx in indices {
+            let Some(ep) = self.episodes[idx].as_ref() else {
+                continue;
+            };
+            if !plan.includes(ep) {
+                continue;
+            }
+            run_episode(ep, &mut self.items[idx].1, self.client, provider).await?;
+            finish(plan, ep)?;
+        }
+        Ok(())
     }
-    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        return Ok(());
-    }
-    handled.insert(ep.folder.clone());
-    let guard = cache::lock(&ep.folder)?;
-    let mut plan = if force || !path.exists() {
-        let choice = Plan::choose(ep)?;
-        cache::save(&path, &choice)?;
-        choice
-    } else {
-        cache::read::<Plan>(&path)?.context("Missing preparation plan")?
-    };
-    let Some(provider) = plan.provider else {
-        return Ok(());
-    };
-    if plan.includes(ep) && (ep.number == 1 || !plan.pending.contains(&1)) {
-        run_episode(ep, cues, client, provider).await?;
-        finish(&mut plan, ep)?;
-    }
-    if !plan.pending.is_empty() {
-        drop(guard);
-        launch(&ep.folder)?;
-        println!(" Preparing remaining episodes in the background with {provider}.");
-    }
-    Ok(())
 }
 
 fn finish(plan: &mut Plan, ep: &Episode) -> Result<()> {

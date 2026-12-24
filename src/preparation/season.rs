@@ -2,7 +2,7 @@ use crate::{bundle, commands, config, srt};
 use anyhow::{Context, Result};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -144,12 +144,15 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-    pub fn choose(ep: &Episode) -> Result<Self> {
+    pub fn choose(ep: &Episode, selected: &BTreeSet<u32>) -> Result<Self> {
         let mut episodes = ep.discover()?;
-        let choice = crate::ui::prompts::choose_preparation(&ep.title, episodes.len())?;
+        let choice =
+            crate::ui::prompts::choose_preparation(&ep.title, episodes.len(), selected.len())?;
         match choice {
             crate::ui::prompts::Preparation::Season => {}
-            crate::ui::prompts::Preparation::Episode => episodes.retain(|n, _| *n == ep.number),
+            crate::ui::prompts::Preparation::Selected => {
+                episodes.retain(|n, _| selected.contains(n));
+            }
             crate::ui::prompts::Preparation::Skip => episodes.clear(),
         }
         let pending = episodes.keys().copied().collect();
