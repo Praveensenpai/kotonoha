@@ -8,6 +8,7 @@ mod dict;
 mod media;
 mod miner;
 mod nlp;
+mod preparation;
 mod queue;
 mod session;
 mod srt;
@@ -214,14 +215,18 @@ fn load_single_input(input_path: &Path) -> Option<Vec<srt::SubtitleSentence>> {
     Some(sentences)
 }
 
-fn load_and_pair_inputs(input_paths: &[PathBuf]) -> Result<Vec<srt::SubtitleSentence>> {
+async fn load_and_pair_inputs(
+    input_paths: &[PathBuf],
+    client: &reqwest::Client,
+) -> Result<Vec<srt::SubtitleSentence>> {
     let mut all_sentences = Vec::new();
     let mut paired_count = 0;
 
     for input_path in input_paths {
-        let Some(sentences) = load_single_input(input_path) else {
+        let Some(mut sentences) = load_single_input(input_path) else {
             continue;
         };
+        preparation::open(input_path, &mut sentences, client).await;
         all_sentences.extend(sentences);
         paired_count += 1;
     }
@@ -246,7 +251,7 @@ fn parse_session_args() -> Result<(bool, Vec<PathBuf>)> {
     let is_explore = raw_args.iter().any(|a| a == "--explore" || a == "-e");
     let input_paths: Vec<PathBuf> = raw_args
         .into_iter()
-        .filter(|a| a != "--explore" && a != "-e")
+        .filter(|a| a != "--explore" && a != "-e" && a != "--prepare")
         .map(PathBuf::from)
         .collect();
     for path in &input_paths {
@@ -272,7 +277,7 @@ async fn run_explore_mode(
     http_client: &reqwest::Client,
 ) -> Result<()> {
     let user_dict_path = session::resolve_show_user_dict(http_client, sentences).await;
-    let tokenizer = nlp::JapaneseTokenizer::new_for_show(user_dict_path.as_deref())?;
+    let tokenizer = nlp::JapaneseTokenizer::for_cues(sentences, user_dict_path.as_deref())?;
     let mut known_words = db.get_known_words().await?;
     let mut ignored_words = db.get_ignored_words().await?;
     let video_path = sentences.iter().find_map(|s| s.video_path.as_deref());
@@ -292,6 +297,9 @@ async fn run_explore_mode(
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some(preparation::WORKER) {
+        return preparation::background(&std::env::args().nth(2).unwrap_or_default()).await;
+    }
     let _ = crate::queue::ensure_mpv_companion_script_installed();
 
     let first_arg = std::env::args().nth(1);
@@ -316,7 +324,7 @@ async fn main() -> Result<()> {
 
     let _ = DictionaryService::ensure_offline_dictionaries_ready(&http_client, &mut db).await;
     let (is_explore, input_paths) = parse_session_args()?;
-    let sentences = load_and_pair_inputs(&input_paths)?;
+    let sentences = load_and_pair_inputs(&input_paths, &http_client).await?;
 
     if is_explore {
         return run_explore_mode(&sentences, &cfg, db, &http_client).await;

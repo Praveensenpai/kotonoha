@@ -84,3 +84,42 @@ pub fn select_sense(senses: &[String], target_word: &str) -> Result<Option<Strin
         .ok()
         .and_then(|ans| parse_sense_choice(&ans, senses)))
 }
+
+pub enum Preparation {
+    Season,
+    Episode,
+    Skip,
+}
+
+pub fn choose_preparation(title: &str, count: usize) -> Result<Preparation> {
+    let noun = if count == 1 { "episode" } else { "episodes" };
+    println!("\n {title}\n {count} {noun} detected\n");
+    let options = vec![
+        "1. Prepare entire season",
+        "2. Prepare this episode only",
+        "3. Skip preparation",
+    ];
+    let selected = Select::new(
+        "Prepare this season for improved vocabulary extraction?",
+        options,
+    )
+    .with_help_message(
+        "Review sends dialogue and Sudachi tokens to your chosen provider. Esc cancels.",
+    )
+    .prompt()?;
+    Ok(match selected.as_bytes().first() {
+        Some(b'1') => Preparation::Season,
+        Some(b'2') => Preparation::Episode,
+        _ => Preparation::Skip,
+    })
+}
+
+pub fn choose_provider() -> Result<crate::preparation::Provider> {
+    use crate::preparation::Provider;
+    Ok(Select::new(
+        "Which provider should review the subtitles?",
+        vec![Provider::Codex, Provider::Agy],
+    )
+    .with_help_message("Saved for this preparation. Codex pauses at 10% remaining quota.")
+    .prompt()?)
+}

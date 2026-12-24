@@ -13,6 +13,7 @@ fn unignored_name_is_counted_as_unknown_and_mineable() {
         text: "東京へ行く".to_string(),
         video_path: None,
         actor: None,
+        review: None,
     };
 
     let mut known = HashSet::new();
@@ -36,6 +37,7 @@ fn ignored_name_is_skipped_and_not_counted_as_unknown() {
         text: "東京へ行く".to_string(),
         video_path: None,
         actor: None,
+        review: None,
     };
 
     let mut known = HashSet::new();
@@ -60,6 +62,7 @@ fn katakana_loanword_is_mineable_as_i1_candidate() {
         text: "温かいコーヒーを飲む".to_string(),
         video_path: None,
         actor: None,
+        review: None,
     };
 
     let mut known = HashSet::new();
@@ -84,6 +87,7 @@ fn complete_sentence_preferred_over_fragment_for_same_target() {
         text: "そうか、コーヒー。".to_string(),
         video_path: None,
         actor: None,
+        review: None,
     };
 
     let rich = SubtitleSentence {
@@ -93,6 +97,7 @@ fn complete_sentence_preferred_over_fragment_for_same_target() {
         text: "温かいコーヒーを飲むよ。".to_string(),
         video_path: None,
         actor: None,
+        review: None,
     };
 
     let mut known = HashSet::new();
@@ -122,6 +127,7 @@ fn verbs_like_machigau_affect_i1_candidate_generation() {
         text: "なでしこ 私が間違ってたぞ！".to_string(),
         video_path: None,
         actor: None,
+        review: None,
     };
 
     // Scenario 1: Only "私" is known -> sentence has 2 unknowns ("なでしこ", "間違う")
@@ -175,6 +181,7 @@ fn i1_candidate_tracks_surface_and_excludes_self_from_other_unknowns() {
         text: "私が間違ってたぞ！".to_string(),
         video_path: None,
         actor: None,
+        review: None,
     };
 
     let mut known = HashSet::new();
@@ -209,6 +216,7 @@ fn test_extract_dialogue_context_preserves_overlapping_lines() {
             text: "さわ子先生！？".to_string(),
             video_path: None,
             actor: None,
+            review: None,
         },
         SubtitleSentence {
             index: 373,
@@ -217,6 +225,7 @@ fn test_extract_dialogue_context_preserves_overlapping_lines() {
             text: "ほら 見て".to_string(),
             video_path: None,
             actor: None,
+            review: None,
         },
         SubtitleSentence {
             index: 374,
@@ -225,6 +234,7 @@ fn test_extract_dialogue_context_preserves_overlapping_lines() {
             text: "さわ子先生も 相変わらずで".to_string(),
             video_path: None,
             actor: None,
+            review: None,
         },
         SubtitleSentence {
             index: 376,
@@ -233,6 +243,7 @@ fn test_extract_dialogue_context_preserves_overlapping_lines() {
             text: "ケッ".to_string(),
             video_path: None,
             actor: None,
+            review: None,
         },
     ];
 

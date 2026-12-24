@@ -12,6 +12,7 @@ fn make_sentence(text: &str, index: usize, start_ms: u64) -> SubtitleSentence {
         text: text.to_string(),
         video_path: None,
         actor: None,
+        review: None,
     }
 }
 

@@ -1,0 +1,184 @@
+mod cache;
+mod codex;
+mod provider;
+mod review;
+mod season;
+
+#[cfg(test)]
+mod tests;
+
+use cache::Progress;
+pub(crate) use provider::Provider;
+pub(crate) use review::Decision;
+use season::{Episode, Plan};
+
+use crate::{config, nlp::JapaneseTokenizer, srt::SubtitleSentence};
+use anyhow::{ensure, Context, Result};
+use std::io::IsTerminal;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+const BATCH: usize = 24;
+const PLAN: &str = "plan.json";
+pub const WORKER: &str = "--kotonoha-season-worker";
+
+pub fn reuse(input: &Path, cues: &mut [SubtitleSentence]) {
+    if let Some(ep) = Episode::detect(input) {
+        if let Err(err) = Progress::load(&ep, cues) {
+            eprintln!(" Could not load corrections: {err:#}");
+        }
+    }
+}
+
+pub async fn open(input: &Path, cues: &mut [SubtitleSentence], client: &reqwest::Client) {
+    let force = std::env::args().any(|arg| arg == "--prepare");
+    let Some(ep) = Episode::detect(input) else {
+        if force {
+            eprintln!(
+                " Could not identify an episode number in {}",
+                input.display()
+            );
+        }
+        return;
+    };
+    if cues.is_empty() {
+        return;
+    }
+    if let Err(err) = foreground(&ep, cues, client, force).await {
+        eprintln!(" Preparation paused: {err:#}. Continuing with available vocabulary.");
+    }
+}
+
+async fn foreground(
+    ep: &Episode,
+    cues: &mut [SubtitleSentence],
+    client: &reqwest::Client,
+    force: bool,
+) -> Result<()> {
+    let path = ep.folder.join(PLAN);
+    let cached = Progress::load(ep, cues)?;
+    if cached.count() > 0 {
+        println!(
+            " Using {} reviewed lines for episode {}.",
+            cached.count(),
+            ep.number
+        );
+    }
+    let ask = (ep.number == 1 && !path.exists()) || force;
+    if !ask && !path.exists() {
+        return Ok(());
+    }
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return Ok(());
+    }
+    let guard = cache::lock(&ep.folder)?;
+    let mut plan = if force || !path.exists() {
+        let choice = Plan::choose(ep)?;
+        cache::save(&path, &choice)?;
+        choice
+    } else {
+        cache::read::<Plan>(&path)?.context("Missing preparation plan")?
+    };
+    let Some(provider) = plan.provider else {
+        return Ok(());
+    };
+    if plan.includes(ep) && (ep.number == 1 || !plan.pending.contains(&1)) {
+        run_episode(ep, cues, client, provider).await?;
+        finish(&mut plan, ep)?;
+    }
+    if !plan.pending.is_empty() {
+        drop(guard);
+        launch(&ep.folder)?;
+        println!(" Preparing remaining episodes in the background with {provider}.");
+    }
+    Ok(())
+}
+
+fn finish(plan: &mut Plan, ep: &Episode) -> Result<()> {
+    if plan.pending.contains(&ep.number) {
+        plan.pending.retain(|n| *n != ep.number);
+        cache::save(&ep.folder.join(PLAN), plan)?;
+    }
+    Ok(())
+}
+
+async fn run_episode(
+    ep: &Episode,
+    cues: &mut [SubtitleSentence],
+    client: &reqwest::Client,
+    provider: Provider,
+) -> Result<()> {
+    let mut progress = Progress::load(ep, cues)?;
+    if progress.count() == cues.len() {
+        return Ok(());
+    }
+    let dict = crate::session::resolve_show_user_dict(client, cues).await;
+    let tokenizer = JapaneseTokenizer::new_without_normalizer_for_show(dict.as_deref())?;
+    while progress.count() < cues.len() {
+        let start = progress.count();
+        let end = cues.len().min(start + BATCH);
+        println!(
+            " {provider} · Episode {} · Reviewing lines {}–{} of {}",
+            ep.number,
+            start + 1,
+            end,
+            cues.len()
+        );
+        let batch = &mut cues[start..end];
+        let prompt = review::prompt(&ep.title, start, batch, &tokenizer)?;
+        let decisions = provider.review(prompt).await?;
+        progress.commit(batch, decisions, provider)?;
+    }
+    println!(
+        " Saved {} reviewed lines for episode {}.",
+        progress.count(),
+        ep.number
+    );
+    Ok(())
+}
+
+fn launch(folder: &Path) -> Result<()> {
+    let log = std::fs::File::create(folder.join("background.log"))?;
+    let mut child = Command::new(std::env::current_exe()?)
+        .arg(WORKER)
+        .arg(folder.file_name().context("Missing season key")?)
+        .stdin(Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        .process_group(0)
+        .spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+pub async fn background(key: &str) -> Result<()> {
+    ensure!(
+        key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Invalid season key"
+    );
+    let folder = config::default_data_dir().join("corrections").join(key);
+    let _guard = cache::lock(&folder)?;
+    let mut plan: Plan = cache::read(&folder.join(PLAN))?.context("Missing preparation plan")?;
+    let provider = plan.provider.context("Preparation was skipped")?;
+    let client = crate::ai::build_http_client();
+    for number in plan.pending.clone() {
+        let input = plan.approved.get(&number).context("Unapproved episode")?;
+        let ep = Episode::detect(input).context("Invalid episode path")?;
+        ensure!(
+            ep.number == number && ep.folder == folder && !input.is_symlink(),
+            "Episode identity changed"
+        );
+        let Some(mut cues) = crate::load_single_input(input).filter(|c| !c.is_empty()) else {
+            if number == 1 {
+                anyhow::bail!("Episode 1 is unavailable")
+            }
+            continue;
+        };
+        run_episode(&ep, &mut cues, &client, provider).await?;
+        finish(&mut plan, &ep)?;
+    }
+    Ok(())
+}

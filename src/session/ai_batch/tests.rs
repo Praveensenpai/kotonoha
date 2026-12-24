@@ -23,6 +23,7 @@ fn sample_candidate(text: &str, word: &str) -> CandidateSentence {
             text: text.to_string(),
             video_path: None,
             actor: None,
+            review: None,
         },
         target_word: word.to_string(),
         target_surface: word.to_string(),

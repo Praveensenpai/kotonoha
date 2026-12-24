@@ -36,7 +36,7 @@ fn collect_unknown_word_counts(
 ) -> HashMap<String, (usize, String, bool)> {
     let mut word_counts: HashMap<String, (usize, String, bool)> = HashMap::new();
     for sub in sentences {
-        let Ok(tokens) = tokenizer.tokenize(&sub.text) else {
+        let Ok(tokens) = tokenizer.tokenize_cue(sub) else {
             continue;
         };
         for t in tokens {
@@ -163,7 +163,7 @@ pub async fn calculate_comprehension_stats(
     let (mut known_lines, mut i1_lines, mut i2_plus_lines) = (0usize, 0usize, 0usize);
     for sub in sentences {
         let unknowns = tokenizer
-            .tokenize(&sub.text)
+            .tokenize_cue(sub)
             .map(|tokens| count_line_unknowns(&tokens, &mut acc))
             .unwrap_or(0);
         match unknowns {
@@ -235,7 +235,7 @@ async fn resolve_session_candidates(
         SessionMode::MineI1Candidates => Ok(buckets.sentence_i1),
         SessionMode::SingleWordUnknowns => Ok(buckets.single_word_unknowns),
         SessionMode::ReviewKnownLines => {
-            let mode_tokenizer = JapaneseTokenizer::new_for_show(ctx.user_dict_path)?;
+            let mode_tokenizer = JapaneseTokenizer::for_cues(ctx.sentences, ctx.user_dict_path)?;
             Ok(collect_review_known_candidates(
                 ctx.sentences,
                 &mode_tokenizer,
@@ -244,7 +244,7 @@ async fn resolve_session_candidates(
             ))
         }
         SessionMode::Explore => {
-            let mode_tokenizer = JapaneseTokenizer::new_for_show(ctx.user_dict_path)?;
+            let mode_tokenizer = JapaneseTokenizer::for_cues(ctx.sentences, ctx.user_dict_path)?;
             let mut known_set = ctx.known_words.clone();
             let mut ignored_set = ctx.ignored_words.clone();
             let video_path = ctx.sentences.iter().find_map(|s| s.video_path.as_deref());
@@ -302,14 +302,21 @@ async fn prepare_session_tokenizer(
     sentences: &[SubtitleSentence],
     user_dict_path: Option<&std::path::Path>,
 ) -> Result<JapaneseTokenizer> {
-    let tokenizer = JapaneseTokenizer::new_for_show(user_dict_path)?;
+    let tokenizer = JapaneseTokenizer::for_cues(sentences, user_dict_path)?;
+    if sentences.iter().all(|cue| cue.review.is_some()) {
+        return Ok(tokenizer);
+    }
     if let Ok(cached) = db
         .get_all_normalized_lines(crate::nlp::normalizer::NORMALIZER_VERSION)
         .await
     {
         tokenizer.preload_normalizer_cache(cached);
     }
-    let raw_lines: Vec<&str> = sentences.iter().map(|s| s.text.as_str()).collect();
+    let raw_lines: Vec<&str> = sentences
+        .iter()
+        .filter(|s| s.review.is_none())
+        .map(|s| s.text.as_str())
+        .collect();
     tokenizer.pre_normalize_lines(&raw_lines);
     flush_pending_normalizations(db, &tokenizer).await;
     Ok(tokenizer)

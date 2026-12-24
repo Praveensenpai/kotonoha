@@ -44,6 +44,7 @@ pub struct SubtitleSentence {
     pub text: String,
     pub video_path: Option<std::path::PathBuf>,
     pub actor: Option<String>,
+    pub review: Option<crate::preparation::Decision>,
 }
 
 struct RawSrtCue {
@@ -70,6 +71,7 @@ impl ActiveLine {
             text: self.text,
             video_path: None,
             actor: None,
+            review: None,
         }
     }
 }
@@ -238,6 +240,7 @@ fn cue_to_sentence(cue: &RawSrtCue) -> SubtitleSentence {
         text: cue.joined_text.clone(),
         video_path: None,
         actor: None,
+        review: None,
     }
 }
 
@@ -313,6 +316,7 @@ fn parse_ass(content: &str) -> Result<Vec<SubtitleSentence>> {
                     text,
                     video_path: None,
                     actor,
+                    review: None,
                 });
                 idx += 1;
             }

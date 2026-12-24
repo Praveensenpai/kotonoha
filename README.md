@@ -39,6 +39,7 @@ Review one new word at a time, surrounded by real dialogue context, pitch accent
 
 | | Feature | Why you'll like it |
 | :---: | :--- | :--- |
+| <img src="https://api.iconify.design/lucide/list-checks.svg?color=%23a6e3a1" width="18" height="18" /> | **Season preparation** | Have Codex or agy review Japanese vocabulary once, then reuse the corrections offline. |
 | <img src="https://api.iconify.design/lucide/sparkles.svg?color=%23cba6f7" width="18" height="18" /> | **Smart Sentence Picking** | Skips messy cut-off fragments and separates standalone single-word unknowns from full `i+1` sentences. |
 | <img src="https://api.iconify.design/lucide/message-circle.svg?color=%2389b4fa" width="18" height="18" /> | **Built for Real Anime Speech** | Handles casual slang, stretched vowels, sound effects, and noisy subtitle cues offline with progress tracking. |
 | <img src="https://api.iconify.design/lucide/users.svg?color=%23f5c2e7" width="18" height="18" /> | **Automatic Character Names** | Fetches cast names from AniList and caches them locally so anime character readings and nicknames tokenize properly. |
@@ -76,6 +77,37 @@ kotonoha --bundle "Heya Camp - 01.mkv"
 ```
 
 ---
+
+## Prepare an anime
+
+Open episode 1 to choose the whole season, just that episode, or skip. Kotonoha
+groups numbered videos with matching subtitles and `.koto` bundles in the same
+folder by title and season. Names like `Show - 01.mkv` and `Show S01E01.koto`
+work. To revisit the choice or prepare a later episode, run
+`kotonoha --prepare "Show - 03.mkv"`.
+
+For review, sign in to one of the two CLIs and choose it in the second prompt.
+
+| Provider | Model | Effort |
+| --- | --- | --- |
+| `codex` | GPT-6.3 Astra | High |
+| `agy` | Gemini Helium High | High |
+
+The selected provider receives the title, speaker labels, subtitle dialogue
+and Sudachi analysis for the chosen episodes. Review uses your account quota.
+Codex checks usage before each batch and pauses if either window has 10% or
+less remaining or usage is unavailable. Kotonoha never switches reviewers automatically.
+
+Episode 1 runs first. The remaining episodes run in the background, even
+after you exit. Reopen the season to resume interrupted work. Kotonoha saves
+each validated batch of up to 24 lines under
+`~/.local/share/kotonoha/corrections/`. Each season folder includes the saved
+choice in `plan.json` and background progress in `background.log` when applicable.
+Skipping stops new reviews and keeps saved results.
+
+Corrections affect word boundaries and dictionary forms before vocabulary
+filtering. The original dialogue, timing and card reading workflow stay intact.
+Fully reviewed episodes bypass the T5 cleanup model when mining.
 
 ## Everything Else
 
@@ -146,6 +178,7 @@ kotonoha --queue
 | :--- | :--- |
 | `kotonoha` | Open the interactive file picker |
 | `kotonoha <FILE>` | Mine cards from a video, subtitle, or `.koto` bundle |
+| `kotonoha --prepare [FILE]` | Choose which episodes to prepare and which reviewer to use |
 | `kotonoha --explore <FILE>` | Browse sentences by difficulty and pick cards |
 | `kotonoha --inspect <FILE>` | Search subtitle lines and play audio |
 | `kotonoha --bundle <FILE>` | Save a compact `.koto` archive |
@@ -197,7 +230,7 @@ export KOTONOHA_NO_OPENCODE=1    # Disable OpenCode fallback
 export KOTONOHA_NO_NORMALIZER=1  # Skip offline subtitle cleanup
 ```
 
-On first run, `kotonoha` automatically downloads its offline anime subtitle cleanup model into `~/.local/share/kotonoha/normalizer/` and caches processed lines locally.
+When offline cleanup is enabled, Kotonoha downloads the pretrained model to `~/.local/share/kotonoha/normalizer/` on first use and caches processed lines locally.
 
 </details>
 

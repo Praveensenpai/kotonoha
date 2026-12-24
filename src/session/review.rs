@@ -58,7 +58,7 @@ pub fn collect_review_known_candidates(
         if sub.text.chars().count() < 4 {
             continue;
         }
-        let Ok(tokens) = tokenizer.tokenize(&sub.text) else {
+        let Ok(tokens) = tokenizer.tokenize_cue(sub) else {
             continue;
         };
         let Some((known_ctx, ignored_ctx, target_word, target_reading)) =

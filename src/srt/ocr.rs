@@ -259,6 +259,7 @@ fn assemble_sentences(
             text: text.clone(),
             video_path: None,
             actor: None,
+            review: None,
         });
     }
 

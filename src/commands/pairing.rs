@@ -59,7 +59,7 @@ pub(crate) fn stems_match(
 
 /// Find a matching Japanese subtitle file for a given video path, if one exists in the same directory.
 pub fn find_paired_subtitle_for_video(vid_path: &Path) -> Option<PathBuf> {
-    let parent = vid_path.parent().unwrap_or_else(|| Path::new("."));
+    let parent = containing_folder(vid_path);
     let stem = vid_path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let clean_stem = strip_lang_suffix(stem);
 
@@ -100,6 +100,12 @@ pub fn find_paired_subtitle_for_video(vid_path: &Path) -> Option<PathBuf> {
         }
     }
     best.map(|(_, path)| path)
+}
+
+fn containing_folder(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
 }
 
 fn is_media_ext(path: &Path, include_audio: bool) -> bool {
@@ -179,7 +185,7 @@ pub fn find_paired_media(input_path: &Path) -> Result<(PathBuf, PathBuf)> {
             input_path.join(manifest.audio_file),
         ));
     }
-    let parent = input_path.parent().unwrap_or_else(|| Path::new("."));
+    let parent = containing_folder(input_path);
     let ext = input_path
         .extension()
         .and_then(|s| s.to_str())
@@ -209,7 +215,7 @@ pub fn find_paired_media(input_path: &Path) -> Result<(PathBuf, PathBuf)> {
 
 /// Find paired media specifically for bundle creation (requires full video, not just audio).
 pub fn find_paired_media_for_bundling(input_path: &Path) -> Result<(PathBuf, PathBuf)> {
-    let parent = input_path.parent().unwrap_or_else(|| Path::new("."));
+    let parent = containing_folder(input_path);
     let ext = input_path
         .extension()
         .and_then(|s| s.to_str())
@@ -247,6 +253,14 @@ pub fn find_paired_media_for_bundling(input_path: &Path) -> Result<(PathBuf, Pat
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bare_file_names_search_the_working_directory() {
+        assert_eq!(
+            containing_folder(Path::new("Show - 01.mkv")),
+            Path::new(".")
+        );
+    }
+
     use super::*;
 
     #[test]

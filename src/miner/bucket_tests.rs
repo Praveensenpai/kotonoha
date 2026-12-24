@@ -9,6 +9,7 @@ fn make_sentence(index: usize, start_ms: u64, end_ms: u64, text: &str) -> Subtit
         text: text.to_string(),
         video_path: None,
         actor: None,
+        review: None,
     }
 }
 

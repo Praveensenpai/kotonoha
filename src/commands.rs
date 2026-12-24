@@ -22,6 +22,7 @@ fn print_help() {
         USAGE:\n  \
           kotonoha                           Launch interactive TUI file picker\n  \
           kotonoha <MEDIA_FILE>              Parse specific subtitle/video/koto file\n  \
+          kotonoha --prepare [FILE]          Choose scope and provider for subtitle review\n  \
           kotonoha --bundle         | -b     Pre-save video into lightweight .koto package (~18MB)\n  \
           kotonoha --bundles        | -B     View, inspect and manage saved .koto bundles\n  \
           kotonoha --clean-bundled  | -C     Select & remove original source files of bundled media\n  \
@@ -183,8 +184,9 @@ async fn run_inspect_command() -> Result<()> {
         None => TerminalUi::select_media_file()?,
     };
     let (subtitle_path, video_path) = resolve_inspect_pair(&input_path);
-    let sentences = parse_subtitle(&subtitle_path)?;
-    let tokenizer = JapaneseTokenizer::new()?;
+    let mut sentences = parse_subtitle(&subtitle_path)?;
+    crate::preparation::reuse(&input_path, &mut sentences);
+    let tokenizer = JapaneseTokenizer::for_cues(&sentences, None)?;
     let known_words = db.get_known_words().await?;
     let ignored_words = db.get_ignored_words().await?;
     let res = TerminalUi::inspect_sentences(crate::ui::InspectSentencesParams {
@@ -228,9 +230,11 @@ async fn run_explore_command() -> Result<()> {
                 .iter_mut()
                 .for_each(|s| s.video_path = Some(vid.clone()));
         }
+        crate::preparation::open(p, &mut parsed, &http_client).await;
         sentences.extend(parsed);
     }
-    let tokenizer = JapaneseTokenizer::new()?;
+    let dict = crate::session::resolve_show_user_dict(&http_client, &sentences).await;
+    let tokenizer = JapaneseTokenizer::for_cues(&sentences, dict.as_deref())?;
     let mut known_words = db.get_known_words().await?;
     let mut ignored_words = db.get_ignored_words().await?;
     let video_path = sentences.iter().find_map(|s| s.video_path.as_deref());

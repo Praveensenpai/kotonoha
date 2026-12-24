@@ -229,7 +229,7 @@ impl<'a> ExplorerController<'a> {
             let tokens = self
                 .p
                 .tokenizer
-                .tokenize(&s.sentence.text)
+                .tokenize_cue(&s.sentence)
                 .unwrap_or_default();
             let (before, after, title) = self.sentence_context(s);
             return vec![self.build_candidate_for_target(
@@ -246,7 +246,7 @@ impl<'a> ExplorerController<'a> {
             let tokens = self
                 .p
                 .tokenizer
-                .tokenize(&s.sentence.text)
+                .tokenize_cue(&s.sentence)
                 .unwrap_or_default();
             let (before, after, title) = self.sentence_context(s);
             for u in s.unknowns.iter().filter(|u| {

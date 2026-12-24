@@ -2,6 +2,7 @@
 
 _kotonoha() {
     local -a common_args=(
+        '--prepare[Choose scope and provider for subtitle review]:media file:_files'
         '(-b --bundle)'{-b,--bundle}'[Pre-save video into lightweight .koto package]:media file:_files'
         '(-B --bundles)'{-B,--bundles}'[View, inspect and manage saved .koto bundles]'
         '(-C --clean-bundled --clean-sources --clean)'{-C,--clean-bundled,--clean-sources,--clean}'[Remove original source files of bundled media]'

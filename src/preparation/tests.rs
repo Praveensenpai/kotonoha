@@ -1,0 +1,163 @@
+use super::*;
+use anyhow::Result;
+use serde_json::json;
+use std::fs;
+
+fn cue(text: &str) -> SubtitleSentence {
+    SubtitleSentence {
+        index: 1,
+        text: text.to_owned(),
+        start_ms: 0,
+        end_ms: 2000,
+        actor: None,
+        review: None,
+        video_path: None,
+    }
+}
+
+fn decision(id: usize) -> Decision {
+    serde_json::from_value(json!({"id":id,"tokens":[]})).expect("accept Sudachi")
+}
+
+#[test]
+fn quota_checks_both_windows_and_fails_closed() {
+    for (primary, secondary, ok) in [
+        (89, 89, true),
+        (0, 90, false),
+        (90, 0, false),
+        (100, 90, false),
+        (-1, 50, false),
+    ] {
+        let data = json!({"rateLimits":{"primary":{"usedPercent":primary},"secondary":{"usedPercent":secondary}}});
+        assert_eq!(codex::check_limits(&data).is_ok(), ok);
+    }
+    assert!(codex::check_limits(&json!({})).is_err());
+    assert!(codex::check_limits(
+        &json!({"ordinaryUsageAllowed":false,"rateLimits":{"primary":{"usedPercent":5}}})
+    )
+    .is_err());
+    let data = json!({"rateLimits":{"primary":{"usedPercent":2}},"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":91}}}});
+    assert!(codex::check_limits(&data).is_err());
+}
+
+#[test]
+fn grouped_by_season_and_series_with_only_paired_episodes() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    for name in [
+        "[Fans] Show S01E01 [1080p].mkv",
+        "[Fans] Show S01E01 [1080p].ja.srt",
+        "Show S01E02.mkv",
+        "Show S01E02.ja.ass",
+        "Show S01E02.koto",
+        "Show S01E10.koto",
+        "Show S02E01.koto",
+        "Other S01E03.koto",
+        "Show S01E04.mkv",
+        "Show S01E04.en.srt",
+    ] {
+        fs::write(tmp.path().join(name), "")?;
+    }
+    let ep =
+        Episode::detect(&tmp.path().join("[Fans] Show S01E01 [1080p].ja.srt")).expect("episode");
+    assert_eq!(ep.title, "Show S01");
+    assert_eq!(
+        ep.discover()?.into_keys().collect::<Vec<_>>(),
+        vec![1, 2, 10]
+    );
+    Ok(())
+}
+
+#[test]
+fn typical_filenames_and_language_tags() {
+    for name in [
+        "Show - 01.ja.srt",
+        "Show.E01.mp4",
+        "Show_Episode_01.avi",
+        "Show 1.koto",
+        "[Fans] Show - 01v2 [1080p].mkv",
+        "Show - E01.ja-JP.srt",
+        "Show - 01 - Episode title.mkv",
+    ] {
+        let ep = Episode::detect(Path::new(name)).expect(name);
+        assert_eq!((ep.title.as_str(), ep.number), ("Show", 1), "{name}");
+    }
+    assert!(Episode::detect(Path::new("Movie (2025) [1080p].mkv")).is_none());
+}
+
+#[test]
+fn interrupted_batches_and_subtitle_edits_are_isolated() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut ep = Episode::detect(Path::new("Show - 01.mkv")).expect("episode");
+    ep.folder = temp.path().to_owned();
+    let mut cues = [cue("わかる"), cue("本")];
+    let mut progress = Progress::load(&ep, &mut cues)?;
+    assert!(progress
+        .commit(&mut cues, vec![decision(0)], Provider::Codex)
+        .is_err());
+    assert!(progress
+        .commit(&mut cues, vec![decision(0), decision(0)], Provider::Agy)
+        .is_err());
+    assert_eq!(progress.count(), 0);
+    progress.commit(&mut cues[..1], vec![decision(0)], Provider::Codex)?;
+    let mut fresh = [cue("わかる"), cue("本")];
+    let mut resumed = Progress::load(&ep, &mut fresh)?;
+    assert_eq!(resumed.count(), 1);
+    assert!(fresh[0].review.is_some() && fresh[1].review.is_none());
+    resumed.commit(&mut fresh[1..], vec![decision(1)], Provider::Agy)?;
+    assert_eq!(Progress::load(&ep, &mut fresh)?.count(), 2);
+    assert_eq!(
+        Progress::load(&ep, &mut [cue("わかる"), cue("映画")])?.count(),
+        0
+    );
+    ep.number = 2;
+    assert_eq!(
+        Progress::load(&ep, &mut [cue("わかる"), cue("本")])?.count(),
+        0
+    );
+    Ok(())
+}
+
+#[test]
+fn rejected_invented_words_and_bad_ids() -> Result<()> {
+    let review: Decision =
+        serde_json::from_value(json!({"id":0,"tokens":[{"surface":"ねぇ","lemma":"ない"}]}))?;
+    assert!(review.validate(0, "ない").is_err());
+    assert!(review.validate(1, "ねぇ").is_err());
+    assert!(review.validate(0, "ねぇ").is_ok());
+    Ok(())
+}
+
+#[test]
+fn corrected_word_drives_mining_without_replacing_the_sentence() -> Result<()> {
+    let tokenizer = JapaneseTokenizer::new_without_normalizer()?;
+    let mut line = cue("今日わかんねぇ");
+    let review: Decision = serde_json::from_value(
+        json!({"id":0,"tokens":[{"surface":"今日","lemma":"今日"},{"surface":"わかんねぇ","lemma":"わかる"}]}),
+    )?;
+    review.validate(0, &line.text)?;
+    line.review = Some(review);
+    let tokens = tokenizer.tokenize_cue(&line)?;
+    assert_eq!(tokens[1].dictionary_form, "わかる");
+    let known = std::collections::HashSet::from(["今日".to_owned()]);
+    let buckets = crate::miner::MiningEngine::new(tokenizer).find_candidate_buckets(
+        &[line],
+        &known,
+        &Default::default(),
+    );
+    assert_eq!(buckets.sentence_i1.len(), 1);
+    let card = &buckets.sentence_i1[0];
+    assert_eq!(card.target_word, "わかる");
+    assert_eq!(card.target_surface, "わかんねぇ");
+    assert_eq!(card.sentence.text, "今日わかんねぇ");
+    Ok(())
+}
+
+#[test]
+fn exclusive_lock_is_released_on_interruption() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let held = cache::lock(tmp.path())?;
+    assert!(cache::lock(tmp.path()).is_err());
+    drop(held);
+    assert!(cache::lock(tmp.path()).is_ok());
+    Ok(())
+}

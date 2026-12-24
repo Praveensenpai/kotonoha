@@ -1,6 +1,6 @@
 [package]
 name = "kotonoha"
-version = "0.1.24"
+version = "0.2.0"
 edition = "2021"
 description = "言の葉 — Blazing-fast CLI Japanese $i+1$ sentence miner & card generator"
 authors = ["Praveensenpai"]
@@ -41,6 +41,7 @@ unicode-width = "0.1"
 unicode-segmentation = "1.11"
 rayon = "1.10"
 trash = "5.2"
+tempfile = "3.27"
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-31"] }
 tokenizers = "0.22"
 

@@ -12,6 +12,7 @@ fn test_find_nearest_sentence() {
             text: "第一文".to_string(),
             video_path: None,
             actor: None,
+            review: None,
         },
         SubtitleSentence {
             index: 2,
@@ -20,6 +21,7 @@ fn test_find_nearest_sentence() {
             text: "第二文".to_string(),
             video_path: None,
             actor: None,
+            review: None,
         },
         SubtitleSentence {
             index: 3,
@@ -28,6 +30,7 @@ fn test_find_nearest_sentence() {
             text: "第三文".to_string(),
             video_path: None,
             actor: None,
+            review: None,
         },
     ];
 
@@ -54,6 +57,7 @@ fn test_collect_candidate_words_and_build() {
         text: "明日新しい本を読む。".to_string(),
         video_path: Some(PathBuf::from("/anime/test.mkv")),
         actor: None,
+        review: None,
     };
 
     let mut known = HashSet::new();

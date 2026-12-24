@@ -184,6 +184,16 @@ impl JapaneseTokenizer {
         Self::new_for_show(None)
     }
 
+    pub fn for_cues(
+        cues: &[crate::srt::SubtitleSentence],
+        user_dict: Option<&Path>,
+    ) -> Result<Self> {
+        if cues.iter().all(|cue| cue.review.is_some()) {
+            return Self::new_without_normalizer_for_show(user_dict);
+        }
+        Self::new_for_show(user_dict)
+    }
+
     pub fn new_for_show(user_dict: Option<&Path>) -> Result<Self> {
         let normalizer = if cfg!(test) {
             None
@@ -224,6 +234,13 @@ impl JapaneseTokenizer {
             .as_ref()
             .map(|norm| norm.drain_pending())
             .unwrap_or_default()
+    }
+
+    pub fn tokenize_cue(&self, cue: &crate::srt::SubtitleSentence) -> Result<Vec<TokenInfo>> {
+        match &cue.review {
+            Some(review) => review.resolve(&cue.text, self),
+            None => self.tokenize(&cue.text),
+        }
     }
 
     pub fn tokenize(&self, text: &str) -> Result<Vec<TokenInfo>> {

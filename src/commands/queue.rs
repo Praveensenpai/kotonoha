@@ -133,7 +133,8 @@ fn process_queue_entry(
         }
     };
 
-    let subs = srt::parse_subtitle(&sub_path)?;
+    let mut subs = srt::parse_subtitle(&sub_path)?;
+    crate::preparation::reuse(&entry.video_path, &mut subs);
     let nearest = match find_nearest_sentence(&subs, entry.timestamp_ms) {
         Some(s) => s,
         None => {
@@ -183,7 +184,7 @@ fn collect_candidate_words(
     known: &HashSet<String>,
     ignored: &HashSet<String>,
 ) -> Result<ParsedTokensAndWords> {
-    let tokens = tokenizer.tokenize(&sentence.text)?;
+    let tokens = tokenizer.tokenize_cue(sentence)?;
     let mut words = Vec::new();
     let mut seen = HashSet::new();
 

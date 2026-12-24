@@ -72,7 +72,7 @@ fn build_sentence_spans(
 pub fn inspect_sentences(p: InspectSentencesParams<'_>) -> Result<()> {
     let mut rows = Vec::new();
     for s in p.sentences {
-        let tokens = p.tokenizer.tokenize(&s.text).unwrap_or_default();
+        let tokens = p.tokenizer.tokenize_cue(s).unwrap_or_default();
         let (mut spans, is_i1) =
             build_sentence_spans(&s.text, &tokens, p.known_words, p.ignored_words);
         let marker = if is_i1 {

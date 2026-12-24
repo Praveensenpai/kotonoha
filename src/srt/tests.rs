@@ -228,6 +228,7 @@ fn format_sentences_as_srt_roundtrips_with_parse_srt() {
         text: "テスト字幕".to_string(),
         video_path: None,
         actor: None,
+        review: None,
     }];
     let srt_text = format_sentences_as_srt(&input);
     let reparsed = parse_srt(&srt_text).expect("roundtrip SRT must parse");

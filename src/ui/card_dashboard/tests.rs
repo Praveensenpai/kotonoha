@@ -11,6 +11,7 @@ fn dummy_candidate() -> CandidateSentence {
             text: "テスト文".to_string(),
             video_path: Some(PathBuf::from("/anime/test.mkv")),
             actor: None,
+            review: None,
         },
         target_word: "テスト".to_string(),
         target_surface: "テスト".to_string(),

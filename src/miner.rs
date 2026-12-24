@@ -183,7 +183,7 @@ impl MiningEngine {
         let mut best_single = std::collections::HashMap::new();
 
         for (idx, sub) in sentences.iter().enumerate() {
-            let Ok(tokens) = self.tokenizer.tokenize(&sub.text) else {
+            let Ok(tokens) = self.tokenizer.tokenize_cue(sub) else {
                 continue;
             };
             let ctx = CandidateBuildCtx {
@@ -211,7 +211,7 @@ impl MiningEngine {
     ) -> std::collections::HashMap<String, usize> {
         let mut word_freq = std::collections::HashMap::new();
         for sub in sentences {
-            let Ok(tokens) = self.tokenizer.tokenize(&sub.text) else {
+            let Ok(tokens) = self.tokenizer.tokenize_cue(sub) else {
                 continue;
             };
             for t in &tokens {

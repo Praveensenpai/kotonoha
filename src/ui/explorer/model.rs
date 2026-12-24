@@ -181,7 +181,7 @@ pub fn build_explorer_sentences(
     let mut explorer_list = Vec::with_capacity(sentences.len());
 
     for (uid, s) in sentences.iter().enumerate() {
-        let tokens = tokenizer.tokenize(&s.text).unwrap_or_default();
+        let tokens = tokenizer.tokenize_cue(s).unwrap_or_default();
         let mut unknowns = Vec::new();
         let mut seen = HashSet::new();
 
