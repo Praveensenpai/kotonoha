@@ -202,6 +202,14 @@ Press `Shift+Q` while watching in `mpv`, then review your saved moments anytime:
 kotonoha --queue
 ```
 
+Queued episodes run through the same episode-only subtitle review (`Codex` /
+`agy`) and cache reuse before opening an interactive `±10s` split-pane browser.
+Use `-` / `+` to resize the window (`±5s` to `±60s`), `Tab` to switch between
+lines and words (showing both unknown `[U]` and known `[K]` words with spoken
+surface and lemma), `t` to toggle non-content tokens, `Space` to play audio,
+`Enter` to mine a word, `n`/`p` to move between timestamps, and `d` to remove a
+timestamp once you are done. Mining never auto-removes queued entries.
+
 </details>
 
 <details>

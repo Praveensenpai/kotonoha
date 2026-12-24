@@ -104,24 +104,6 @@ impl TerminalUi {
         config_menu::configure_interactive(cfg)
     }
 
-    pub fn select_queue_entries(entries: &[crate::queue::QueueEntry]) -> Result<Vec<usize>> {
-        queue::select_queue_entries(entries)
-    }
-
-    pub fn ask_no_subtitle_action(
-        video_path: &std::path::Path,
-        timestamp_ms: u64,
-    ) -> Result<queue::QueueNoSubChoice> {
-        queue::ask_no_subtitle_action(video_path, timestamp_ms)
-    }
-
-    pub fn select_target_word(
-        sentence_text: &str,
-        words: &[(String, String, bool)],
-    ) -> Result<Option<String>> {
-        queue::select_target_word(sentence_text, words)
-    }
-
     pub fn run_card_dashboard(
         p: card_dashboard::DashboardParams<'_>,
     ) -> Result<card_dashboard::DashboardAction> {

@@ -1,114 +1,122 @@
+pub mod render;
+pub mod state;
+
 use anyhow::Result;
-use console::style;
-use inquire::{MultiSelect, Select};
+use crossterm::{
+    cursor::Show,
+    event::{self, Event, KeyCode, KeyEventKind},
+    execute,
+    terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
+};
+use ratatui::{backend::CrosstermBackend, Terminal};
+use std::io;
 use std::path::Path;
+use std::process::Child;
+use std::time::Duration;
 
-use crate::queue::QueueEntry;
-use crate::ui::helpers::format_timestamp;
+use crate::media::MediaExtractor;
+use crate::nlp::JapaneseTokenizer;
+use crate::srt::SubtitleSentence;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QueueNoSubChoice {
-    Keep,
-    Skip,
-}
+use render::render_queue_browser;
+pub use state::{QueueAction, QueueBrowserState, QueueCursor, QueueViewMeta, WordFilterContext};
 
-pub fn select_queue_entries(entries: &[QueueEntry]) -> Result<Vec<usize>> {
-    if entries.is_empty() {
-        return Ok(Vec::new());
-    }
+struct TerminalGuard;
 
-    let labels: Vec<String> = entries
-        .iter()
-        .map(|e| {
-            let file_name = e
-                .video_path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("unknown");
-            format!("{:<8}  {}", format_timestamp(e.timestamp_ms), file_name)
-        })
-        .collect();
-
-    let defaults: Vec<usize> = (0..entries.len()).collect();
-    let selected_labels = MultiSelect::new("Select queued timestamps to process:", labels.clone())
-        .with_default(&defaults)
-        .prompt()?;
-
-    let selected_indices = selected_labels
-        .iter()
-        .filter_map(|sel| labels.iter().position(|l| l == sel))
-        .collect();
-
-    Ok(selected_indices)
-}
-
-pub fn ask_no_subtitle_action(video_path: &Path, timestamp_ms: u64) -> Result<QueueNoSubChoice> {
-    let name = video_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("video");
-    let ts_str = format_timestamp(timestamp_ms);
-
-    println!();
-    println!(
-        " {}  No subtitle found for video: {}",
-        style("⚠").yellow().bold(),
-        style(name).cyan().bold()
-    );
-    println!("    Timestamp: {}", style(ts_str).yellow());
-    println!();
-    println!("    Need to generate or download a subtitle? Try SubSink:");
-    println!("      {}", style("subsink").green().bold());
-    println!("    Run subsink, place the subtitle next to the video, and come back later.");
-    println!();
-
-    let options = vec![
-        "⏳  Keep in queue (come back after getting subtitle with subsink)",
-        "⏭️  Skip this timestamp (remove from queue)",
-    ];
-
-    let choice = Select::new("What would you like to do with this timestamp?", options).prompt()?;
-
-    if choice.starts_with("⏳") {
-        Ok(QueueNoSubChoice::Keep)
-    } else {
-        Ok(QueueNoSubChoice::Skip)
+impl TerminalGuard {
+    fn new() -> Result<Self> {
+        enable_raw_mode()?;
+        execute!(io::stdout(), EnterAlternateScreen)?;
+        Ok(Self)
     }
 }
 
-pub fn select_target_word(
-    sentence_text: &str,
-    words: &[(String, String, bool)], // (target_word, reading, is_unknown)
-) -> Result<Option<String>> {
-    println!();
-    println!(" 📝 Sentence: {}", style(sentence_text).cyan().bold());
-
-    let mut options = Vec::new();
-    for (w, r, is_unknown) in words {
-        let tag = if *is_unknown {
-            style("❓ [Unknown]").yellow()
-        } else {
-            style("✔ [Known]").dim()
-        };
-        options.push(format!("{} {:<14} ({})", tag, w, r));
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        let _ = disable_raw_mode();
+        let _ = execute!(io::stdout(), LeaveAlternateScreen, Show);
     }
-    options.push("⏭️  Skip this sentence".to_string());
+}
 
-    let choice = Select::new(
-        "Select the word you don't know to create a card for:",
-        options,
-    )
-    .prompt()?;
-
-    if choice.contains("Skip this sentence") {
-        return Ok(None);
+fn stop_audio(child: &mut Option<Child>) {
+    if let Some(mut proc) = child.take() {
+        let _ = proc.kill();
+        let _ = proc.wait();
     }
+}
 
-    for (w, r, _) in words {
-        if choice.contains(w) && (r.is_empty() || choice.contains(r)) {
-            return Ok(Some(w.clone()));
+pub struct QueueBrowserContext<'a> {
+    pub subs: &'a [SubtitleSentence],
+    pub tokenizer: &'a JapaneseTokenizer,
+    pub filters: &'a WordFilterContext<'a>,
+    pub video_path: Option<&'a Path>,
+}
+
+pub fn run_queue_browser(
+    state: &mut QueueBrowserState,
+    ctx: &QueueBrowserContext<'_>,
+) -> Result<QueueAction> {
+    let _guard = TerminalGuard::new()?;
+    let backend = CrosstermBackend::new(io::stdout());
+    let mut terminal = Terminal::new(backend)?;
+    let mut audio_child: Option<Child> = None;
+    let mut dirty = true;
+
+    let action = loop {
+        if dirty {
+            terminal.draw(|frame| {
+                let _ = render_queue_browser(frame, state);
+            })?;
+            dirty = false;
         }
-    }
+        if !event::poll(Duration::from_millis(60))? {
+            continue;
+        }
+        match event::read()? {
+            Event::Resize(_, _) => dirty = true,
+            Event::Key(key) if key.kind == KeyEventKind::Press => {
+                dirty = true;
+                let step = handle_browser_key(state, ctx, key, &mut audio_child);
+                if !matches!(step, QueueAction::Continue) {
+                    break step;
+                }
+            }
+            _ => {}
+        }
+    };
 
-    Ok(None)
+    stop_audio(&mut audio_child);
+    Ok(action)
+}
+
+fn handle_browser_key(
+    state: &mut QueueBrowserState,
+    ctx: &QueueBrowserContext<'_>,
+    key: crossterm::event::KeyEvent,
+    audio_child: &mut Option<Child>,
+) -> QueueAction {
+    if matches!(key.code, KeyCode::Char('+') | KeyCode::Char('=')) {
+        if state.adjust_window(true) {
+            let keep = state.current_line().map(|l| l.sub_index);
+            state.refresh_lines(ctx.subs, ctx.tokenizer, ctx.filters, keep);
+        }
+        return QueueAction::Continue;
+    }
+    if key.code == KeyCode::Char('-') {
+        if state.adjust_window(false) {
+            let keep = state.current_line().map(|l| l.sub_index);
+            state.refresh_lines(ctx.subs, ctx.tokenizer, ctx.filters, keep);
+        }
+        return QueueAction::Continue;
+    }
+    match state.handle_key(key) {
+        QueueAction::PlayAudio { start_ms, end_ms } => {
+            stop_audio(audio_child);
+            if let Some(vp) = ctx.video_path {
+                *audio_child = MediaExtractor::play_subtitle_segment(vp, start_ms, end_ms);
+            }
+            QueueAction::Continue
+        }
+        other => other,
+    }
 }

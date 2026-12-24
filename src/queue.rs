@@ -73,6 +73,7 @@ pub fn ensure_mpv_companion_script_installed() -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 pub fn remove_entries(path: &Path, indices_to_remove: &[usize]) -> Result<()> {
     if !path.exists() {
         return Ok(());

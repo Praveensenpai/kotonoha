@@ -262,13 +262,13 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn find_paired_media_for_bundling (input_path : & Path) -> Result < (PathBuf , PathBuf) >
   ```
 
-### `src/commands/queue/tests.rs` (Role: general, Lines: 86)
+### `src/commands/queue/tests.rs` (Role: general, Lines: 211)
 - **Responsibility**: Core general logic in src/commands/queue/tests.rs
-- **Imports**: use super :: * , use std :: collections :: HashSet , use std :: path :: PathBuf 
+- **Imports**: use super :: * , use crate :: ui :: queue :: render :: render_queue_browser , use crate :: ui :: queue :: state :: { cue_offset_ms , filter_window_lines , format_offset , pick_initial_line , QueueFocus , WordStatus , } , use crossterm :: event :: { KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { backend :: TestBackend , Terminal } 
 
-### `src/commands/queue.rs` (Role: general, Lines: 257)
+### `src/commands/queue.rs` (Role: general, Lines: 263)
 - **Responsibility**: Core general logic in src/commands/queue.rs
-- **Imports**: use anyhow :: Result , use console :: style , use std :: collections :: HashSet , use std :: path :: Path , use crate :: commands , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: miner :: { context , BuildCandidateParams , CandidateSentence , MiningEngine } , use crate :: nlp :: JapaneseTokenizer , use crate :: queue :: { self , QueueEntry } , use crate :: srt :: { self , SubtitleSentence } , use crate :: ui :: queue :: QueueNoSubChoice , use crate :: ui :: TerminalUi 
+- **Imports**: use anyhow :: Result , use console :: style , use std :: collections :: { HashMap , HashSet } , use std :: path :: { Path , PathBuf } , use crate :: commands , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: miner :: { context , BuildCandidateParams , CandidateSentence , MiningEngine } , use crate :: nlp :: JapaneseTokenizer , use crate :: queue :: { self , QueueEntry } , use crate :: srt :: { self , SubtitleSentence } , use crate :: ui :: queue :: { run_queue_browser , QueueAction , QueueBrowserContext , QueueBrowserState , QueueCursor , QueueViewMeta , WordFilterContext , } 
 - **Public Functions & Signatures**:
   ```rust
   async fn run_queue_command (cfg : & AppConfig , db : & mut Database , http_client : reqwest :: Client ,) -> Result < () >
@@ -971,7 +971,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/queue/tests.rs
 - **Imports**: use super :: * , use std :: fs 
 
-### `src/queue.rs` (Role: general, Lines: 101)
+### `src/queue.rs` (Role: general, Lines: 102)
 - **Responsibility**: Core general logic in src/queue.rs
 - **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , use std :: path :: { Path , PathBuf } 
 - **Types & Enums**:
@@ -1417,25 +1417,67 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn choose_provider (pending : & [u32]) -> Option < crate :: preparation :: Provider >
   ```
 
-### `src/ui/queue.rs` (Role: tui, Lines: 114)
-- **Responsibility**: Core tui logic in src/ui/queue.rs
-- **Imports**: use anyhow :: Result , use console :: style , use inquire :: { MultiSelect , Select } , use std :: path :: Path , use crate :: queue :: QueueEntry , use crate :: ui :: helpers :: format_timestamp 
+### `src/ui/queue/render.rs` (Role: tui, Lines: 492)
+- **Responsibility**: Core tui logic in src/ui/queue/render.rs
+- **Imports**: use ratatui :: { layout :: { Alignment , Constraint , Direction , Layout , Rect } , style :: { Color , Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Paragraph , Wrap } , Frame , } , use unicode_segmentation :: UnicodeSegmentation , use unicode_width :: UnicodeWidthStr , use crate :: ui :: card_dashboard :: theme :: Theme , use crate :: ui :: helpers :: format_timestamp , use super :: state :: { format_offset , QueueBrowserState , QueueFocus , QueueWord , WordStatus } 
+- **Public Functions & Signatures**:
+  ```rust
+  fn render_queue_browser (frame : & mut Frame < '_ > , state : & mut QueueBrowserState ,) -> (usize , usize)
+  fn truncate_display_width (text : & str , max_width : usize) -> String
+  ```
+
+### `src/ui/queue/state.rs` (Role: tui, Lines: 489)
+- **Responsibility**: Core tui logic in src/ui/queue/state.rs
+- **Imports**: use crossterm :: event :: { KeyCode , KeyEvent , KeyModifiers } , use std :: collections :: HashSet , use crate :: nlp :: { JapaneseTokenizer , TokenInfo } , use crate :: srt :: SubtitleSentence 
 - **Types & Enums**:
   ```rust
-  pub enum QueueNoSubChoice
+  pub enum QueueFocus
+  pub enum WordStatus
+  pub struct QueueWord
+  pub struct WindowLine
+  pub enum QueueAction
+  pub struct QueueViewMeta
+  pub struct QueueCursor
+  pub struct WordFilterContext
+  pub struct QueueBrowserState
   ```
 - **Public Functions & Signatures**:
   ```rust
-  fn select_queue_entries (entries : & [QueueEntry]) -> Result < Vec < usize > >
-  fn ask_no_subtitle_action (video_path : & Path , timestamp_ms : u64) -> Result < QueueNoSubChoice >
-  fn select_target_word (sentence_text : & str , words : & [(String , String , bool)] ,) -> Result < Option < String > >
+  fn sort_rank (self) -> u8
+  fn tag (self) -> & 'static str
+  fn visible_words (& self , show_all_tokens : bool) -> & [QueueWord]
+  fn build_with_cursor (meta : QueueViewMeta , subs : & [SubtitleSentence] , tokenizer : & JapaneseTokenizer , filters : & WordFilterContext < '_ > , resume : & QueueCursor ,) -> Self
+  fn to_cursor (& self) -> QueueCursor
+  fn refresh_lines (& mut self , subs : & [SubtitleSentence] , tokenizer : & JapaneseTokenizer , filters : & WordFilterContext < '_ > , preferred_sub : Option < usize > ,)
+  fn current_line (& self) -> Option < & WindowLine >
+  fn current_words (& self) -> & [QueueWord]
+  fn current_word (& self) -> Option < & QueueWord >
+  fn adjust_window (& mut self , expand : bool) -> bool
+  fn handle_key (& mut self , key : KeyEvent) -> QueueAction
+  fn sync_scroll (& mut self , line_height : usize , word_height : usize)
+  fn cue_offset_ms (start_ms : u64 , end_ms : u64 , ts_ms : u64) -> i64
+  fn format_offset (offset_ms : i64) -> String
+  fn filter_window_lines (subs : & [SubtitleSentence] , ts_ms : u64 , window_ms : u64 ,) -> Vec < WindowLine >
+  fn pick_initial_line (lines : & [WindowLine]) -> usize
+  ```
+
+### `src/ui/queue.rs` (Role: tui, Lines: 122)
+- **Responsibility**: Core tui logic in src/ui/queue.rs
+- **Imports**: use anyhow :: Result , use crossterm :: { cursor :: Show , event :: { self , Event , KeyCode , KeyEventKind } , execute , terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen } , } , use ratatui :: { backend :: CrosstermBackend , Terminal } , use std :: io , use std :: path :: Path , use std :: process :: Child , use std :: time :: Duration , use crate :: media :: MediaExtractor , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use render :: render_queue_browser , pub use state :: { QueueAction , QueueBrowserState , QueueCursor , QueueViewMeta , WordFilterContext } 
+- **Types & Enums**:
+  ```rust
+  pub struct QueueBrowserContext
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn run_queue_browser (state : & mut QueueBrowserState , ctx : & QueueBrowserContext < '_ > ,) -> Result < QueueAction >
   ```
 
 ### `src/ui/tests.rs` (Role: tui, Lines: 161)
 - **Responsibility**: Core tui logic in src/ui/tests.rs
 - **Imports**: use super :: helpers :: natural_cmp , use super :: picker :: is_hidden_or_ignored_entry , use super :: picker :: state :: SubtitleStatus , use walkdir :: WalkDir 
 
-### `src/ui.rs` (Role: tui, Lines: 130)
+### `src/ui.rs` (Role: tui, Lines: 112)
 - **Responsibility**: Core tui logic in src/ui.rs
 - **Imports**: pub use helpers :: * , pub use inspector :: InspectSentencesParams , use anyhow :: Result , use std :: path :: PathBuf 
 - **Types & Enums**:
@@ -1461,9 +1503,6 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn show_config (cfg : & crate :: config :: AppConfig)
   async fn run_explorer (p : explorer :: ExplorerParams < '_ > ,) -> Result < Vec < crate :: miner :: CandidateSentence > >
   fn configure_interactive (cfg : & mut crate :: config :: AppConfig) -> Result < () >
-  fn select_queue_entries (entries : & [crate :: queue :: QueueEntry]) -> Result < Vec < usize > >
-  fn ask_no_subtitle_action (video_path : & std :: path :: Path , timestamp_ms : u64 ,) -> Result < queue :: QueueNoSubChoice >
-  fn select_target_word (sentence_text : & str , words : & [(String , String , bool)] ,) -> Result < Option < String > >
   fn run_card_dashboard (p : card_dashboard :: DashboardParams < '_ > ,) -> Result < card_dashboard :: DashboardAction >
   ```
 
