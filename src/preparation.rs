@@ -15,13 +15,13 @@ use season::{Episode, Plan};
 
 use crate::{config, nlp::JapaneseTokenizer, srt::SubtitleSentence};
 use anyhow::{ensure, Context, Result};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io::IsTerminal;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const BATCH: usize = 250;
+const BATCH: usize = 100;
 const MIN_BATCH: usize = 24;
 const PLAN: &str = "plan.json";
 pub const WORKER: &str = "--kotonoha-season-worker";
@@ -115,16 +115,12 @@ impl BatchCtx<'_> {
             return Ok(());
         }
         let guard = cache::lock(folder)?;
-        let selected: BTreeSet<u32> = indices
+        let selected: Vec<_> = indices
             .iter()
-            .filter_map(|&i| self.episodes[i].as_ref().map(|e| e.number))
+            .filter_map(|&i| self.episodes[i].as_ref())
             .collect();
-        let first_ep = indices
-            .iter()
-            .find_map(|&i| self.episodes[i].as_ref())
-            .context("Missing episode metadata")?;
         let mut plan = if self.force || !path.exists() {
-            let choice = Plan::choose(first_ep, &selected)?;
+            let choice = Plan::choose(&selected)?;
             cache::save(&path, &choice)?;
             choice
         } else {
@@ -133,6 +129,10 @@ impl BatchCtx<'_> {
         let Some(provider) = plan.provider else {
             return Ok(());
         };
+        for ep in selected {
+            ensure!(!plan.pending.contains(&ep.number) || plan.includes(ep),
+                "Saved preparation uses another version of episode {}. Use --prepare to choose again", ep.number);
+        }
         self.run_selected(indices, &mut plan, provider).await?;
         if !plan.pending.is_empty() {
             drop(guard);
@@ -233,7 +233,7 @@ impl Runner<'_> {
             };
             match outcome {
                 Ok(()) => self.reporter.finish_batch(self.progress.count()),
-                Err(err) if hi - lo > MIN_BATCH && is_splittable(&err) => {
+                Err(err) if can_split(hi - lo, &err) => {
                     let mid = lo + (hi - lo) / 2;
                     self.reporter.log_split((lo, hi), mid, &err);
                     pending.push((mid, hi));
@@ -246,19 +246,17 @@ impl Runner<'_> {
     }
 }
 
-fn is_splittable(err: &anyhow::Error) -> bool {
-    let msg = format!("{err:#}").to_lowercase();
-    ![
-        "quota has 10% or less",
-        "no codex quota",
-        "could not check quota",
-        "limit reached",
-        "usage is blocked",
-        "install ",
-        "sign in",
-    ]
-    .iter()
-    .any(|needle| msg.contains(needle))
+#[derive(Debug)]
+struct InvalidBatch;
+
+impl std::fmt::Display for InvalidBatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Invalid review batch")
+    }
+}
+
+fn can_split(len: usize, err: &anyhow::Error) -> bool {
+    len >= 2 * MIN_BATCH && err.is::<InvalidBatch>()
 }
 
 fn launch(folder: &Path) -> Result<()> {

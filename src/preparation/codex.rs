@@ -76,7 +76,8 @@ pub(super) async fn review(prompt: String) -> Result<Vec<super::review::Decision
         .context("Codex quota check timed out")??;
     timeout(Duration::from_secs(300), execute(prompt))
         .await
-        .context("Codex review timed out")?
+        .context("Codex review timed out")
+        .context(super::InvalidBatch)?
 }
 
 async fn execute(prompt: String) -> Result<Vec<super::review::Decision>> {
@@ -126,6 +127,7 @@ async fn execute(prompt: String) -> Result<Vec<super::review::Decision>> {
         child.wait().await?.success(),
         "Codex review failed. Check the CLI version, login and connection."
     );
-    let reply: super::review::Reply = serde_json::from_slice(&std::fs::read(result)?)?;
+    let reply: super::review::Reply =
+        serde_json::from_slice(&std::fs::read(result)?).context(super::InvalidBatch)?;
     Ok(reply.lines)
 }

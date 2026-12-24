@@ -86,11 +86,15 @@ pub fn find_paired_subtitle_for_video(vid_path: &Path) -> Option<PathBuf> {
         }
         let is_ja_tagged = p_clean != p_stem || p_stem == stem;
         let is_sup = p_ext == "sup";
-        let rank = match (is_ja_tagged, is_sup) {
-            (true, false) => 0,
-            (false, false) => 1,
-            (true, true) => 2,
-            (false, true) => 3,
+        let rank = if p_clean == clean_stem {
+            u8::from(is_sup)
+        } else {
+            2 + match (is_ja_tagged, is_sup) {
+                (true, false) => 0,
+                (false, false) => 1,
+                (true, true) => 2,
+                (false, true) => 3,
+            }
         };
         if best.as_ref().is_none_or(|(best_rank, _)| rank < *best_rank) {
             best = Some((rank, p));
@@ -129,20 +133,27 @@ fn match_entry_in_dir(
     let Ok(entries) = std::fs::read_dir(search_dir) else {
         return Ok(None);
     };
+    let mut best = None;
     for entry in entries.flatten() {
         let p = entry.path();
-        let p_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        if !stems_match(p_stem, strip_lang_suffix(p_stem), stem, clean_stem) {
+        if !(is_media_ext(&p, allow_bundles) || allow_bundles && crate::bundle::is_bundle_file(&p))
+        {
             continue;
         }
-        if allow_bundles && crate::bundle::is_bundle_file(&p) {
-            return Ok(Some(crate::bundle::unpack_bundle(&p)?.audio_path));
+        let p_stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        let clean = strip_lang_suffix(p_stem);
+        if clean == clean_stem {
+            best = Some(p);
+            break;
         }
-        if is_media_ext(&p, allow_bundles) {
-            return Ok(Some(p));
+        if best.is_none() && stems_match(p_stem, clean, stem, clean_stem) {
+            best = Some(p);
         }
     }
-    Ok(None)
+    if let Some(bundle) = best.as_deref().filter(|p| crate::bundle::is_bundle_file(p)) {
+        return Ok(Some(crate::bundle::unpack_bundle(bundle)?.audio_path));
+    }
+    Ok(best)
 }
 
 fn find_media_for_subtitle(
@@ -253,6 +264,27 @@ pub fn find_paired_media_for_bundling(input_path: &Path) -> Result<(PathBuf, Pat
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn exact_pairs_win_over_release_prefixes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        for name in [
+            "Show - 02 - Alternate.mkv",
+            "Show - 02 - Alternate.ja.srt",
+            "Show - 02.mkv",
+            "Show - 02.ja.srt",
+        ] {
+            std::fs::write(dir.path().join(name), "")?;
+        }
+        let video = dir.path().join("Show - 02.mkv");
+        let sub = dir.path().join("Show - 02.ja.srt");
+        assert_eq!(find_paired_subtitle_for_video(&video).as_ref(), Some(&sub));
+        assert_eq!(
+            match_entry_in_dir(dir.path(), "Show - 02.ja", "Show - 02", true)?,
+            Some(video)
+        );
+        Ok(())
+    }
+
     #[test]
     fn bare_file_names_search_the_working_directory() {
         assert_eq!(

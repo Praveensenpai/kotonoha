@@ -228,20 +228,6 @@ fn prompt_includes_timestamps_and_read_only_boundary_context() -> Result<()> {
 }
 
 #[test]
-fn does_not_split_quota_or_login_errors() {
-    assert!(!is_splittable(&anyhow::anyhow!(
-        "Codex primary quota has 10% or less remaining"
-    )));
-    assert!(!is_splittable(&anyhow::anyhow!("Install agy and sign in")));
-    assert!(!is_splittable(&anyhow::anyhow!("Codex limit reached")));
-    assert!(is_splittable(&anyhow::anyhow!(
-        "agy review failed. Check Gemini Helium access, quota and login."
-    )));
-    assert!(is_splittable(&anyhow::anyhow!("agy review timed out")));
-    assert!(is_splittable(&anyhow::anyhow!("Incomplete review batch")));
-}
-
-#[test]
 fn groups_and_sorts_selected_episodes_by_season() {
     let mut items = vec![
         (PathBuf::from("Show - E16.mkv"), vec![cue("c")]),
@@ -278,5 +264,60 @@ fn exclusive_lock_is_released_on_interruption() -> Result<()> {
     assert!(cache::lock(tmp.path()).is_err());
     drop(held);
     assert!(cache::lock(tmp.path()).is_ok());
+    Ok(())
+}
+
+#[test]
+fn split_only_bad_batches_and_keep_both_halves_large_enough() {
+    let invalid = anyhow::anyhow!("Bad cue").context(InvalidBatch);
+    assert_eq!(BATCH, 100);
+    assert!(can_split(100, &invalid));
+    assert!(can_split(48, &invalid));
+    assert!(!can_split(47, &invalid));
+    assert!(!can_split(25, &invalid));
+    for error in [
+        "quota",
+        "Install agy and sign in",
+        "review failed",
+        "disk full",
+    ] {
+        assert!(!can_split(BATCH, &anyhow::anyhow!(error)));
+    }
+}
+
+#[test]
+fn selected_releases_override_discovered_duplicates() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let paths =
+        ["Show - 01.koto", "Show - 02.koto", "[Fans] Show - 02.koto"].map(|n| dir.path().join(n));
+    for path in &paths {
+        fs::write(path, "")?;
+    }
+    let [one, other, fans] = paths.map(|p| Episode::detect(&p).expect("episode"));
+    let selected = Plan::selected_paths(&[&one, &fans])?;
+    let mut season = one.discover()?;
+    assert_eq!(season[&2], other.path);
+    season.extend(selected.clone());
+    assert_eq!(season[&2], fans.path);
+    assert_eq!(selected[&2], fans.path);
+    assert!(Plan::selected_paths(&[&other, &fans]).is_err());
+    Ok(())
+}
+
+#[test]
+fn agy_stream_distinguishes_provider_errors_from_incomplete_replies() -> Result<()> {
+    let response = br#"{"event":"step_update"}
+{"event":"result","result":{"status":"SUCCESS","response":"{\"lines\":[{\"id\":0,\"tokens\":[]}]}"}}"#;
+    assert_eq!(provider::parse_stream(response)?.len(), 1);
+    let refused = br#"{"event":"result","result":{"status":"ERROR","error":"login required"}}"#;
+    let incomplete = br#"{"event":"result","result":{"status":"SUCCESS","response":"{"}}"#;
+    assert!(!can_split(
+        BATCH,
+        &provider::parse_stream(refused).unwrap_err()
+    ));
+    assert!(can_split(
+        BATCH,
+        &provider::parse_stream(incomplete).unwrap_err()
+    ));
     Ok(())
 }

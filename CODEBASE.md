@@ -251,7 +251,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_backfill_translations_command (cfg : & AppConfig , db : & Database) -> Result < () >
   ```
 
-### `src/commands/pairing.rs` (Role: general, Lines: 307)
+### `src/commands/pairing.rs` (Role: general, Lines: 339)
 - **Responsibility**: Core general logic in src/commands/pairing.rs
 - **Imports**: use anyhow :: Result , use std :: path :: { Path , PathBuf } , use crate :: nlp :: JapaneseTokenizer 
 - **Public Functions & Signatures**:
@@ -866,7 +866,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn tokenize_raw (& self , text : & str) -> Result < Vec < TokenInfo > >
   ```
 
-### `src/preparation/cache.rs` (Role: general, Lines: 117)
+### `src/preparation/cache.rs` (Role: general, Lines: 121)
 - **Responsibility**: Core general logic in src/preparation/cache.rs
 - **Imports**: use super :: { season :: Episode , Decision , Provider } , use crate :: srt :: SubtitleSentence , use anyhow :: { ensure , Context , Result } , use serde :: { Deserialize , Serialize } , use std :: fs :: { self , File } , use std :: path :: { Path , PathBuf } 
 - **Public Functions & Signatures**:
@@ -876,7 +876,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn commit (& mut self , batch : & mut [SubtitleSentence] , decisions : Vec < Decision > , provider : Provider ,) -> Result < () >
   ```
 
-### `src/preparation/codex.rs` (Role: general, Lines: 131)
+### `src/preparation/codex.rs` (Role: general, Lines: 133)
 - **Responsibility**: Core general logic in src/preparation/codex.rs
 - **Imports**: use anyhow :: { anyhow , ensure , Context , Result } , use serde_json :: { json , Value } , use std :: process :: Stdio , use std :: time :: Duration , use tokio :: io :: { AsyncBufReadExt , AsyncWriteExt , BufReader } , use tokio :: process :: Command , use tokio :: time :: timeout 
 
@@ -893,7 +893,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn finish_paused (& mut self)
   ```
 
-### `src/preparation/provider.rs` (Role: general, Lines: 78)
+### `src/preparation/provider.rs` (Role: general, Lines: 104)
 - **Responsibility**: Core general logic in src/preparation/provider.rs
 - **Imports**: use super :: { codex , review :: { Decision , Reply } , } , use anyhow :: { ensure , Context , Result } , use serde :: { Deserialize , Serialize } , use std :: { fmt , process :: Stdio , time :: Duration } , use tokio :: { process :: Command , time :: timeout } 
 - **Types & Enums**:
@@ -910,24 +910,25 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn resolve (& self , text : & str , tokenizer : & JapaneseTokenizer) -> Result < Vec < TokenInfo > >
   ```
 
-### `src/preparation/season.rs` (Role: general, Lines: 190)
+### `src/preparation/season.rs` (Role: general, Lines: 207)
 - **Responsibility**: Core general logic in src/preparation/season.rs
-- **Imports**: use crate :: { bundle , commands , config , srt } , use anyhow :: { Context , Result } , use regex :: Regex , use serde :: { Deserialize , Serialize } , use std :: collections :: { BTreeMap , BTreeSet } , use std :: path :: { Path , PathBuf } , use std :: sync :: LazyLock 
+- **Imports**: use crate :: { bundle , commands , config , srt } , use anyhow :: { Context , Result } , use regex :: Regex , use serde :: { Deserialize , Serialize } , use std :: collections :: BTreeMap , use std :: path :: { Path , PathBuf } , use std :: sync :: LazyLock
 - **Public Functions & Signatures**:
   ```rust
   fn detect (input : & Path) -> Option < Self >
   fn discover (& self) -> Result < BTreeMap < u32 , PathBuf > >
-  fn choose (ep : & Episode , selected : & BTreeSet < u32 >) -> Result < Self >
+  fn selected_paths (selected : & [& Episode]) -> Result < BTreeMap < u32 , PathBuf > >
+  fn choose (inputs : & [& Episode]) -> Result < Self >
   fn includes (& self , ep : & Episode) -> bool
   ```
 
-### `src/preparation/tests.rs` (Role: general, Lines: 282)
+### `src/preparation/tests.rs` (Role: general, Lines: 323)
 - **Responsibility**: Core general logic in src/preparation/tests.rs
 - **Imports**: use super :: * , use anyhow :: Result , use serde_json :: json , use std :: fs 
 
-### `src/preparation.rs` (Role: general, Lines: 307)
+### `src/preparation.rs` (Role: general, Lines: 305)
 - **Responsibility**: Core general logic in src/preparation.rs
-- **Imports**: use cache :: Progress , pub (crate) use provider :: Provider , pub (crate) use review :: Decision , use season :: { Episode , Plan } , use crate :: { config , nlp :: JapaneseTokenizer , srt :: SubtitleSentence } , use anyhow :: { ensure , Context , Result } , use std :: collections :: { BTreeMap , BTreeSet } , use std :: io :: IsTerminal , use std :: os :: unix :: process :: CommandExt , use std :: path :: { Path , PathBuf } , use std :: process :: { Command , Stdio } 
+- **Imports**: use cache :: Progress , pub (crate) use provider :: Provider , pub (crate) use review :: Decision , use season :: { Episode , Plan } , use crate :: { config , nlp :: JapaneseTokenizer , srt :: SubtitleSentence } , use anyhow :: { ensure , Context , Result } , use std :: collections :: BTreeMap , use std :: io :: IsTerminal , use std :: os :: unix :: process :: CommandExt , use std :: path :: { Path , PathBuf } , use std :: process :: { Command , Stdio }
 - **Public Functions & Signatures**:
   ```rust
   fn reuse (input : & Path , cues : & mut [SubtitleSentence])

@@ -30,49 +30,75 @@ impl Provider {
             Self::Codex => codex::review(prompt).await,
             Self::Agy => timeout(Duration::from_secs(310), agy(prompt))
                 .await
-                .context("agy review timed out")?,
+                .context("agy review timed out")
+                .context(super::InvalidBatch)?,
         }
     }
 }
 
 async fn agy(prompt: String) -> Result<Vec<Decision>> {
+    use tokio::io::AsyncWriteExt;
     let dir = tempfile::tempdir()?;
-    let output = Command::new("agy")
+    let mut child = Command::new("agy")
         .current_dir(dir.path())
         .args([
             "-p",
-            &prompt,
+            "",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
             "--model",
             "gemini-helium-high",
             "--effort",
             "high",
             "--disable-slash-commands",
-            "--mode",
-            "plan",
             "--print-timeout",
             "300s",
             "--json-schema",
             include_str!("review.schema.json"),
-            "--output-format",
-            "json",
         ])
         .kill_on_drop(true)
-        .stdin(Stdio::null())
-        .output()
-        .await
-        .context("Install agy and sign in")?;
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("Could not launch agy")?;
+    let request = serde_json::json!({"event":"user","message":{"role":"user","content":prompt}});
+    let mut input = child.stdin.take().context("Missing agy input")?;
+    let mut bytes = serde_json::to_vec(&request)?;
+    bytes.push(b'\n');
+    let write = async move { input.write_all(&bytes).await };
+    let (sent, output) = tokio::join!(write, child.wait_with_output());
+    let output = output?;
     ensure!(
         output.status.success(),
-        "agy review failed. Check Gemini Helium access, quota and login."
+        "agy review failed. Check Gemini Helium access, quota and login"
     );
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout)?;
-    let response = value
+    sent?;
+    parse_stream(&output.stdout)
+}
+
+pub(super) fn parse_stream(bytes: &[u8]) -> Result<Vec<Decision>> {
+    let event = bytes
+        .split(|&c| c == b'\n')
+        .rev()
+        .filter_map(|line| serde_json::from_slice::<serde_json::Value>(line).ok())
+        .find(|v| v["event"] == "result")
+        .context("Missing agy result")?;
+    let result = &event["result"];
+    ensure!(
+        result["status"] == "SUCCESS" && result["error"].is_null(),
+        "agy review failed. Check Gemini Helium access, quota and login"
+    );
+    let response = result
         .get("structured_output")
-        .or_else(|| value.get("response"))
-        .unwrap_or(&value);
+        .filter(|v| !v.is_null())
+        .unwrap_or(&result["response"]);
     let parsed: Reply = match response.as_str() {
-        Some(text) => serde_json::from_str(text)?,
-        None => serde_json::from_value(response.clone())?,
-    };
+        Some(text) => serde_json::from_str(text),
+        None => serde_json::from_value(response.clone()),
+    }
+    .context(super::InvalidBatch)?;
     Ok(parsed.lines)
 }

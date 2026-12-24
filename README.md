@@ -102,10 +102,17 @@ less remaining or usage is unavailable. Kotonoha never switches reviewers automa
 All selected episodes run first in the foreground in episode order. Any
 unselected approved episodes run in the background, even after you exit. Reopen
 the season to resume interrupted work. Kotonoha saves
-each validated batch of up to 250 lines (auto-splitting down to 24 on error) under
+each validated batch of up to 100 lines under
 `~/.local/share/kotonoha/corrections/`. Each season folder includes the saved
 choice in `plan.json` and background progress in `background.log` when applicable.
 Skipping stops new reviews and keeps saved results.
+
+Selected files take priority over other releases of the same episode. Choose
+one release per episode. If a saved plan conflicts with your choice, use
+`--prepare` to replace it. For agy reviews, use a CLI version with streaming JSON
+support. A malformed or timed-out review can split into smaller batches of at
+least 24 lines each. The final batch may be shorter. Login, quota and storage
+errors pause preparation without retrying smaller batches.
 
 Corrections affect word boundaries and dictionary forms before vocabulary
 filtering. The original dialogue, timing and card reading workflow stay intact.

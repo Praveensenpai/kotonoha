@@ -94,9 +94,13 @@ impl Progress {
         decisions: Vec<Decision>,
         provider: Provider,
     ) -> Result<()> {
-        ensure!(decisions.len() == batch.len(), "Incomplete review batch");
+        if decisions.len() != batch.len() {
+            return Err(anyhow::anyhow!("Incomplete review batch")).context(super::InvalidBatch);
+        }
         for (id, (cue, review)) in batch.iter().zip(&decisions).enumerate() {
-            review.validate(self.count() + id, &cue.text)?;
+            review
+                .validate(self.count() + id, &cue.text)
+                .context(super::InvalidBatch)?;
         }
         let start = self.count();
         for (cue, review) in batch.iter().zip(decisions) {

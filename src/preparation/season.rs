@@ -2,7 +2,7 @@ use crate::{bundle, commands, config, srt};
 use anyhow::{Context, Result};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -144,14 +144,31 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-    pub fn choose(ep: &Episode, selected: &BTreeSet<u32>) -> Result<Self> {
+    pub fn selected_paths(selected: &[&Episode]) -> Result<BTreeMap<u32, PathBuf>> {
+        let mut paths = BTreeMap::new();
+        for ep in selected {
+            if let Some(previous) = paths.insert(ep.number, ep.path.clone()) {
+                anyhow::ensure!(
+                    previous == ep.path,
+                    "Select one version of episode {} at a time",
+                    ep.number
+                );
+            }
+        }
+        Ok(paths)
+    }
+
+    pub fn choose(inputs: &[&Episode]) -> Result<Self> {
+        let ep = inputs.first().context("Missing episode metadata")?;
+        let selected = Self::selected_paths(inputs)?;
         let mut episodes = ep.discover()?;
+        episodes.extend(selected.clone());
         let choice =
             crate::ui::prompts::choose_preparation(&ep.title, episodes.len(), selected.len())?;
         match choice {
             crate::ui::prompts::Preparation::Season => {}
             crate::ui::prompts::Preparation::Selected => {
-                episodes.retain(|n, _| selected.contains(n));
+                episodes = selected;
             }
             crate::ui::prompts::Preparation::Skip => episodes.clear(),
         }
