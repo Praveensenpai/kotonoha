@@ -128,3 +128,22 @@ fn sort_candidates_ranks_quality_before_episode_frequency() {
     assert!(sorted[0].quality_score > sorted[1].quality_score);
     assert!(sorted[0].episode_freq < sorted[1].episode_freq);
 }
+
+#[test]
+fn episode_boundary_stops_context_even_when_cues_match() {
+    let mut first = make_sentence(1, 0, 1000, "おはよう");
+    first.video_path = Some("1.mkv".into());
+    let mut second = first.clone();
+    second.video_path = Some("2.mkv".into());
+    let mut next = make_sentence(2, 1200, 1500, "元気？");
+    next.video_path = second.video_path.clone();
+    let lines = [first, second, next];
+    assert_eq!(
+        extract_dialogue_context(&lines, 0, 2, 2, 10000),
+        (vec![], vec![])
+    );
+    assert_eq!(
+        context::extract_dialogue_context_for_sentence(&lines, &lines[1], 2, 2, 10000),
+        (vec![], vec!["元気？".into()])
+    );
+}

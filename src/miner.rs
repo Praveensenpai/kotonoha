@@ -34,6 +34,19 @@ pub struct CandidateSentence {
     pub series_title: Option<String>,
 }
 
+/// Count one learning target per lemma, keeping the first spoken form.
+pub fn content_lemmas<'a>(
+    tokens: &'a [crate::nlp::TokenInfo],
+    ignored: &'a HashSet<String>,
+) -> impl Iterator<Item = &'a crate::nlp::TokenInfo> {
+    let mut seen = HashSet::new();
+    tokens.iter().filter(move |t| {
+        t.is_content_word
+            && !ignored.contains(&t.dictionary_form)
+            && seen.insert(t.dictionary_form.as_str())
+    })
+}
+
 fn compute_density_tier(known_context_count: usize) -> usize {
     match known_context_count {
         0 => 4,
@@ -265,18 +278,18 @@ impl MiningEngine {
                 Self::push_unique(&mut ignored_context, format!("{dict_form} ({tag})"));
                 continue;
             }
-            if !t.is_content_word {
-                if is_honorific_suffix(dict_form) {
-                    Self::push_unique(&mut ignored_context, format!("{dict_form} (Suffix)"));
-                }
-                continue;
+            if !t.is_content_word && is_honorific_suffix(dict_form) {
+                Self::push_unique(&mut ignored_context, format!("{dict_form} (Suffix)"));
             }
+        }
+        for t in content_lemmas(tokens, ignored_words) {
+            let dict_form = &t.dictionary_form;
             let target_list = if known_words.contains(dict_form) {
                 &mut known_context
             } else {
                 &mut unknown_words
             };
-            Self::push_unique(target_list, dict_form.clone());
+            target_list.push(dict_form.clone());
         }
 
         (unknown_words, known_context, ignored_context, readings)

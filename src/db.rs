@@ -13,7 +13,7 @@ pub use cache::*;
 pub use cards::*;
 pub use entities::*;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 fn encode_sqlite_path(path: &Path) -> String {
     let raw = path.to_string_lossy();
@@ -96,9 +96,25 @@ impl Database {
     }
 
     async fn init_schema(&self) -> Result<()> {
-        if self.read_user_version().await >= SCHEMA_VERSION {
+        let version = self.read_user_version().await;
+        if version >= SCHEMA_VERSION {
             return Ok(());
         }
+        if version < 1 {
+            self.initialize_base_schema().await?;
+        }
+        self.conn
+            .execute_unprepared(
+                "CREATE INDEX IF NOT EXISTS idx_known_words_source ON known_words(source);",
+            )
+            .await?;
+        self.conn
+            .execute_unprepared(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))
+            .await?;
+        Ok(())
+    }
+
+    async fn initialize_base_schema(&self) -> Result<()> {
         self.create_tables().await?;
         self.conn
             .execute_unprepared(
@@ -112,9 +128,6 @@ impl Database {
             )
             .await?;
         self.run_legacy_migrations().await;
-        self.conn
-            .execute_unprepared(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))
-            .await?;
         Ok(())
     }
 

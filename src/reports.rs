@@ -92,13 +92,8 @@ pub fn read_reports(path: &Path) -> Result<Vec<ReportEntry>> {
     }
     let reader = BufReader::new(File::open(path)?);
     let mut entries = Vec::new();
-    for line in reader.lines() {
-        let line = line?;
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Ok(entry) = serde_json::from_str::<ReportEntry>(trimmed) {
+    for line in reader.split(b'\n') {
+        if let Ok(entry) = serde_json::from_slice::<ReportEntry>(&line?) {
             entries.push(entry);
         }
     }
@@ -110,12 +105,8 @@ pub fn is_reported(path: &Path, video_path: &Path, cue_index: usize, target_word
         return false;
     };
     let reader = BufReader::new(file);
-    for line in reader.lines().map_while(Result::ok) {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Ok(entry) = serde_json::from_str::<ReportEntry>(trimmed) {
+    for line in reader.split(b'\n').map_while(Result::ok) {
+        if let Ok(entry) = serde_json::from_slice::<ReportEntry>(&line) {
             if entry.matches_key(video_path, cue_index, target_word) {
                 return true;
             }
@@ -124,24 +115,76 @@ pub fn is_reported(path: &Path, video_path: &Path, cue_index: usize, target_word
     false
 }
 
+// Lock a separate inode because delete replaces the reports file atomically.
+fn lock_reports(path: &Path) -> Result<File> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path.with_extension("jsonl.lock"))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+pub fn delete_report(path: &Path, target: &ReportEntry) -> Result<bool> {
+    let _lock = lock_reports(path)?;
+    if !path.try_exists()? {
+        return Ok(false);
+    }
+    let mut replacement = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
+    let mut input = BufReader::new(File::open(path)?);
+    let mut bytes = Vec::new();
+    let mut deleted = false;
+    while input.read_until(b'\n', &mut bytes)? != 0 {
+        let matches = !deleted
+            && serde_json::from_slice::<ReportEntry>(&bytes).is_ok_and(|e| {
+                e.reported_at == target.reported_at
+                    && e.matches_key(&target.video_path, target.cue_index, &target.target_word)
+            });
+        if matches {
+            deleted = true;
+        } else {
+            replacement.write_all(&bytes)?;
+        }
+        bytes.clear();
+    }
+    if deleted {
+        replacement.as_file().sync_all()?;
+        replacement.persist(path)?;
+    }
+    Ok(deleted)
+}
+
 /// Appends a report entry unless the same `(video_path, cue_index, target_word)` is already saved.
 /// Returns `Ok(true)` when newly appended, or `Ok(false)` when deduplicated.
 pub fn append_report(path: &Path, entry: &ReportEntry) -> Result<bool> {
+    let _lock = lock_reports(path)?;
     if is_reported(path, &entry.video_path, entry.cue_index, &entry.target_word) {
         return Ok(false);
-    }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
     }
     let mut line = serde_json::to_string(entry)?;
     line.push('\n');
     let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    if file.metadata()?.len() > 0 {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut source = File::open(path)?;
+        source.seek(SeekFrom::End(-1))?;
+        let mut last = [0];
+        source.read_exact(&mut last)?;
+        if last[0] != b'\n' {
+            file.write_all(b"\n")?;
+        }
+    }
     file.write_all(line.as_bytes())?;
     file.sync_all()?;
     Ok(true)
 }
 
 pub fn clear_reports(path: &Path) -> Result<usize> {
+    let _lock = lock_reports(path)?;
     let count = read_reports(path)?.len();
     if path.exists() {
         std::fs::remove_file(path)?;

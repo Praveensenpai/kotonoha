@@ -29,22 +29,8 @@ async fn collect_home_stats(
         .map(|v| v.len())
         .unwrap_or(0);
     let unsynced_count = db.count_cards_pending_anki_sync().await.unwrap_or(0);
-    let known_count = db
-        .get_known_words_sorted_by_source("known")
-        .await
-        .map(|v| v.len())
-        .unwrap_or(0);
-    let mined_count = db
-        .get_known_words_sorted_by_source("mined")
-        .await
-        .map(|v| v.len())
-        .unwrap_or(0);
-    let ignored_count = db.get_ignored_words().await.map(|s| s.len()).unwrap_or(0);
-    let bundle_count = db
-        .get_all_bundled_media()
-        .await
-        .map(|v| v.len())
-        .unwrap_or(0);
+    let (known_count, mined_count, ignored_count) = db.word_counts().await.unwrap_or_default();
+    let bundle_count = db.bundle_count().await.unwrap_or(0);
     let reports_count = reports::read_reports(&reports::reports_file_path())
         .map(|v| v.len())
         .unwrap_or(0);
@@ -65,17 +51,7 @@ async fn collect_home_stats(
 }
 
 async fn run_vocabulary_menu(db: &Database) -> Result<Option<String>> {
-    let known = db
-        .get_known_words_sorted_by_source("known")
-        .await
-        .map(|v| v.len())
-        .unwrap_or(0);
-    let mined = db
-        .get_known_words_sorted_by_source("mined")
-        .await
-        .map(|v| v.len())
-        .unwrap_or(0);
-    let ignored = db.get_ignored_words().await.map(|s| s.len()).unwrap_or(0);
+    let (known, mined, ignored) = db.word_counts().await?;
     let items = vec![
         SelectItem::simple("Known Words")
             .with_badge(format!("{known}"), Theme::GREEN)
@@ -139,15 +115,8 @@ async fn dispatch_home_action(
             commands::update::run_update_command(&[]).await?;
             Ok(Some("Update check finished.".to_string()))
         }
-        HomeAction::Reports => {
-            commands::reports::run_reports_command(&[])?;
-            let _ = crate::ui::kit::run_confirm(&crate::ui::kit::ConfirmSpec {
-                title: "Reports",
-                message: "Press Enter or Esc to return to Home Hub.",
-                default_yes: true,
-            })?;
-            Ok(None)
-        }
+        HomeAction::Doctor => crate::ui::doctor::run().await.map(|_| None),
+        HomeAction::Reports => crate::ui::reports::run().map(|_| None),
         other => dispatch_db_action(other, cfg, http_client).await,
     }
 }
@@ -178,10 +147,7 @@ async fn dispatch_db_action(
             return Ok(Some("Explorer closed.".to_string()));
         }
         HomeAction::Queue => {
-            let _ =
-                DictionaryService::ensure_offline_dictionaries_ready(http_client, &mut db).await;
-            commands::queue::run_queue_command(cfg, &mut db, http_client.clone()).await?;
-            Ok(None)
+            commands::queue::run_queue_command(cfg, &mut db, http_client.clone()).await
         }
         HomeAction::Inspect => run_inspect_from_hub(&db).await,
         HomeAction::Bundles => {

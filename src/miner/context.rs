@@ -31,7 +31,7 @@ pub fn extract_dialogue_context(
     let mut before = Vec::new();
     let mut prev_start = target.start_ms;
     for s in sentences[..target_idx].iter().rev() {
-        if before.len() >= max_lines_before {
+        if s.video_path != target.video_path || before.len() >= max_lines_before {
             break;
         }
         if prev_start.saturating_sub(s.end_ms) > max_gap_ms {
@@ -45,7 +45,7 @@ pub fn extract_dialogue_context(
     let mut after = Vec::new();
     let mut next_end = target.end_ms;
     for s in sentences[target_idx + 1..].iter() {
-        if after.len() >= max_lines_after {
+        if s.video_path != target.video_path || after.len() >= max_lines_after {
             break;
         }
         if s.start_ms.saturating_sub(next_end) > max_gap_ms {
@@ -67,7 +67,10 @@ pub fn extract_dialogue_context_for_sentence(
     max_gap_ms: u64,
 ) -> (Vec<String>, Vec<String>) {
     let pos = sentences.iter().position(|s| {
-        s.index == target.index && s.start_ms == target.start_ms && s.text == target.text
+        s.video_path == target.video_path
+            && s.index == target.index
+            && s.start_ms == target.start_ms
+            && s.text == target.text
     });
 
     match pos {

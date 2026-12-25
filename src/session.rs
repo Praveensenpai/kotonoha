@@ -120,10 +120,7 @@ struct StatsAccum<'a> {
 
 fn count_line_unknowns(tokens: &[crate::nlp::TokenInfo], acc: &mut StatsAccum<'_>) -> usize {
     let mut line_unknown_words = 0usize;
-    for t in tokens {
-        if !t.is_content_word || acc.ignored_words.contains(&t.dictionary_form) {
-            continue;
-        }
+    for t in crate::miner::content_lemmas(tokens, acc.ignored_words) {
         if acc.already_known_set.contains(&t.dictionary_form) {
             acc.file_already_known.insert(t.dictionary_form.clone());
         } else if acc.mined_set.contains(&t.dictionary_form) {
@@ -360,4 +357,22 @@ pub async fn run_session(
     }
     let _ = mining::run_mining_loop(all_candidates, cfg, &mut db, http_client).await?;
     db.close().await
+}
+
+#[test]
+fn repeated_inflections_count_as_one_unknown() {
+    let known = HashSet::from(["今日".to_owned()]);
+    let ignored = HashSet::new();
+    let mut stats = StatsAccum {
+        already_known_set: &known,
+        mined_set: &ignored,
+        ignored_words: &ignored,
+        file_already_known: HashSet::new(),
+        file_mined: HashSet::new(),
+        file_unknown: HashSet::new(),
+    };
+    let tokenizer = JapaneseTokenizer::new_without_normalizer().unwrap();
+    let tokens = tokenizer.tokenize("今日は走って、走った。").unwrap();
+    assert_eq!(count_line_unknowns(&tokens, &mut stats), 1);
+    assert_eq!(stats.file_unknown, HashSet::from(["走る".to_owned()]));
 }

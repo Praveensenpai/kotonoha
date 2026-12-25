@@ -1,6 +1,6 @@
 [package]
 name = "kotonoha"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 description = "言の葉 — Blazing-fast CLI Japanese $i+1$ sentence miner & card generator"
 authors = ["Praveensenpai"]
@@ -12,6 +12,7 @@ name = "kotonoha"
 path = "src/main.rs"
 
 [dependencies]
+rustix = { version = "1.1", features = ["fs"] }
 tokio = { version = "1.38", features = ["full"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
 serde = { version = "1.0", features = ["derive"] }
@@ -31,7 +32,7 @@ sea-orm = { version = "1.1", features = ["sqlx-sqlite", "runtime-tokio-rustls", 
 futures = "0.3"
 sudachi = { git = "https://github.com/WorksApplications/sudachi.rs.git" }
 crossterm = "0.25"
-ratatui = "0.29"
+ratatui = { version = "0.29", features = ["unstable-rendered-line-info"] }
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 tar = "0.4"
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
@@ -65,5 +66,3 @@ warnings = "deny"
 [lints.clippy]
 all = { level = "deny", priority = -1 }
 too_many_arguments = "deny"
-
-

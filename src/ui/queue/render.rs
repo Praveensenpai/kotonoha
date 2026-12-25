@@ -56,33 +56,7 @@ pub fn render_queue_browser(
         render_split_body(frame, chunks[1], state)
     };
 
-    let status = state
-        .status_note
-        .as_deref()
-        .or(state.meta.banner.as_deref())
-        .unwrap_or("Ready. Select a line and pick any unknown or known word to mine.");
-    let status_color = if state.meta.banner.is_some() && state.status_note.is_none() {
-        Theme::GREEN
-    } else {
-        Theme::CYAN
-    };
-    render_footer(
-        frame,
-        chunks[2],
-        status,
-        status_color,
-        &[
-            ("j/k", "move"),
-            ("Tab", "pane"),
-            ("Space", "audio"),
-            ("-/+", "window"),
-            ("t", "all"),
-            ("Enter", "mine"),
-            ("d", "remove"),
-            ("n/p", "queue"),
-            ("q", "quit"),
-        ],
-    );
+    queue_footer(frame, chunks[2], state);
     heights
 }
 
@@ -151,65 +125,7 @@ fn render_lines_pane(
         .enumerate()
         .skip(state.line_scroll)
         .take(visible_height)
-        .map(|(idx, line)| {
-            let selected = idx == state.line_idx;
-            let row_bg = if selected {
-                Theme::SURFACE
-            } else {
-                Theme::CARD_BG
-            };
-            let offset = format_offset(line.offset_ms);
-            let offset_color = if line.offset_ms == 0 {
-                Theme::CYAN
-            } else if line.offset_ms < 0 {
-                Theme::LAVENDER
-            } else {
-                Theme::SUBTEXT
-            };
-            let badge = line_badge(line.unknown_count, line.content_count);
-            let badge_color = if line.unknown_count > 0 {
-                Theme::YELLOW
-            } else {
-                Theme::SUBTEXT
-            };
-            let dialog = truncate_width(&line.text, text_width);
-            Line::from(vec![
-                Span::styled(
-                    if selected { "▎ " } else { "  " },
-                    Style::default()
-                        .fg(Theme::PINK)
-                        .bg(row_bg)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(
-                    format!("{:<5} ", format_timestamp(line.start_ms)),
-                    Style::default().fg(Theme::SUBTEXT).bg(row_bg),
-                ),
-                Span::styled(
-                    format!("{offset:>6}  "),
-                    Style::default().fg(offset_color).bg(row_bg),
-                ),
-                Span::styled(
-                    pad_width(&dialog, text_width),
-                    Style::default()
-                        .fg(if selected {
-                            Theme::TEXT
-                        } else {
-                            Theme::SUBTEXT
-                        })
-                        .bg(row_bg)
-                        .add_modifier(if selected {
-                            Modifier::BOLD
-                        } else {
-                            Modifier::empty()
-                        }),
-                ),
-                Span::styled(
-                    format!(" {badge:>4}"),
-                    Style::default().fg(badge_color).bg(row_bg),
-                ),
-            ])
-        })
+        .map(|(idx, line)| queue_line(line, idx == state.line_idx, text_width))
         .collect();
 
     frame.render_widget(Paragraph::new(rows).block(block), area);
@@ -376,4 +292,91 @@ fn line_badge(unknown_count: usize, content_count: usize) -> String {
     } else {
         "-".to_string()
     }
+}
+
+fn queue_footer(frame: &mut Frame<'_>, area: Rect, state: &QueueBrowserState) {
+    let status = state
+        .status_note
+        .as_deref()
+        .or(state.meta.banner.as_deref())
+        .unwrap_or("Ready. Select a line and pick any unknown or known word to mine.");
+    let status_color = if state.meta.banner.is_some() && state.status_note.is_none() {
+        Theme::GREEN
+    } else {
+        Theme::CYAN
+    };
+    render_footer(
+        frame,
+        area,
+        status,
+        status_color,
+        &[
+            ("j/k", "move"),
+            ("Tab", "pane"),
+            ("Space", "audio"),
+            ("-/+", "window"),
+            ("t", "all"),
+            ("Enter", "mine"),
+            ("d", "remove"),
+            ("n/p", "queue"),
+            ("q", "quit"),
+        ],
+    );
+}
+
+fn queue_line(line: &super::state::WindowLine, selected: bool, text_width: usize) -> Line<'static> {
+    let row_bg = if selected {
+        Theme::SURFACE
+    } else {
+        Theme::CARD_BG
+    };
+    let offset = format_offset(line.offset_ms);
+    let offset_color = match line.offset_ms.cmp(&0) {
+        std::cmp::Ordering::Less => Theme::LAVENDER,
+        std::cmp::Ordering::Equal => Theme::CYAN,
+        _ => Theme::SUBTEXT,
+    };
+    let badge = line_badge(line.unknown_count, line.content_count);
+    let badge_color = if line.unknown_count > 0 {
+        Theme::YELLOW
+    } else {
+        Theme::SUBTEXT
+    };
+    let dialog = truncate_width(&line.text, text_width);
+    Line::from(vec![
+        Span::styled(
+            if selected { "▎ " } else { "  " },
+            Style::default()
+                .fg(Theme::PINK)
+                .bg(row_bg)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!("{:<5} ", format_timestamp(line.start_ms)),
+            Style::default().fg(Theme::SUBTEXT).bg(row_bg),
+        ),
+        Span::styled(
+            format!("{offset:>6}  "),
+            Style::default().fg(offset_color).bg(row_bg),
+        ),
+        Span::styled(
+            pad_width(&dialog, text_width),
+            Style::default()
+                .fg(if selected {
+                    Theme::TEXT
+                } else {
+                    Theme::SUBTEXT
+                })
+                .bg(row_bg)
+                .add_modifier(if selected {
+                    Modifier::BOLD
+                } else {
+                    Modifier::empty()
+                }),
+        ),
+        Span::styled(
+            format!(" {badge:>4}"),
+            Style::default().fg(badge_color).bg(row_bg),
+        ),
+    ])
 }

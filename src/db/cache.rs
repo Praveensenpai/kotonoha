@@ -306,6 +306,13 @@ impl Database {
             return Ok(results);
         }
 
+        self.prefix_terms(word, is_short_hiragana).await
+    }
+    async fn prefix_terms(
+        &self,
+        word: &str,
+        is_short_hiragana: bool,
+    ) -> Result<Vec<crate::dict::LookupResult>> {
         let expr_range = match next_prefix(word) {
             Some(upper) => Condition::all()
                 .add(offline_terms::Column::Expression.gte(word))

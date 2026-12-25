@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 mod ai;
 
+pub(crate) use ai::cli_in_path;
 pub use ai::AiSettings;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -209,6 +210,31 @@ impl Default for AppConfig {
 }
 
 impl AppConfig {
+    pub fn inspect() -> Result<Self> {
+        let dir = default_config_dir();
+        let mut cfg = Self::load_disk_config_without_env_keys(&dir)?;
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+        cfg.expand_paths(&home);
+        let legacy = dir.join("kotonoha.db");
+        let current = default_data_dir().join("kotonoha.db");
+        if cfg.db_path == legacy && current.exists() {
+            cfg.db_path = current;
+        } else if cfg.db_path == current && !current.exists() && legacy.exists() {
+            cfg.db_path = legacy;
+        }
+        cfg.use_env_key();
+        Ok(cfg)
+    }
+    fn expand_paths(&mut self, home: &std::path::Path) {
+        self.media_dir = expand_home_path(std::mem::take(&mut self.media_dir), home);
+        self.db_path = expand_home_path(std::mem::take(&mut self.db_path), home);
+        self.bundles_dir = expand_home_path(std::mem::take(&mut self.bundles_dir), home);
+    }
+    fn use_env_key(&mut self) {
+        if self.ai.gemini_api_key.is_none() {
+            self.ai.gemini_api_key = std::env::var("GEMINI_API_KEY").ok();
+        }
+    }
     pub fn load() -> Result<Self> {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
         let config_dir = default_config_dir();
@@ -230,16 +256,12 @@ impl AppConfig {
                     config_file.display()
                 )
             })?;
-            cfg.media_dir = expand_home_path(cfg.media_dir, &home);
-            cfg.db_path = expand_home_path(cfg.db_path, &home);
-            cfg.bundles_dir = expand_home_path(cfg.bundles_dir, &home);
+            cfg.expand_paths(&home);
             if cfg.db_path == legacy_db && new_db.exists() {
                 cfg.db_path = new_db;
                 let _ = cfg.save();
             }
-            if cfg.ai.gemini_api_key.is_none() {
-                cfg.ai.gemini_api_key = std::env::var("GEMINI_API_KEY").ok();
-            }
+            cfg.use_env_key();
             Ok(cfg)
         } else {
             let cfg = AppConfig::default();

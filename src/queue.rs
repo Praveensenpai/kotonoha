@@ -55,15 +55,17 @@ pub fn append_entry(path: &Path, entry: &QueueEntry) -> Result<()> {
 
 pub const MPV_LUA_SCRIPT: &str = include_str!("../scripts/kotonoha-queue.lua");
 
-pub fn ensure_mpv_companion_script_installed() -> Result<()> {
-    let script_path = dirs::config_dir()
+pub fn companion_path() -> PathBuf {
+    dirs::config_dir()
         .map(|p| p.join("mpv/scripts/kotonoha-queue.lua"))
         .unwrap_or_else(|| {
             dirs::home_dir()
                 .unwrap_or_else(|| PathBuf::from("."))
                 .join(".config/mpv/scripts/kotonoha-queue.lua")
-        });
-
+        })
+}
+pub fn ensure_mpv_companion_script_installed() -> Result<()> {
+    let script_path = companion_path();
     if !script_path.exists() {
         if let Some(parent) = script_path.parent() {
             let _ = std::fs::create_dir_all(parent);

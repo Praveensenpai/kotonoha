@@ -6,53 +6,37 @@ fn placeholder_definition_is_detected() {
     assert!(!is_placeholder_definition("1. [Noun] Monday"));
 }
 
-async fn ensure_test_offline_dict() {
-    if let Ok(cfg) = crate::config::AppConfig::load() {
-        if let Ok(mut db) = crate::db::Database::open(&cfg.db_path).await {
-            let terms = vec![
-                (
-                    "台詞".to_string(),
-                    "せりふ".to_string(),
-                    "1. [Noun] speech, words, one's lines, dialogue".to_string(),
-                    "0".to_string(),
-                    "JMdict".to_string(),
-                    100,
-                ),
-                (
-                    "先走り".to_string(),
-                    "さきばしり".to_string(),
-                    "1. [Noun] acting rashly, running ahead, pre-cum".to_string(),
-                    "0".to_string(),
-                    "JMdict".to_string(),
-                    100,
-                ),
-                (
-                    "辺".to_string(),
-                    "へん".to_string(),
-                    "1. [Noun] area, vicinity, region".to_string(),
-                    "1".to_string(),
-                    "JMdict".to_string(),
-                    100,
-                ),
-                (
-                    "私".to_string(),
-                    "わたし".to_string(),
-                    "1. [Noun] I, me".to_string(),
-                    "0".to_string(),
-                    "JMdict".to_string(),
-                    100,
-                ),
-            ];
-            let _ = db.insert_offline_terms_batch(&terms).await;
-        }
-    }
+async fn lookup_fixture(word: &str, max_senses: usize, max_glosses: usize) -> LookupResult {
+    let temp = tempfile::tempdir().unwrap();
+    let mut db = crate::db::Database::open(&temp.path().join("terms.db"))
+        .await
+        .unwrap();
+    let terms=[
+ ("台詞","せりふ","1. [Noun] speech, words, one's lines, dialogue","0"),
+ ("先走り","さきばしり","1. [Noun] acting rashly, running ahead, pre-cum","0"),
+ ("辺","へん","1. [Noun] area, vicinity, region","1"),
+ ("私","わたし","1. [Noun] I, me","0"),
+ ("そう","そう","1. [Adverb] so, that is right","0"),
+ ("つまり","つまり","1. [Adverb] in short, in sum, in brief, namely\n│                 2. [Noun] blockage\n│                 3. [Noun] end","0"),
+ ].map(|(word,reading,definition,pitch)|(word.into(),reading.into(),definition.into(),pitch.into(),"JMdict".into(),100));
+    db.insert_offline_terms_batch(&terms).await.unwrap();
+    let result = DictionaryService::lookup_with_db(
+        &db,
+        word,
+        LookupLimits {
+            max_senses,
+            max_glosses,
+        },
+    )
+    .await
+    .unwrap();
+    db.close().await.unwrap();
+    result
 }
 
 #[tokio::test]
 async fn test_serif_lookup() {
-    let client = reqwest::Client::new();
-    ensure_test_offline_dict().await;
-    let res = DictionaryService::lookup(&client, "台詞").await.unwrap();
+    let res = lookup_fixture("台詞", 3, 4).await;
     println!("LOOKUP RESULT: {:?}", res);
     assert!(
         res.definition.contains("speech")
@@ -64,9 +48,7 @@ async fn test_serif_lookup() {
 
 #[tokio::test]
 async fn test_sakibashiri_lookup() {
-    let client = reqwest::Client::new();
-    ensure_test_offline_dict().await;
-    let res = DictionaryService::lookup(&client, "先走り").await.unwrap();
+    let res = lookup_fixture("先走り", 3, 4).await;
     println!("SAKIBASHIRI RESULT: {:?}", res);
     assert!(
         res.definition.contains("rash")
@@ -79,10 +61,7 @@ async fn test_sakibashiri_lookup() {
 
 #[tokio::test]
 async fn test_definition_limits() {
-    let client = reqwest::Client::new();
-    let res = DictionaryService::lookup_with_limits(&client, "つまり", 2, 3)
-        .await
-        .unwrap();
+    let res = lookup_fixture("つまり", 2, 3).await;
     println!("LIMITED RESULT:\n{}", res.definition);
     let lines: Vec<&str> = res.definition.lines().collect();
     assert!(lines.len() <= 2);
@@ -116,9 +95,7 @@ fn prioritizes_contextual_toori_sense() {
 
 #[tokio::test]
 async fn test_hen_lookup_first_result() {
-    let client = reqwest::Client::new();
-    ensure_test_offline_dict().await;
-    let res = DictionaryService::lookup(&client, "辺").await.unwrap();
+    let res = lookup_fixture("辺", 3, 4).await;
     println!("HEN RESULT: {:?}", res);
     assert_eq!(res.reading, "へん");
     assert!(
@@ -130,9 +107,7 @@ async fn test_hen_lookup_first_result() {
 
 #[tokio::test]
 async fn test_watashi_lookup_first_result() {
-    let client = reqwest::Client::new();
-    ensure_test_offline_dict().await;
-    let res = DictionaryService::lookup(&client, "私").await.unwrap();
+    let res = lookup_fixture("私", 3, 4).await;
     println!("WATASHI RESULT: {:?}", res);
     assert_eq!(res.expression, "私");
     assert!(res.definition.contains("I") || res.definition.contains("me"));
@@ -140,10 +115,9 @@ async fn test_watashi_lookup_first_result() {
 
 #[tokio::test]
 async fn test_sou_hiragana_lookup_returns_so_that_is_right() {
-    let client = reqwest::Client::new();
-    let res = DictionaryService::lookup(&client, "そう").await.unwrap();
+    let res = lookup_fixture("そう", 3, 4).await;
     println!("SOU RESULT: {:?}", res);
-    assert!(!res.definition.contains("vacuum"));
+    assert!(res.definition.contains("that is right"));
 }
 
 #[test]

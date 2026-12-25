@@ -1,6 +1,10 @@
 #compdef kotonoha
 
 _kotonoha() {
+    if [[ $words[2] == doctor || $words[2] == --doctor ]] && (( CURRENT > 2 )); then
+        compadd -- --json --help -h
+        return
+    fi
     local -a common_args=(
         '(-b --bundle)'{-b,--bundle}'[Pre-save video into lightweight .koto package]:media file:_files'
         '(-B --bundles)'{-B,--bundles}'[View, inspect and manage saved .koto bundles]'
@@ -14,6 +18,8 @@ _kotonoha() {
         '(-I --manage-ignored)'{-I,--manage-ignored}'[View & remove words from the ignore list]'
         '(-s --sync)'{-s,--sync}'[Push locally mined cards to Anki]'
         '(-q --queue)'{-q,--queue}'[Review & mine queued mpv moments (Shift+Q in mpv)]'
+        '--doctor[Check setup without changing files]'
+        '1:command or media file:_alternative "commands:command:(doctor)" "files:media file:_files"'
         '--reports[Inspect or clear reported mining cards]:option:(--json --clear --help)'
         '(-u --update)'{-u,--update}'[Check for and install the latest release]'
         '(-f --force)'{-f,--force}'[Force re-bundling or overwriting]'

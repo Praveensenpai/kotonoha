@@ -37,10 +37,8 @@ Review one new word at a time, surrounded by real dialogue context, pitch accent
 
 ## What It Does
 
-Run `kotonoha` with no arguments to open the fullscreen **Home Hub** (Catppuccin
-Mocha Ratatui UI with live `Anki`, `AI`, `Queue`, and `Unsync` status pills and
-`1-9` quick launch for every workflow). Every CLI flag stays available for
-scripts and shortcuts.
+Run `kotonoha` to open the Home Hub. Use `1` through `9` to launch a workflow,
+or press `D` to check your setup. CLI flags are available for scripts and shortcuts.
 
 | | Feature | Why you'll like it |
 | :---: | :--- | :--- |
@@ -68,7 +66,7 @@ curl -sSL https://raw.githubusercontent.com/Praveensenpai/kotonoha/main/install.
 Then just point it at an episode:
 
 ```bash
-# Open the file picker
+# Open the Home Hub
 kotonoha
 
 # Mine cards from an episode
@@ -82,6 +80,44 @@ kotonoha --bundle "Heya Camp - 01.mkv"
 ```
 
 ---
+
+## Check your setup
+
+Run `kotonoha --doctor` or `kotonoha doctor` for a read-only checklist. In the
+Home Hub, press `D`, use the arrow keys or Page Up and Page Down to scroll,
+press `R` to refresh, and press `Esc` to return.
+
+Doctor checks media tools, the mpv helper, Japanese dictionaries, storage,
+SQLite integrity, AI configuration and Anki compatibility. When sync is enabled,
+it asks the configured AnkiConnect endpoint for its version and note fields.
+AI checks stay local and use no quota. The command skips automatic updates,
+downloads, setup and database migrations.
+
+Use `kotonoha --doctor --json` in scripts. The result includes `version`, `ready`,
+and `checks`. Each check has an `id`, `status`, `message`, and a suggested
+`fix` when applicable. Status values are `ok`, `warning`, `error`, and `skipped`.
+Exit code `0` means no mining blockers, `1` means at least one blocker, and
+`2` means invalid arguments. Anki being offline is a warning. You can save
+cards locally and sync later.
+
+## Review flagged cards
+
+Press `B` on a mining card to flag it without skipping it. Open `8` in the
+Home Hub to browse reports, newest first. Each report includes the source,
+timestamp, dialogue, dictionary entry, and any available review or AI notes.
+
+| Key | Action |
+| --- | --- |
+| `↑` / `↓` or `j` / `k` | Move through reports or scroll the focused details |
+| `/` then `Enter` | Filter by word, reading, sentence, definition, or episode |
+| `Tab` | Switch panes |
+| `Page Up` / `Page Down` | Scroll details |
+| `d` then `y` | Permanently delete the selected report. The default is Cancel. |
+| `Esc` | Clear the search or return home |
+| `q` | Return home when outside search |
+
+Deleting a report leaves the card and its media intact. The CLI still supports
+`--reports`, `--reports --json`, and `--reports --clear` for all reports.
 
 ## Subtitle review
 
@@ -144,6 +180,9 @@ timed-out 50-line review automatically splits into two 25-line batches (minimum
 24 lines per half). The final batch may be shorter. Login, quota and storage
 errors pause review without retrying smaller batches.
 
+Each sentence counts a repeated word once, even when it appears in different
+conjugations. Dialogue context stops at episode boundaries when mining multiple files.
+
 Corrections affect word boundaries and dictionary forms before vocabulary
 filtering. The original dialogue, timing and card reading workflow stay intact.
 Fully reviewed episodes bypass the T5 cleanup model when mining.
@@ -194,7 +233,8 @@ Fully reviewed episodes bypass the T5 cleanup model when mining.
 
 <br />
 
-Copy the helper script once:
+The installer and normal startup install the mpv helper. Restart mpv after
+setup. If Doctor reports a missing helper, you can copy it from the source checkout.
 
 ```bash
 mkdir -p ~/.config/mpv/scripts
@@ -224,7 +264,7 @@ timestamp once you are done. Mining never auto-removes queued entries.
 
 | Command | Description |
 | :--- | :--- |
-| `kotonoha` | Open the interactive file picker |
+| `kotonoha` | Open the Home Hub |
 | `kotonoha <FILE>` | Mine cards from a video, subtitle, or `.koto` bundle |
 | `kotonoha --explore <FILE>` | Browse sentences by difficulty and pick cards |
 | `kotonoha --inspect <FILE>` | Search subtitle lines and play audio |
@@ -232,6 +272,7 @@ timestamp once you are done. Mining never auto-removes queued entries.
 | `kotonoha --bundles` | View and manage saved `.koto` bundles |
 | `kotonoha --clean-bundled` | Remove original videos after bundling |
 | `kotonoha --queue` | Review moments saved from `mpv` |
+| `kotonoha --doctor [--json]` | Check setup and show fixes |
 | `kotonoha --reports [--json \| --clear]` | Inspect or clear reported mining cards |
 | `kotonoha --sync` | Push new or updated cards to Anki with live progress |
 | `kotonoha --config` | Edit Anki, storage, and AI settings |
@@ -269,6 +310,9 @@ connect_url = "http://127.0.0.1:8765"
 deck_name = "日本語::Mining"
 model_name = "Japanese sentences+"
 ```
+
+If Kotonoha cannot determine which files belong to unsynced cards, it skips
+media cleanup and shows a warning.
 
 Optional environment switches:
 

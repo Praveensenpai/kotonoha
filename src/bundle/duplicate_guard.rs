@@ -111,11 +111,7 @@ pub fn prompt_duplicate_subtitle_warning(
     sub_fp: &str,
     force: bool,
 ) -> Result<bool> {
-    let hash_short = if sub_fp.len() >= 8 {
-        &sub_fp[..8]
-    } else {
-        sub_fp
-    };
+    let hash_short = sub_fp.get(..8).unwrap_or(sub_fp);
 
     println!(
         "\n {} {}",

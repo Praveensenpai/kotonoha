@@ -1,6 +1,7 @@
 use anyhow::Result;
 use sea_orm::{
-    sea_query::OnConflict, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set, TransactionTrait,
+    sea_query::OnConflict, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set,
+    TransactionTrait,
 };
 use std::collections::HashSet;
 
@@ -10,6 +11,18 @@ use super::Database;
 const WORD_BATCH_SIZE: usize = 250;
 
 impl Database {
+    pub async fn word_counts(&self) -> Result<(usize, usize, usize)> {
+        let count =
+            |source: &str| KnownWords::find().filter(known_words::Column::Source.eq(source));
+        Ok((
+            count("known").count(&self.conn).await? as usize,
+            count("mined").count(&self.conn).await? as usize,
+            IgnoredWords::find().count(&self.conn).await? as usize,
+        ))
+    }
+    pub async fn bundle_count(&self) -> Result<usize> {
+        Ok(BundledMedia::find().count(&self.conn).await? as usize)
+    }
     pub async fn get_known_words(&self) -> Result<HashSet<String>> {
         let items = KnownWords::find().all(&self.conn).await?;
         Ok(items.into_iter().map(|m| m.word).collect())
@@ -156,4 +169,28 @@ impl Database {
             .await?;
         Ok(res.rows_affected as usize)
     }
+}
+
+#[tokio::test]
+async fn overview_counts_match_stored_records() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let db = Database::open(&temp.path().join("cards.db")).await?;
+    db.add_known_words(&["猫".into(), "犬".into()]).await?;
+    db.add_known_words_with_source(&["本".into()], "mined")
+        .await?;
+    db.add_ignored_word("花子").await?;
+    db.record_bundle(
+        std::path::Path::new("test.koto"),
+        "a.mkv",
+        "a.srt",
+        "a",
+        "b",
+    )
+    .await?;
+    assert_eq!(db.word_counts().await?, (2, 1, 1));
+    assert_eq!(
+        db.bundle_count().await?,
+        db.get_all_bundled_media().await?.len()
+    );
+    db.close().await
 }

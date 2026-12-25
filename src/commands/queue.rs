@@ -28,20 +28,30 @@ pub async fn run_queue_command(
     cfg: &AppConfig,
     db: &mut Database,
     http_client: reqwest::Client,
-) -> Result<()> {
+) -> Result<Option<String>> {
     let queue_path = queue::queue_file_path();
     let entries = queue::read_queue(&queue_path)?;
     if entries.is_empty() {
-        println!(" {}  Queue is empty.", style("ℹ").cyan().bold());
-        print_install_hint();
-        return Ok(());
+        let hint = if queue::companion_path().is_file() {
+            "Queue is empty. Press Shift+Q in mpv to save a moment."
+        } else {
+            "Queue is empty. Install scripts/kotonoha-queue.lua in your mpv scripts directory."
+        };
+        println!("{hint}");
+        return Ok(Some(hint.into()));
     }
-
-    let mut subs_by_video = load_and_review_queued_subs(&entries, cfg, &http_client).await;
+    let _ =
+        crate::dict::DictionaryService::ensure_offline_dictionaries_ready(&http_client, db).await;
+    let subs_by_video = load_and_review_queued_subs(&entries, cfg, &http_client).await;
     let tokenizer = JapaneseTokenizer::new()?;
-    let mut known_words = db.get_known_words().await?;
-    let mut ignored_words = db.get_ignored_words().await?;
-    let mut items: Vec<QueueSessionItem> = entries
+    let mut session = QueueSession {
+        cfg,
+        db,
+        http_client,
+        tokenizer,
+        subs_by_video,
+    };
+    let items: Vec<QueueSessionItem> = entries
         .into_iter()
         .map(|entry| QueueSessionItem {
             entry,
@@ -50,75 +60,105 @@ pub async fn run_queue_command(
         })
         .collect();
 
-    let mut current_idx = 0usize;
-    let mut banner: Option<String> = None;
+    session.browse(items, &queue_path).await
+}
 
-    while !items.is_empty() {
-        current_idx = current_idx.min(items.len() - 1);
-        let subs_opt = subs_by_video.get(&items[current_idx].entry.video_path);
-        let action = open_browser_for_item(
-            &mut items,
-            current_idx,
-            subs_opt.map(Vec::as_slice),
-            (&tokenizer, &known_words, &ignored_words),
-            banner.take(),
-        )?;
+impl QueueSession<'_> {
+    async fn browse(
+        &mut self,
+        mut items: Vec<QueueSessionItem>,
+        queue_path: &Path,
+    ) -> Result<Option<String>> {
+        let mut known_words = self.db.get_known_words().await?;
+        let mut ignored_words = self.db.get_ignored_words().await?;
+        let mut current_idx = 0usize;
+        let mut banner: Option<String> = None;
 
-        match action {
-            QueueAction::Quit => break,
-            QueueAction::NextEntry => current_idx = (current_idx + 1) % items.len(),
-            QueueAction::PrevEntry => {
-                current_idx = if current_idx == 0 {
-                    items.len() - 1
-                } else {
-                    current_idx - 1
-                };
-            }
-            QueueAction::RemoveCurrent => {
-                let removed = items.remove(current_idx);
-                persist_remaining_queue(&queue_path, &items)?;
-                let name = file_name_label(&removed.entry.video_path);
-                banner = Some(format!(
-                    "Removed {name} @ {} from queue.",
-                    crate::ui::helpers::format_timestamp(removed.entry.timestamp_ms)
-                ));
-            }
-            QueueAction::Mine { sub_index, word } => {
-                let Some(all_subs) = subs_by_video.get_mut(&items[current_idx].entry.video_path)
-                else {
-                    continue;
-                };
-                let video_path = items[current_idx].entry.video_path.clone();
-                let cand = build_queue_candidate(
-                    all_subs,
-                    sub_index,
-                    &video_path,
-                    (&word, &tokenizer, &known_words, &ignored_words),
-                )?;
-                let processed = crate::session::mining::run_mining_loop(
-                    vec![cand],
-                    cfg,
-                    db,
-                    http_client.clone(),
-                )
-                .await?;
-                known_words = db.get_known_words().await?;
-                ignored_words = db.get_ignored_words().await?;
-                if processed > 0 {
-                    items[current_idx].mined_words.insert(word.clone());
+        while !items.is_empty() {
+            current_idx = current_idx.min(items.len() - 1);
+            let subs_opt = self.subs_by_video.get(&items[current_idx].entry.video_path);
+            let action = open_browser_for_item(
+                &mut items,
+                current_idx,
+                subs_opt.map(Vec::as_slice),
+                (&self.tokenizer, &known_words, &ignored_words),
+                banner.take(),
+            )?;
+
+            match action {
+                QueueAction::Quit => break,
+                QueueAction::NextEntry => current_idx = (current_idx + 1) % items.len(),
+                QueueAction::PrevEntry => {
+                    current_idx = (current_idx + items.len() - 1) % items.len();
                 }
-                banner = Some(format!(
-                    "Done with \"{word}\". Mine more from this timestamp? (Enter mine · n next · d remove)"
-                ));
+                QueueAction::RemoveCurrent => {
+                    let removed = items.remove(current_idx);
+                    persist_remaining_queue(queue_path, &items)?;
+                    let name = file_name_label(&removed.entry.video_path);
+                    banner = Some(format!(
+                        "Removed {name} @ {} from queue.",
+                        crate::ui::helpers::format_timestamp(removed.entry.timestamp_ms)
+                    ));
+                }
+                QueueAction::Mine { sub_index, word } => {
+                    self.mine(
+                        &mut items[current_idx],
+                        (sub_index, &word),
+                        (&known_words, &ignored_words),
+                    )
+                    .await?;
+                    (known_words, ignored_words) = (
+                        self.db.get_known_words().await?,
+                        self.db.get_ignored_words().await?,
+                    );
+                    banner = Some(format!(
+                        "Done with \"{word}\". Mine more from this timestamp? (Enter mine · n next · d remove)"
+                    ));
+                }
+                QueueAction::PlayAudio { .. } | QueueAction::Continue => {}
             }
-            QueueAction::PlayAudio { .. } | QueueAction::Continue => {}
         }
-    }
 
-    if items.is_empty() {
-        println!(" {}  Queue is now empty.", style("✔").green().bold());
+        Ok(items.is_empty().then(|| "Queue is now empty.".to_owned()))
     }
-    Ok(())
+}
+struct QueueSession<'a> {
+    cfg: &'a AppConfig,
+    db: &'a mut Database,
+    http_client: reqwest::Client,
+    tokenizer: JapaneseTokenizer,
+    subs_by_video: HashMap<PathBuf, Vec<SubtitleSentence>>,
+}
+impl QueueSession<'_> {
+    async fn mine(
+        &mut self,
+        item: &mut QueueSessionItem,
+        (sub_index, word): (usize, &str),
+        (known, ignored): (&HashSet<String>, &HashSet<String>),
+    ) -> Result<()> {
+        let path = &item.entry.video_path;
+        let Some(subs) = self.subs_by_video.get(path) else {
+            return Ok(());
+        };
+        let cand = build_queue_candidate(
+            subs,
+            sub_index,
+            path,
+            (word, &self.tokenizer, known, ignored),
+        )?;
+        if crate::session::mining::run_mining_loop(
+            vec![cand],
+            self.cfg,
+            self.db,
+            self.http_client.clone(),
+        )
+        .await?
+            > 0
+        {
+            item.mined_words.insert(word.into());
+        }
+        Ok(())
+    }
 }
 
 async fn load_and_review_queued_subs(
@@ -203,9 +243,9 @@ fn build_queue_candidate(
     let mut sentence = base.clone();
     sentence.video_path = Some(video_path.to_path_buf());
     let tokens = tokenizer.tokenize_cue(&sentence)?;
-    let (before_context, after_context) = context::extract_dialogue_context_for_sentence(
+    let (before_context, after_context) = context::extract_dialogue_context(
         all_subs,
-        &sentence,
+        sub_index,
         context::DEFAULT_MAX_CONTEXT_LINES,
         context::DEFAULT_MAX_CONTEXT_LINES,
         context::DEFAULT_MAX_DIALOGUE_GAP_MS,
@@ -238,26 +278,4 @@ fn file_name_label(path: &Path) -> String {
         .and_then(|n| n.to_str())
         .unwrap_or("video")
         .to_string()
-}
-
-fn print_install_hint() {
-    println!();
-    println!(" To queue timestamps directly while watching in mpv:");
-    println!("   1. Copy the companion script to your mpv scripts directory:");
-    println!("      {}", style("mkdir -p ~/.config/mpv/scripts").dim());
-    println!(
-        "      {}",
-        style("cp scripts/kotonoha-queue.lua ~/.config/mpv/scripts/")
-            .green()
-            .bold()
-    );
-    println!(
-        "   2. Press {} while watching any anime video in mpv.",
-        style("Shift+Q").yellow().bold()
-    );
-    println!(
-        "   3. Run {} to mine cards from your queued moments.",
-        style("kotonoha --queue").cyan().bold()
-    );
-    println!();
 }

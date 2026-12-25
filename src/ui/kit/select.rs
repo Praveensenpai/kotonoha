@@ -71,28 +71,28 @@ pub fn run_select(spec: &SelectSpec<'_>) -> Result<Option<usize>> {
         if !event::poll(Duration::from_millis(50))? {
             continue;
         }
-        match event::read()? {
-            Event::Resize(_, _) => dirty = true,
-            Event::Key(key) if key.kind == KeyEventKind::Press => {
+        let key = match event::read()? {
+            Event::Resize(_, _) => {
                 dirty = true;
-                if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-                    return Ok(None);
-                }
-                match key.code {
-                    KeyCode::Esc | KeyCode::Char('q') => return Ok(None),
-                    KeyCode::Enter => return Ok(Some(selected)),
-                    KeyCode::Up | KeyCode::Char('k') => selected = selected.saturating_sub(1),
-                    KeyCode::Down | KeyCode::Char('j') => {
-                        selected = (selected + 1).min(spec.items.len() - 1);
-                    }
-                    KeyCode::Char(c) if ('1'..='9').contains(&c) => {
-                        let idx = (c as usize) - ('1' as usize);
-                        if idx < spec.items.len() {
-                            return Ok(Some(idx));
-                        }
-                    }
-                    _ => {}
-                }
+                continue;
+            }
+            Event::Key(key) if key.kind == KeyEventKind::Press => key,
+            _ => continue,
+        };
+
+        dirty = true;
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            return Ok(None);
+        }
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => return Ok(None),
+            KeyCode::Enter => return Ok(Some(selected)),
+            KeyCode::Up | KeyCode::Char('k') => selected = selected.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => {
+                selected = (selected + 1).min(spec.items.len() - 1);
+            }
+            KeyCode::Char(c @ '1'..='9') if (c as usize - '0' as usize) <= spec.items.len() => {
+                return Ok(Some(c as usize - '1' as usize));
             }
             _ => {}
         }
@@ -144,64 +144,58 @@ pub fn render_select(
         );
     }
 
-    let visible = chunks[1].height as usize;
-    if selected < *scroll {
-        *scroll = selected;
-    } else if selected >= *scroll + visible.max(1) {
-        *scroll = selected + 1 - visible.max(1);
+    render_options(frame, chunks[1], spec, (selected, scroll));
+    render_selection_help(frame, chunks[2], spec, selected);
+}
+
+fn select_row(item: &SelectItem, i: usize, active: bool, row_w: usize) -> Line<'static> {
+    let bg = if active {
+        Theme::SURFACE
+    } else {
+        Theme::CARD_BG
+    };
+    let badge_w = if item.badge.is_empty() {
+        0
+    } else {
+        item.badge.len() + 2
+    };
+    let label_w = row_w.saturating_sub(8 + badge_w).max(8);
+    let label = pad_width(&truncate_width(&item.label, label_w), label_w);
+    let num = format!(" {} ", i + 1);
+    let mut spans = vec![
+        Span::styled(
+            if active { "▎" } else { " " },
+            Style::default().fg(Theme::PINK).bg(bg),
+        ),
+        Span::styled(num, Style::default().fg(Theme::MUTED).bg(bg)),
+        Span::styled(
+            label,
+            Style::default()
+                .fg(if active { Theme::TEXT } else { Theme::SUBTEXT })
+                .bg(bg)
+                .add_modifier(if active {
+                    Modifier::BOLD
+                } else {
+                    Modifier::empty()
+                }),
+        ),
+    ];
+    if !item.badge.is_empty() {
+        spans.push(Span::styled(
+            format!(" {} ", item.badge),
+            Style::default().fg(item.badge_color).bg(bg),
+        ));
     }
+    Line::from(spans)
+}
 
-    let row_w = chunks[1].width as usize;
-    let rows: Vec<Line<'_>> = spec
-        .items
-        .iter()
-        .enumerate()
-        .skip(*scroll)
-        .take(visible)
-        .map(|(i, item)| {
-            let active = i == selected;
-            let bg = if active {
-                Theme::SURFACE
-            } else {
-                Theme::CARD_BG
-            };
-            let badge_w = if item.badge.is_empty() {
-                0
-            } else {
-                item.badge.len() + 2
-            };
-            let label_w = row_w.saturating_sub(8 + badge_w).max(8);
-            let label = pad_width(&truncate_width(&item.label, label_w), label_w);
-            let num = format!(" {} ", i + 1);
-            let mut spans = vec![
-                Span::styled(
-                    if active { "▎" } else { " " },
-                    Style::default().fg(Theme::PINK).bg(bg),
-                ),
-                Span::styled(num, Style::default().fg(Theme::MUTED).bg(bg)),
-                Span::styled(
-                    label,
-                    Style::default()
-                        .fg(if active { Theme::TEXT } else { Theme::SUBTEXT })
-                        .bg(bg)
-                        .add_modifier(if active {
-                            Modifier::BOLD
-                        } else {
-                            Modifier::empty()
-                        }),
-                ),
-            ];
-            if !item.badge.is_empty() {
-                spans.push(Span::styled(
-                    format!(" {} ", item.badge),
-                    Style::default().fg(item.badge_color).bg(bg),
-                ));
-            }
-            Line::from(spans)
-        })
-        .collect();
-    frame.render_widget(Paragraph::new(rows), chunks[1]);
-
+fn render_selection_help(
+    frame: &mut Frame<'_>,
+    area: ratatui::layout::Rect,
+    spec: &SelectSpec<'_>,
+    selected: usize,
+) {
+    let row_w = area.width as usize;
     let detail = spec
         .items
         .get(selected)
@@ -224,5 +218,30 @@ pub fn render_select(
             Span::styled(" cancel", Theme::desc_style()),
         ]),
     ];
-    frame.render_widget(Paragraph::new(foot), chunks[2]);
+    frame.render_widget(Paragraph::new(foot), area);
+}
+
+fn render_options(
+    frame: &mut Frame<'_>,
+    area: ratatui::layout::Rect,
+    spec: &SelectSpec<'_>,
+    (selected, scroll): (usize, &mut usize),
+) {
+    let visible = area.height as usize;
+    if selected < *scroll {
+        *scroll = selected;
+    } else if selected >= *scroll + visible.max(1) {
+        *scroll = selected + 1 - visible.max(1);
+    }
+
+    let row_w = area.width as usize;
+    let rows: Vec<Line<'_>> = spec
+        .items
+        .iter()
+        .enumerate()
+        .skip(*scroll)
+        .take(visible)
+        .map(|(i, item)| select_row(item, i, i == selected, row_w))
+        .collect();
+    frame.render_widget(Paragraph::new(rows), area);
 }

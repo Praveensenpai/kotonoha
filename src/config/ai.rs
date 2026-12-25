@@ -63,7 +63,7 @@ fn is_executable_file(path: &std::path::Path) -> bool {
     }
 }
 
-fn cli_in_path(bin: &str) -> bool {
+pub(crate) fn cli_in_path(bin: &str) -> bool {
     let Some(path_var) = std::env::var_os("PATH") else {
         return false;
     };

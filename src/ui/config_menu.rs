@@ -214,102 +214,74 @@ fn edit_bundle_storage(cfg: &mut crate::config::AppConfig) -> Result<()> {
     Ok(())
 }
 
+fn edit_number(value: &mut usize, title: &str, prompt: &str, min: usize) -> Result<()> {
+    if let Some(n) = prompt_usize(title, prompt, *value)? {
+        *value = n.max(min);
+    }
+    Ok(())
+}
+fn edit_string(
+    title: &str,
+    prompt: &str,
+    default_value: &str,
+    masked: bool,
+) -> Result<Option<String>> {
+    Ok(run_text_input(&TextSpec {
+        title,
+        prompt,
+        default_value,
+        masked,
+    })?
+    .map(|v| v.trim().to_string())
+    .filter(|v| !v.is_empty()))
+}
 fn apply_config_index(idx: usize, cfg: &mut crate::config::AppConfig) -> Result<bool> {
     match idx {
-        0 => {
-            if let Some(n) = prompt_usize(
-                "Card Limit",
-                "Default cards per session:",
-                cfg.default_card_limit,
-            )? {
-                cfg.default_card_limit = n;
-            }
-        }
-        1 => {
-            if let Some(n) = prompt_usize(
-                "Max Cached Cards",
-                "Keep in media dir (0 disables):",
-                cfg.max_cached_cards,
-            )? {
-                cfg.max_cached_cards = n;
-            }
-        }
+        0 => edit_number(
+            &mut cfg.default_card_limit,
+            "Card Limit",
+            "Default cards per session:",
+            0,
+        )?,
+        1 => edit_number(
+            &mut cfg.max_cached_cards,
+            "Max Cached Cards",
+            "Keep in media dir (0 disables):",
+            0,
+        )?,
         2 => {
-            let current = cfg.ai.gemini_api_key.clone().unwrap_or_default();
-            if let Some(v) = run_text_input(&TextSpec {
-                title: "Gemini API Key",
-                prompt: "Paste your API key:",
-                default_value: &current,
-                masked: true,
-            })? {
-                if !v.trim().is_empty() {
-                    cfg.ai.gemini_api_key = Some(v.trim().to_string());
-                }
+            if let Some(value) = edit_string(
+                "Gemini API Key",
+                "Paste your API key:",
+                cfg.ai.gemini_api_key.as_deref().unwrap_or_default(),
+                true,
+            )? {
+                cfg.ai.gemini_api_key = Some(value);
             }
         }
         3 => select_gemini_model(cfg)?,
         4 => cfg.ai.enable_ai = !cfg.ai.enable_ai,
         5 => edit_bundle_storage(cfg)?,
         6 => {
-            if let Some(v) = run_text_input(&TextSpec {
-                title: "Anki Deck Name",
-                prompt: "Target deck in Anki:",
-                default_value: &cfg.anki.deck_name,
-                masked: false,
-            })? {
-                if !v.trim().is_empty() {
-                    cfg.anki.deck_name = v.trim().to_string();
-                }
+            let field = &mut cfg.anki.deck_name;
+            if let Some(value) =
+                edit_string("Anki Deck Name", "Target deck in Anki:", field, false)?
+            {
+                *field = value;
             }
         }
         7 => {
-            if let Some(v) = run_text_input(&TextSpec {
-                title: "AnkiConnect URL",
-                prompt: "Local AnkiConnect endpoint:",
-                default_value: &cfg.anki.connect_url,
-                masked: false,
-            })? {
-                if !v.trim().is_empty() {
-                    cfg.anki.connect_url = v.trim().to_string();
-                }
-            }
-        }
-        8 => {
-            if let Some(n) = prompt_usize(
-                "Definition Senses",
-                "Max senses per card:",
-                cfg.dict.max_definition_senses,
+            let field = &mut cfg.anki.connect_url;
+            if let Some(value) = edit_string(
+                "AnkiConnect URL",
+                "Local AnkiConnect endpoint:",
+                field,
+                false,
             )? {
-                cfg.dict.max_definition_senses = n;
+                *field = value;
             }
         }
-        9 => {
-            if let Some(n) = prompt_usize(
-                "Glosses per Sense",
-                "Max glosses shown:",
-                cfg.dict.max_glosses_per_sense,
-            )? {
-                cfg.dict.max_glosses_per_sense = n;
-            }
-        }
-        10 => {
-            if let Some(n) = prompt_usize(
-                "AI Batch Size",
-                "Cards per AI request:",
-                cfg.ai.ai_batch_size,
-            )? {
-                cfg.ai.ai_batch_size = n.max(1);
-            }
-        }
-        11 => {
-            if let Some(n) = prompt_usize(
-                "AI Cache TTL",
-                "Minutes to cache AI results (0 disables):",
-                cfg.ai.ai_cache_ttl_minutes,
-            )? {
-                cfg.ai.ai_cache_ttl_minutes = n;
-            }
-        }
+        8..=11 => edit_limits(idx, cfg)?,
         12 => *cfg = crate::config::AppConfig::default(),
         13 => {
             cfg.save()?;
@@ -337,4 +309,35 @@ pub fn configure_interactive(cfg: &mut crate::config::AppConfig) -> Result<()> {
             return Ok(());
         }
     }
+}
+
+fn edit_limits(idx: usize, cfg: &mut crate::config::AppConfig) -> Result<()> {
+    match idx {
+        8 => edit_number(
+            &mut cfg.dict.max_definition_senses,
+            "Definition Senses",
+            "Max senses per card:",
+            0,
+        )?,
+        9 => edit_number(
+            &mut cfg.dict.max_glosses_per_sense,
+            "Glosses per Sense",
+            "Max glosses shown:",
+            0,
+        )?,
+        10 => edit_number(
+            &mut cfg.ai.ai_batch_size,
+            "AI Batch Size",
+            "Cards per AI request:",
+            1,
+        )?,
+        11 => edit_number(
+            &mut cfg.ai.ai_cache_ttl_minutes,
+            "AI Cache TTL",
+            "Minutes to cache AI results (0 disables):",
+            0,
+        )?,
+        _ => {}
+    }
+    Ok(())
 }

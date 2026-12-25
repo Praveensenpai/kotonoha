@@ -157,11 +157,6 @@ fn parse_jisho_items(
 }
 
 impl DictionaryService {
-    #[cfg(test)]
-    pub async fn lookup(client: &reqwest::Client, word: &str) -> Result<LookupResult> {
-        Self::lookup_with_limits(client, word, 3, 4).await
-    }
-
     async fn try_fallback_word(
         db: &crate::db::Database,
         word: &str,
@@ -223,28 +218,6 @@ impl DictionaryService {
             }
         }
         Ok(res)
-    }
-
-    #[cfg(test)]
-    pub async fn lookup_with_limits(
-        _client: &reqwest::Client,
-        word: &str,
-        max_senses: usize,
-        max_glosses: usize,
-    ) -> Result<LookupResult> {
-        let limits = LookupLimits {
-            max_senses,
-            max_glosses,
-        };
-        let Some(cfg) = crate::config::AppConfig::load().ok() else {
-            return Ok(missing_lookup(word));
-        };
-        let Ok(db) = crate::db::Database::open(&cfg.db_path).await else {
-            return Ok(missing_lookup(word));
-        };
-        let res = Self::lookup_with_db(&db, word, limits).await;
-        let _ = db.close().await;
-        res
     }
 
     async fn lookup_with_db_mode(

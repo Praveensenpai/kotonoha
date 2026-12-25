@@ -37,20 +37,18 @@ async fn prefetch_definitions(
         if db.get_cached_definition(w).await.unwrap_or(None).is_some() {
             continue;
         }
-        if let Ok(offline) = db.query_offline_terms(w, false).await {
-            if let Some(first) = offline.first() {
-                if !dict::is_placeholder_definition(&first.definition)
-                    && first.definition != "No dictionary definition found"
-                {
-                    let _ = db
-                        .cache_definition(w, &first.reading, &first.definition, &first.pitch_accent)
-                        .await;
-                    let _ = db.cache_candidates(w, &offline).await;
-                    continue;
-                }
-            }
+        let offline = db.query_offline_terms(w, false).await.unwrap_or_default();
+        if let Some(first) = offline.first().filter(|term| {
+            !dict::is_placeholder_definition(&term.definition)
+                && term.definition != "No dictionary definition found"
+        }) {
+            let _ = db
+                .cache_definition(w, &first.reading, &first.definition, &first.pitch_accent)
+                .await;
+            let _ = db.cache_candidates(w, &offline).await;
+        } else {
+            uncached_words.push(w.clone());
         }
-        uncached_words.push(w.clone());
     }
     pb.set_position((candidates.len() - uncached_words.len()) as u64);
     if !uncached_words.is_empty() {

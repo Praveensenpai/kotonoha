@@ -19,11 +19,11 @@ use crate::ui::TerminalUi;
 
 fn print_help() {
     println!(
-        "🌸 kotonoha {} — Japanese i+1 Sentence Miner\n\n\
+        "kotonoha {}   Japanese i+1 Sentence Miner\n\n\
         USAGE:\n  \
-          kotonoha                           Launch interactive TUI file picker\n  \
+          kotonoha                           Open the Home Hub\n  \
           kotonoha <MEDIA_FILE>              Parse specific subtitle/video/koto file\n  \
-          kotonoha --bundle         | -b     Pre-save video into lightweight .koto package (~18MB)\n  \\
+          kotonoha --bundle         | -b     Pre-save video into lightweight .koto package (~18MB)\n  \
           kotonoha --bundles        | -B     View, inspect and manage saved .koto bundles\n  \
           kotonoha --clean-bundled  | -C     Select & remove original source files of bundled media\n  \
           kotonoha --config         | -c     Interactive TUI configuration manager\n  \
@@ -36,6 +36,7 @@ fn print_help() {
           kotonoha --backfill-translations | -T Generate missing translations for mined cards\n  \
           kotonoha --sync           | -s     Push locally mined cards to Anki\n  \
           kotonoha --queue          | -q     Review & mine queued mpv moments (Shift+Q in mpv)\n  \
+          kotonoha --doctor [--json]         Check setup without changing files (alias: doctor)\n  \
           kotonoha --reports [--json|--clear] Inspect or clear reported mining cards\n  \
           kotonoha --completions [SHELL]     Generate shell completions (bash, zsh, fish)\n  \
           kotonoha --replace-sub <KOTO> <SRT> Hot-swap subtitle inside an existing .koto bundle\n  \
@@ -304,12 +305,9 @@ async fn run_db_command(kind: &str) -> Result<()> {
         "backfill" => run_backfill_translations_command(&cfg, &db).await,
         _ => {
             let http_client = crate::ai::build_http_client();
-            let _ = crate::dict::DictionaryService::ensure_offline_dictionaries_ready(
-                &http_client,
-                &mut db,
-            )
-            .await;
-            queue::run_queue_command(&cfg, &mut db, http_client).await
+            queue::run_queue_command(&cfg, &mut db, http_client)
+                .await
+                .map(|_| ())
         }
     };
     db.close().await?;

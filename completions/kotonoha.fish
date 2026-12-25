@@ -17,3 +17,6 @@ complete -c kotonoha -s f -l force -d "Force re-bundling or overwriting"
 complete -c kotonoha -s v -s V -l version -d "Print version information"
 complete -c kotonoha -s h -l help -d "Show help information"
 complete -c kotonoha -l completions -d "Generate shell completions" -x -a "bash zsh fish"
+complete -c kotonoha -l doctor -d "Check setup without changing files"
+complete -c kotonoha -n "__fish_use_subcommand" -a doctor -d "Check setup"
+complete -c kotonoha -n "contains -- doctor (commandline -opc); or contains -- --doctor (commandline -opc)" -l json -d "Output JSON" -f

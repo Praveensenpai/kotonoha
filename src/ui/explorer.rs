@@ -259,22 +259,22 @@ pub async fn run_explorer(p: ExplorerParams<'_>) -> Result<Vec<crate::miner::Can
         if !event::poll(Duration::from_millis(50))? {
             continue;
         }
-        match event::read()? {
+        let key = match event::read()? {
             Event::Resize(_, _) => {
                 ctrl.dirty = true;
                 continue;
             }
-            Event::Key(key) if key.kind == KeyEventKind::Press => {
-                if handle_action_shortcut(&mut ctrl, key).await? {
-                    continue;
-                }
-                match handle_key_press(&mut ctrl, key) {
-                    KeyAction::Continue => {}
-                    KeyAction::Quit => break false,
-                    KeyAction::ConfirmReview => break true,
-                }
-            }
-            _ => {}
+            Event::Key(key) if key.kind == KeyEventKind::Press => key,
+            _ => continue,
+        };
+
+        if handle_action_shortcut(&mut ctrl, key).await? {
+            continue;
+        }
+        match handle_key_press(&mut ctrl, key) {
+            KeyAction::Continue => {}
+            KeyAction::Quit => break false,
+            KeyAction::ConfirmReview => break true,
         }
     };
 

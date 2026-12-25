@@ -132,24 +132,27 @@ pub fn run_multi_select(spec: &mut MultiSelectSpec<'_>) -> Result<Option<Vec<usi
         if !event::poll(Duration::from_millis(50))? {
             continue;
         }
-        match event::read()? {
-            Event::Resize(_, _) => dirty = true,
-            Event::Key(key) if key.kind == KeyEventKind::Press => {
+        let key = match event::read()? {
+            Event::Resize(_, _) => {
                 dirty = true;
-                if let Some(confirmed) = state.handle_key(key, spec.items) {
-                    if !confirmed {
-                        return Ok(None);
-                    }
-                    let out = spec
-                        .items
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, it)| it.checked.then_some(i))
-                        .collect();
-                    return Ok(Some(out));
-                }
+                continue;
             }
-            _ => {}
+            Event::Key(key) if key.kind == KeyEventKind::Press => key,
+            _ => continue,
+        };
+
+        dirty = true;
+        if let Some(confirmed) = state.handle_key(key, spec.items) {
+            if !confirmed {
+                return Ok(None);
+            }
+            let out = spec
+                .items
+                .iter()
+                .enumerate()
+                .filter_map(|(i, it)| it.checked.then_some(i))
+                .collect();
+            return Ok(Some(out));
         }
     }
 }
@@ -188,6 +191,107 @@ pub fn render_multi(
     ];
     render_header(frame, chunks[0], "SELECT", spec.title, &pills);
 
+    render_filter(frame, chunks[1], state);
+    render_items(frame, chunks[2], spec, state);
+    render_footer(
+        frame,
+        chunks[3],
+        spec.subtitle,
+        Theme::CYAN,
+        &[
+            ("↑↓", "move"),
+            ("Space", "toggle"),
+            ("Ctrl+A", "all"),
+            ("Ctrl+U", "clear"),
+            ("Enter", "confirm"),
+            ("Esc", "cancel"),
+        ],
+    );
+}
+
+fn multi_row(item: &MultiSelectItem, active: bool, width: usize) -> Line<'static> {
+    let bg = if active {
+        Theme::SURFACE
+    } else {
+        Theme::CARD_BG
+    };
+    let check = if item.checked { "[x]" } else { "[ ]" };
+    let meta_w = if item.meta.is_empty() { 0 } else { 18 };
+    let label_w = width.saturating_sub(7 + meta_w).max(10);
+    let label = pad_width(&truncate_width(&item.label, label_w), label_w);
+    let mut spans = vec![
+        Span::styled(
+            if active { "▎" } else { " " },
+            Style::default().fg(Theme::PINK).bg(bg),
+        ),
+        Span::styled(
+            format!(" {check} "),
+            Style::default()
+                .fg(if item.checked {
+                    Theme::GREEN
+                } else {
+                    Theme::MUTED
+                })
+                .bg(bg)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            label,
+            Style::default()
+                .fg(if active { Theme::TEXT } else { Theme::SUBTEXT })
+                .bg(bg)
+                .add_modifier(if active {
+                    Modifier::BOLD
+                } else {
+                    Modifier::empty()
+                }),
+        ),
+    ];
+    if !item.meta.is_empty() {
+        spans.push(Span::styled(
+            format!(" {:>16}", truncate_width(&item.meta, 16)),
+            Style::default().fg(item.meta_color).bg(bg),
+        ));
+    }
+    Line::from(spans)
+}
+
+fn render_items(
+    frame: &mut Frame<'_>,
+    area: ratatui::layout::Rect,
+    spec: &MultiSelectSpec<'_>,
+    state: &mut MultiSelectState,
+) {
+    let list_block = Block::default()
+        .title(Span::styled(
+            format!(" {} ", spec.subtitle),
+            Theme::title(false),
+        ))
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Theme::border(false))
+        .style(Style::default().bg(Theme::CARD_BG));
+    let inner = list_block.inner(area);
+    let visible = inner.height.max(1) as usize;
+    if state.cursor < state.scroll {
+        state.scroll = state.cursor;
+    } else if state.cursor >= state.scroll + visible {
+        state.scroll = state.cursor + 1 - visible;
+    }
+
+    let width = inner.width as usize;
+    let rows: Vec<Line<'_>> = state
+        .filtered
+        .iter()
+        .enumerate()
+        .skip(state.scroll)
+        .take(visible)
+        .map(|(row_i, &item_i)| multi_row(&spec.items[item_i], row_i == state.cursor, width))
+        .collect();
+    frame.render_widget(Paragraph::new(rows).block(list_block), area);
+}
+
+fn render_filter(frame: &mut Frame<'_>, area: ratatui::layout::Rect, state: &MultiSelectState) {
     let filter_block = Block::default()
         .title(Span::styled(" Filter ", Theme::title(true)))
         .borders(Borders::ALL)
@@ -204,96 +308,6 @@ pub fn render_multi(
     };
     frame.render_widget(
         Paragraph::new(Line::from(vec![Span::raw(" "), filter_text])).block(filter_block),
-        chunks[1],
-    );
-
-    let list_block = Block::default()
-        .title(Span::styled(
-            format!(" {} ", spec.subtitle),
-            Theme::title(false),
-        ))
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Theme::border(false))
-        .style(Style::default().bg(Theme::CARD_BG));
-    let inner = list_block.inner(chunks[2]);
-    let visible = inner.height.max(1) as usize;
-    if state.cursor < state.scroll {
-        state.scroll = state.cursor;
-    } else if state.cursor >= state.scroll + visible {
-        state.scroll = state.cursor + 1 - visible;
-    }
-
-    let width = inner.width as usize;
-    let rows: Vec<Line<'_>> = state
-        .filtered
-        .iter()
-        .enumerate()
-        .skip(state.scroll)
-        .take(visible)
-        .map(|(row_i, &item_i)| {
-            let item = &spec.items[item_i];
-            let active = row_i == state.cursor;
-            let bg = if active {
-                Theme::SURFACE
-            } else {
-                Theme::CARD_BG
-            };
-            let check = if item.checked { "[x]" } else { "[ ]" };
-            let meta_w = if item.meta.is_empty() { 0 } else { 18 };
-            let label_w = width.saturating_sub(7 + meta_w).max(10);
-            let label = pad_width(&truncate_width(&item.label, label_w), label_w);
-            let mut spans = vec![
-                Span::styled(
-                    if active { "▎" } else { " " },
-                    Style::default().fg(Theme::PINK).bg(bg),
-                ),
-                Span::styled(
-                    format!(" {check} "),
-                    Style::default()
-                        .fg(if item.checked {
-                            Theme::GREEN
-                        } else {
-                            Theme::MUTED
-                        })
-                        .bg(bg)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(
-                    label,
-                    Style::default()
-                        .fg(if active { Theme::TEXT } else { Theme::SUBTEXT })
-                        .bg(bg)
-                        .add_modifier(if active {
-                            Modifier::BOLD
-                        } else {
-                            Modifier::empty()
-                        }),
-                ),
-            ];
-            if !item.meta.is_empty() {
-                spans.push(Span::styled(
-                    format!(" {:>16}", truncate_width(&item.meta, 16)),
-                    Style::default().fg(item.meta_color).bg(bg),
-                ));
-            }
-            Line::from(spans)
-        })
-        .collect();
-    frame.render_widget(Paragraph::new(rows).block(list_block), chunks[2]);
-
-    render_footer(
-        frame,
-        chunks[3],
-        spec.subtitle,
-        Theme::CYAN,
-        &[
-            ("↑↓", "move"),
-            ("Space", "toggle"),
-            ("Ctrl+A", "all"),
-            ("Ctrl+U", "clear"),
-            ("Enter", "confirm"),
-            ("Esc", "cancel"),
-        ],
+        area,
     );
 }

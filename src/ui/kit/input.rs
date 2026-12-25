@@ -42,25 +42,28 @@ pub fn run_confirm(spec: &ConfirmSpec<'_>) -> Result<bool> {
         if !event::poll(Duration::from_millis(50))? {
             continue;
         }
-        match event::read()? {
-            Event::Resize(_, _) => dirty = true,
-            Event::Key(key) if key.kind == KeyEventKind::Press => {
+        let key = match event::read()? {
+            Event::Resize(_, _) => {
                 dirty = true;
-                if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-                    return Ok(false);
-                }
-                match key.code {
-                    KeyCode::Esc | KeyCode::Char('n') | KeyCode::Char('N') => return Ok(false),
-                    KeyCode::Char('y') | KeyCode::Char('Y') => return Ok(true),
-                    KeyCode::Left
-                    | KeyCode::Right
-                    | KeyCode::Tab
-                    | KeyCode::Char('h')
-                    | KeyCode::Char('l') => yes_selected = !yes_selected,
-                    KeyCode::Enter => return Ok(yes_selected),
-                    _ => {}
-                }
+                continue;
             }
+            Event::Key(key) if key.kind == KeyEventKind::Press => key,
+            _ => continue,
+        };
+
+        dirty = true;
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            return Ok(false);
+        }
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('n') | KeyCode::Char('N') => return Ok(false),
+            KeyCode::Char('y') | KeyCode::Char('Y') => return Ok(true),
+            KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Tab
+            | KeyCode::Char('h')
+            | KeyCode::Char('l') => yes_selected = !yes_selected,
+            KeyCode::Enter => return Ok(yes_selected),
             _ => {}
         }
     }
@@ -131,27 +134,30 @@ pub fn run_text_input(spec: &TextSpec<'_>) -> Result<Option<String>> {
         if !event::poll(Duration::from_millis(50))? {
             continue;
         }
-        match event::read()? {
-            Event::Resize(_, _) => dirty = true,
-            Event::Key(key) if key.kind == KeyEventKind::Press => {
+        let key = match event::read()? {
+            Event::Resize(_, _) => {
                 dirty = true;
-                if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-                    return Ok(None);
-                }
-                match key.code {
-                    KeyCode::Esc => return Ok(None),
-                    KeyCode::Enter => return Ok(Some(value)),
-                    KeyCode::Backspace => {
-                        value.pop();
-                    }
-                    KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                        value.clear();
-                    }
-                    KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                        value.push(c);
-                    }
-                    _ => {}
-                }
+                continue;
+            }
+            Event::Key(key) if key.kind == KeyEventKind::Press => key,
+            _ => continue,
+        };
+
+        dirty = true;
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            return Ok(None);
+        }
+        match key.code {
+            KeyCode::Esc => return Ok(None),
+            KeyCode::Enter => return Ok(Some(value)),
+            KeyCode::Backspace => {
+                value.pop();
+            }
+            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                value.clear();
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                value.push(c);
             }
             _ => {}
         }
@@ -191,7 +197,22 @@ pub fn render_text_input(frame: &mut Frame<'_>, spec: &TextSpec<'_>, value: &str
         Paragraph::new(format!(" {}", spec.prompt)).style(Style::default().fg(Theme::SUBTEXT)),
         chunks[0],
     );
-    let shown = if spec.masked && !value.is_empty() {
+    render_value(frame, chunks[1], value, spec.masked);
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled(" Enter", Theme::key_style()),
+            Span::styled(" save  ", Theme::desc_style()),
+            Span::styled("Ctrl+U", Theme::key_style()),
+            Span::styled(" clear  ", Theme::desc_style()),
+            Span::styled("Esc", Theme::key_style()),
+            Span::styled(" cancel", Theme::desc_style()),
+        ])),
+        chunks[2],
+    );
+}
+
+fn render_value(frame: &mut Frame<'_>, area: ratatui::layout::Rect, value: &str, masked: bool) {
+    let shown = if masked && !value.is_empty() {
         format!("{}_", "•".repeat(value.chars().count()))
     } else {
         format!("{value}_")
@@ -209,17 +230,6 @@ pub fn render_text_input(frame: &mut Frame<'_>, spec: &TextSpec<'_>, value: &str
                     .add_modifier(Modifier::BOLD),
             )
             .block(input_box),
-        chunks[1],
-    );
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(" Enter", Theme::key_style()),
-            Span::styled(" save  ", Theme::desc_style()),
-            Span::styled("Ctrl+U", Theme::key_style()),
-            Span::styled(" clear  ", Theme::desc_style()),
-            Span::styled("Esc", Theme::key_style()),
-            Span::styled(" cancel", Theme::desc_style()),
-        ])),
-        chunks[2],
+        area,
     );
 }

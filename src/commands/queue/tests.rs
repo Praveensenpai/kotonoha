@@ -179,11 +179,14 @@ fn headless_render_displays_layout_and_handles_small_terminals() {
     assert!(normalized.contains("Done with"));
     assert!(normalized.contains("Mine more?"));
 
+    check_small_queue(&mut state);
+}
+fn check_small_queue(state: &mut QueueBrowserState) {
     let tiny = TestBackend::new(50, 10);
     let mut tiny_term = Terminal::new(tiny).expect("tiny terminal");
     tiny_term
         .draw(|frame| {
-            let _ = render_queue_browser(frame, &mut state);
+            let _ = render_queue_browser(frame, state);
         })
         .expect("tiny draw");
     let tiny_text: String = tiny_term
@@ -199,7 +202,10 @@ fn headless_render_displays_layout_and_handles_small_terminals() {
 #[test]
 fn build_queue_candidate_preserves_video_path_and_target() {
     let tokenizer = JapaneseTokenizer::new().expect("tokenizer init");
-    let subs = vec![sub(1, 1_000, 3_000, "明日新しい本を読む。")];
+    let subs = vec![
+        sub(1, 1_000, 3_000, "明日新しい本を読む。"),
+        sub(2, 3100, 4000, "本当？"),
+    ];
     let known = HashSet::from(["明日".to_string()]);
     let ignored = HashSet::new();
     let video = PathBuf::from("/anime/test.mkv");
@@ -209,4 +215,5 @@ fn build_queue_candidate_preserves_video_path_and_target() {
     assert_eq!(cand.target_word, "本");
     assert_eq!(cand.sentence.text, "明日新しい本を読む。");
     assert_eq!(cand.video_path, video);
+    assert_eq!(cand.after_context, vec!["本当？"]);
 }

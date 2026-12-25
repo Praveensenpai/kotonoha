@@ -5,6 +5,7 @@ mod commands;
 mod config;
 mod db;
 mod dict;
+mod doctor;
 mod hub;
 mod media;
 mod miner;
@@ -100,7 +101,10 @@ async fn clean_cache_if_needed(cfg: &AppConfig, db: &Database) {
     if cfg.max_cached_cards == 0 {
         return;
     }
-    let protected = db.get_unsynced_media_paths().await.unwrap_or_default();
+    let Ok(protected) = db.get_unsynced_media_paths().await else {
+        eprintln!("Skipping media cleanup because unsynced files could not be identified.");
+        return;
+    };
     if let Ok(cleaned) =
         media::MediaExtractor::clean_old_media(&cfg.media_dir, cfg.max_cached_cards, &protected)
     {
@@ -305,9 +309,12 @@ async fn run_explore_mode(
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let _ = crate::queue::ensure_mpv_companion_script_installed();
-
     let first_arg = std::env::args().nth(1);
+    if matches!(first_arg.as_deref(), Some("--doctor" | "doctor")) {
+        let args: Vec<_> = std::env::args().skip(2).collect();
+        std::process::exit(doctor::run(&args).await?);
+    }
+    let _ = crate::queue::ensure_mpv_companion_script_installed();
     commands::update::maybe_auto_check_for_updates(first_arg.as_deref()).await;
 
     if let Some(arg) = first_arg {
@@ -344,6 +351,24 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn failed_media_lookup_prevents_cleanup() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let cfg = AppConfig {
+            max_cached_cards: 1,
+            media_dir: temp.path().into(),
+            ..AppConfig::default()
+        };
+        let db = Database::open(&temp.path().join("cards.db")).await?;
+        let paths = ["old.opus", "new.jpg"].map(|name| temp.path().join(name));
+        for path in &paths {
+            std::fs::write(path, "data")?;
+        }
+        db.clone().close().await?;
+        clean_cache_if_needed(&cfg, &db).await;
+        assert!(paths.iter().all(|p| p.exists()));
+        Ok(())
+    }
 
     #[test]
     fn test_media_display_name_generic_file_uses_parent() {

@@ -59,19 +59,20 @@ pub fn run_file_selector(
             continue;
         }
 
-        match event::read()? {
+        let key = match event::read()? {
             Event::Resize(_, _) => {
                 dirty = true;
+                continue;
             }
-            Event::Key(key) if key.kind == KeyEventKind::Press => {
-                dirty = true;
-                match state.handle_key(key, visible_height) {
-                    SelectorAction::Continue => {}
-                    SelectorAction::Confirm => break,
-                    SelectorAction::Cancel => bail!("No files selected."),
-                }
-            }
-            _ => {}
+            Event::Key(key) if key.kind == KeyEventKind::Press => key,
+            _ => continue,
+        };
+
+        dirty = true;
+        match state.handle_key(key, visible_height) {
+            SelectorAction::Continue => {}
+            SelectorAction::Confirm => break,
+            SelectorAction::Cancel => bail!("No files selected."),
         }
     }
 

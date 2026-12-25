@@ -101,15 +101,15 @@ pub(super) fn build_word_lists(
             is_content_word: token.is_content_word,
             status,
         };
-        if token.is_content_word {
-            if seen_content.insert(item.lemma.clone()) {
-                if status == WordStatus::Unknown {
-                    unknown_count += 1;
-                }
-                content.push(item);
+        if !token.is_content_word {
+            if seen_extra.insert(item.lemma.clone()) {
+                extras.push(item);
             }
-        } else if seen_extra.insert(item.lemma.clone()) {
-            extras.push(item);
+            continue;
+        }
+        if seen_content.insert(item.lemma.clone()) {
+            unknown_count += usize::from(status == WordStatus::Unknown);
+            content.push(item);
         }
     }
 

@@ -262,15 +262,18 @@ fn run_inspector(
             }
             continue;
         }
-        match event::read()? {
-            Event::Resize(_, _) => state.dirty = true,
-            Event::Key(key) if key.kind == KeyEventKind::Press => {
+        let key = match event::read()? {
+            Event::Resize(_, _) => {
                 state.dirty = true;
-                if handle_inspector_key(key, video_path, &visible, rows, &mut state) {
-                    break;
-                }
+                continue;
             }
-            _ => {}
+            Event::Key(key) if key.kind == KeyEventKind::Press => key,
+            _ => continue,
+        };
+
+        state.dirty = true;
+        if handle_inspector_key(key, video_path, &visible, rows, &mut state) {
+            break;
         }
     }
     Ok(())

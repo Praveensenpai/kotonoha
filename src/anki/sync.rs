@@ -207,7 +207,7 @@ async fn setup_anki_session(client: &reqwest::Client, cfg: &AppConfig) -> Result
     validate_model_fields(&fields, &cfg.anki.model_name)
 }
 
-pub(super) fn validate_model_fields(fields: &serde_json::Value, model_name: &str) -> Result<()> {
+pub(crate) fn validate_model_fields(fields: &serde_json::Value, model_name: &str) -> Result<()> {
     let available_fields = fields.as_array().ok_or_else(|| {
         anyhow::anyhow!("AnkiConnect returned invalid fields for note type: {model_name}")
     })?;

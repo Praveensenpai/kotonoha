@@ -2,6 +2,7 @@ pub mod bootstrap;
 pub mod bundles;
 pub mod card_dashboard;
 pub mod config_menu;
+pub mod doctor;
 pub mod explorer;
 pub mod helpers;
 pub mod home;
@@ -10,6 +11,7 @@ pub mod kit;
 pub mod picker;
 pub mod prompts;
 pub mod queue;
+pub mod reports;
 pub mod theme;
 
 #[cfg(test)]

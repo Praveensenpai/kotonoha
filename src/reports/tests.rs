@@ -118,3 +118,38 @@ fn invalid_lines_are_skipped_gracefully() -> Result<()> {
     assert_eq!(read_reports(&path)?.len(), 1);
     Ok(())
 }
+
+#[test]
+fn deleting_exact_report_preserves_concurrent_appends_and_malformed_rows() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("reports.jsonl");
+    let damaged = b"broken\r\n\xff\n";
+    std::fs::write(&path, damaged)?;
+    let entry = ReportEntry::from_card(
+        &sample_candidate(1, "猫"),
+        &sample_dict(),
+        ReportAiMeta {
+            tokenizer_warning: None,
+            ai_suggestion: None,
+            ai_translation_natural: None,
+            ai_translation_literal: None,
+        },
+    );
+    assert!(append_report(&path, &entry)?);
+    let mut stale = entry.clone();
+    stale.reported_at = "old".into();
+    assert!(!delete_report(&path, &stale)?);
+    let mut other = entry.clone();
+    other.cue_index = 2;
+    std::thread::scope(|scope| -> Result<()> {
+        let append = scope.spawn(|| append_report(&path, &other));
+        assert!(delete_report(&path, &entry)?);
+        assert!(append.join().unwrap()?);
+        Ok(())
+    })?;
+    assert!(std::fs::read(&path)?.starts_with(damaged));
+    assert_eq!(read_reports(&path)?.len(), 1);
+    assert!(delete_report(&path, &other)?);
+    assert_eq!(std::fs::read(&path)?, damaged);
+    Ok(())
+}

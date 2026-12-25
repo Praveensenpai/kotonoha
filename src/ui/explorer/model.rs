@@ -182,26 +182,14 @@ pub fn build_explorer_sentences(
 
     for (uid, s) in sentences.iter().enumerate() {
         let tokens = tokenizer.tokenize_cue(s).unwrap_or_default();
-        let mut unknowns = Vec::new();
-        let mut seen = HashSet::new();
-
-        for t in &tokens {
-            if !t.is_content_word {
-                continue;
-            }
-            let dict_form = &t.dictionary_form;
-            if known_words.contains(dict_form) || ignored_words.contains(dict_form) {
-                continue;
-            }
-            if seen.insert(dict_form.clone()) {
-                unknowns.push(UnknownWord {
-                    surface: t.surface.clone(),
-                    dictionary_form: dict_form.clone(),
-                    reading: t.reading.clone(),
-                });
-            }
-        }
-
+        let unknowns: Vec<_> = crate::miner::content_lemmas(&tokens, ignored_words)
+            .filter(|t| !known_words.contains(&t.dictionary_form))
+            .map(|t| UnknownWord {
+                surface: t.surface.clone(),
+                dictionary_form: t.dictionary_form.clone(),
+                reading: t.reading.clone(),
+            })
+            .collect();
         let unknown_count = unknowns.len();
         let tier = match unknown_count {
             0 => Tier::I0,

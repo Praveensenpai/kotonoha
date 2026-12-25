@@ -192,9 +192,16 @@ impl JapaneseTokenizer {
             path
         };
 
+        Self::open_dictionary(&sudachi_dir, &dict_path, user_dict)
+    }
+    pub(crate) fn open_dictionary(
+        sudachi_dir: &Path,
+        dict_path: &Path,
+        user_dict: Option<&Path>,
+    ) -> Result<JapaneseDictionary> {
         let mut builder = ConfigBuilder::from_bytes(SUDACHI_CONFIG_JSON.as_bytes())?
-            .resource_path(&sudachi_dir)
-            .system_dict(&dict_path);
+            .resource_path(sudachi_dir)
+            .system_dict(dict_path);
         if let Some(ud_path) = user_dict.filter(|p| p.exists()) {
             builder = builder.user_dict(ud_path);
         }

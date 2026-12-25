@@ -52,16 +52,19 @@ pub fn run_queue_browser(
         if !event::poll(Duration::from_millis(60))? {
             continue;
         }
-        match event::read()? {
-            Event::Resize(_, _) => dirty = true,
-            Event::Key(key) if key.kind == KeyEventKind::Press => {
+        let key = match event::read()? {
+            Event::Resize(_, _) => {
                 dirty = true;
-                let step = handle_browser_key(state, ctx, key, &mut audio_child);
-                if !matches!(step, QueueAction::Continue) {
-                    break step;
-                }
+                continue;
             }
-            _ => {}
+            Event::Key(key) if key.kind == KeyEventKind::Press => key,
+            _ => continue,
+        };
+
+        dirty = true;
+        let step = handle_browser_key(state, ctx, key, &mut audio_child);
+        if !matches!(step, QueueAction::Continue) {
+            break step;
         }
     };
 

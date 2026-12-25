@@ -20,12 +20,13 @@ pub enum HomeAction {
     Sync,
     Reports,
     Settings,
+    Doctor,
     Update,
     Quit,
 }
 
 impl HomeAction {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Mine,
         Self::Queue,
         Self::Explore,
@@ -35,6 +36,7 @@ impl HomeAction {
         Self::Sync,
         Self::Reports,
         Self::Settings,
+        Self::Doctor,
         Self::Update,
         Self::Quit,
     ];
@@ -50,6 +52,7 @@ impl HomeAction {
             Self::Sync => "Sync to Anki",
             Self::Reports => "Reports",
             Self::Settings => "Settings",
+            Self::Doctor => "Doctor",
             Self::Update => "Check Update",
             Self::Quit => "Quit",
         }
@@ -64,9 +67,9 @@ impl HomeAction {
             Self::Bundles => "Inspect recorded .koto archives, reclaim space by cleaning source videos, or prune missing records.",
             Self::Vocabulary => "Review and remove words from your known, mined, or ignored word lists.",
             Self::Sync => "Push locally mined cards and media to Anki via AnkiConnect.",
-            Self::Reports => "Inspect or clear cards flagged during mining sessions.",
+            Self::Reports => "Browse or delete individual reports created during mining sessions.",
             Self::Settings => "Configure AI provider, AnkiConnect, bundle storage, card limits, and review settings.",
-            Self::Update => "Check GitHub Releases and upgrade kotonoha in place.",
+            Self::Doctor => "Check tools, dictionaries, storage and Anki setup. No repairs or AI requests.",Self::Update => "Check GitHub Releases and upgrade kotonoha in place.",
             Self::Quit => "Exit kotonoha cleanly.",
         }
     }
@@ -119,28 +122,30 @@ pub fn run_home_hub(stats: &HomeStats, initial_idx: usize) -> Result<(HomeAction
         if !event::poll(Duration::from_millis(50))? {
             continue;
         }
-        match event::read()? {
-            Event::Resize(_, _) => dirty = true,
-            Event::Key(key) if key.kind == KeyEventKind::Press => {
+        let key = match event::read()? {
+            Event::Resize(_, _) => {
                 dirty = true;
-                if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-                    return Ok((HomeAction::Quit, selected));
-                }
-                match key.code {
-                    KeyCode::Char('q') | KeyCode::Esc => return Ok((HomeAction::Quit, selected)),
-                    KeyCode::Up | KeyCode::Char('k') => selected = selected.saturating_sub(1),
-                    KeyCode::Down | KeyCode::Char('j') => {
-                        selected = (selected + 1).min(HomeAction::ALL.len() - 1);
-                    }
-                    KeyCode::Enter => return Ok((HomeAction::ALL[selected], selected)),
-                    KeyCode::Char(c) if ('1'..='9').contains(&c) => {
-                        let idx = (c as usize) - ('1' as usize);
-                        if let Some(&act) = HomeAction::ALL.get(idx) {
-                            return Ok((act, idx));
-                        }
-                    }
-                    _ => {}
-                }
+                continue;
+            }
+            Event::Key(key) if key.kind == KeyEventKind::Press => key,
+            _ => continue,
+        };
+
+        dirty = true;
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            return Ok((HomeAction::Quit, selected));
+        }
+        match key.code {
+            KeyCode::Char('q') | KeyCode::Esc => return Ok((HomeAction::Quit, selected)),
+            KeyCode::Up | KeyCode::Char('k') => selected = selected.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => {
+                selected = (selected + 1).min(HomeAction::ALL.len() - 1);
+            }
+            KeyCode::Char('D' | 'd') => return Ok((HomeAction::Doctor, 9)),
+            KeyCode::Enter => return Ok((HomeAction::ALL[selected], selected)),
+            KeyCode::Char(c) if ('1'..='9').contains(&c) => {
+                let idx = (c as usize) - ('1' as usize);
+                return Ok((HomeAction::ALL[idx], idx));
             }
             _ => {}
         }

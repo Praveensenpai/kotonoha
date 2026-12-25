@@ -32,6 +32,26 @@ struct Segment {
     lemma: String,
 }
 
+impl Decision {
+    pub(crate) fn summary(&self) -> String {
+        if self.tokens.is_empty() {
+            return "Reviewed · Sudachi accepted".into();
+        }
+        let tokens = self
+            .tokens
+            .iter()
+            .map(|t| {
+                if t.lemma.is_empty() {
+                    t.surface.clone()
+                } else {
+                    format!("{} ({})", t.surface, t.lemma)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        format!("Reviewed · {tokens}")
+    }
+}
 pub(super) fn prompt(
     title: &str,
     cues: &[SubtitleSentence],

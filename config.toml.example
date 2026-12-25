@@ -1,4 +1,4 @@
-# 🌸 kotonoha Configuration File
+# Kotonoha configuration
 
 # Default maximum cards to mine per session
 default_card_limit = 25
@@ -23,18 +23,20 @@ bundles_dir = "~/.local/share/kotonoha/bundles"
 audio_padding_secs = 0.25
 
 # AnkiConnect Integration
-enable_anki_sync = true
-anki_connect_url = "http://127.0.0.1:8765"
-anki_deck_name = "日本語::Mining"
+[anki]
+enable_sync = true
+connect_url = "http://127.0.0.1:8765"
+deck_name = "日本語::Mining"
 
 # Dictionary Definition Limits
+[dict]
 max_definition_senses = 3
 max_glosses_per_sense = 4
 
 # AI Context Disambiguation & Gloss Generation (Google Gemini)
 [ai]
 enable_ai = true
-gemini_api_key = "your_api_key_here"  # Or set GEMINI_API_KEY environment variable
+# gemini_api_key = "your_api_key_here"  # Or set GEMINI_API_KEY
 gemini_model = "gemini-3.5-flash-lite"
 fallback_models = [
   "gemini-3.5-flash-lite",
