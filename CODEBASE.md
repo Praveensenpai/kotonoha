@@ -1734,7 +1734,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core tui logic in src/ui/config_menu/ai.rs
 - **Imports**: use console :: Style , use crate :: config :: AppConfig 
 
-### `src/ui/config_menu.rs` (Role: tui, Lines: 420)
+### `src/ui/config_menu.rs` (Role: tui, Lines: 456)
 - **Responsibility**: Core tui logic in src/ui/config_menu.rs
 - **Imports**: use anyhow :: Result , use console :: Style , use super :: kit :: { run_select , run_text_input , SelectItem , SelectSpec , TextSpec } , use super :: theme :: Theme , use ai :: { print_ai_config , short_key_preview } 
 - **Public Functions & Signatures**:

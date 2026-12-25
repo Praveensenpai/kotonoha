@@ -133,6 +133,11 @@ fn build_config_items(cfg: &crate::config::AppConfig) -> Vec<SelectItem> {
         cfg.ai.gemini_api_key.as_deref(),
         3,
     );
+    let nadeshiko_key_display = short_key_preview(
+        cfg.nadeshiko.has_api_key(),
+        cfg.nadeshiko.resolved_api_key().as_deref(),
+        4,
+    );
     let storage_name = match cfg.bundle_storage {
         crate::config::BundleStorageStrategy::Colocated => "colocated",
         crate::config::BundleStorageStrategy::Central => "central",
@@ -179,6 +184,9 @@ fn build_config_items(cfg: &crate::config::AppConfig) -> Vec<SelectItem> {
                 Theme::MUTED
             },
         ),
+        SelectItem::simple("Nadeshiko API Key")
+            .with_badge(nadeshiko_key_display, Theme::YELLOW)
+            .with_detail("Masked input. Stored in ~/.config/kotonoha/config.toml."),
         SelectItem::simple("Nadeshiko Prefer i+1").with_badge(
             if cfg.nadeshiko.prefer_i1 { "on" } else { "off" },
             if cfg.nadeshiko.prefer_i1 {
@@ -352,15 +360,25 @@ fn apply_config_index(idx: usize, cfg: &mut crate::config::AppConfig) -> Result<
             cfg.mining.max_alternatives = n.min(20);
         }
         13 => cfg.nadeshiko.enabled = !cfg.nadeshiko.enabled,
-        14 => cfg.nadeshiko.prefer_i1 = !cfg.nadeshiko.prefer_i1,
-        15 => cfg.grammar.enabled = !cfg.grammar.enabled,
-        16 => {
+        14 => {
+            if let Some(value) = edit_string(
+                "Nadeshiko API Key",
+                "Paste your Nadeshiko API key:",
+                cfg.nadeshiko.api_key.as_deref().unwrap_or_default(),
+                true,
+            )? {
+                cfg.nadeshiko.api_key = Some(value);
+            }
+        }
+        15 => cfg.nadeshiko.prefer_i1 = !cfg.nadeshiko.prefer_i1,
+        16 => cfg.grammar.enabled = !cfg.grammar.enabled,
+        17 => {
             let mut n = cfg.audio_editor.effective_step_ms() as usize;
             edit_number(&mut n, "Audio Trim Step", "Fine step in milliseconds:", 10)?;
             cfg.audio_editor.step_ms = (n as u64).min(5_000);
         }
-        17 => *cfg = crate::config::AppConfig::default(),
-        18 => {
+        18 => *cfg = crate::config::AppConfig::default(),
+        19 => {
             cfg.save()?;
             return Ok(true);
         }
@@ -417,4 +435,22 @@ fn edit_limits(idx: usize, cfg: &mut crate::config::AppConfig) -> Result<()> {
         _ => {}
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_menu_includes_nadeshiko_api_key_masked() {
+        let mut cfg = crate::config::AppConfig::default();
+        cfg.nadeshiko.api_key = Some("nade_example_1234567890".to_string());
+        let items = build_config_items(&cfg);
+        let item = items
+            .iter()
+            .find(|i| i.label == "Nadeshiko API Key")
+            .expect("Nadeshiko API Key menu item missing");
+        assert!(!item.badge.contains("1234567890"), "key must stay masked");
+        assert!(items.iter().any(|i| i.label == "Save & Exit"));
+    }
 }

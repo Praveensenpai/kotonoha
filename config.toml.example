@@ -38,9 +38,10 @@ max_glosses_per_sense = 4
 max_alternatives = 5
 
 # Nadeshiko online sentence search (on demand only, press S in mining dashboard)
-# Prefer setting NADESHIKO_API_KEY in your environment instead of storing keys in config.toml.
+# Configure via `kotonoha --config` or set NADESHIKO_API_KEY in your environment.
 [nadeshiko]
 enabled = true
+# api_key = "nade_..."
 page_size = 20
 cache_ttl_hours = 24
 request_timeout_seconds = 10

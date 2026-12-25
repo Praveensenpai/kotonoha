@@ -123,13 +123,13 @@ Deleting a report leaves the card and its media intact. The CLI still supports
 
 - **Local example switching**: Kotonoha keeps up to 5 distinct local examples per target word without increasing your card limit. Press `Tab` / `Shift+Tab` to switch examples. Draft edits, readings, dictionary choices, and audio trims stay separate for each example.
 - **Nadeshiko online search**: Press `S` from any card to search Nadeshiko on demand. Results are tokenized and ranked locally using your known and ignored words (`Recommended`, `i+1`, `i+2`, `i+3+`, `All`). Media downloads lazily and converts to valid Opus audio and JPEG images. Kotonoha never uploads your vocabulary database, local subtitles, or viewing history.
-- **Nadeshiko setup**: Create an API key on [nadeshiko.co/user/developer](https://nadeshiko.co/user/developer) and export it in your shell:
+- **Nadeshiko setup**: Create an API key on [nadeshiko.co/user/developer](https://nadeshiko.co/user/developer), then add it via `kotonoha --config` (**Nadeshiko API Key**) or export `NADESHIKO_API_KEY`:
 
   ```bash
   export NADESHIKO_API_KEY="your_key_here"
   ```
 
-  Environment keys are never written back to `config.toml`. Cached search metadata remains usable offline (labeled `[cached offline]`).
+  Environment keys take precedence and are never written back to `config.toml`. Cached search metadata remains usable offline (labeled `[cached offline]`).
 - **Interactive card editor (`E`)**: Edit definition, natural/literal English, and Kannada translations inline with Unicode/grapheme-safe cursor movement and bracketed paste. `Tab` switches fields, `Ctrl+S` applies, `Ctrl+R` resets the current field, and `Esc` cancels. Manual edits are never overwritten by late AI responses and skip the sense picker when mining.
 - **Precise audio trimming (`A`)**: Adjust start and end boundaries (`Left`/`Right` ±100 ms, `Shift+Left`/`Right` ±500 ms, `Tab` switches boundary, `Space` previews, `R` resets, `Enter` applies). Source videos and `.koto` bundles are never modified; downloaded sentence clips can be trimmed inside their available duration.
 - **On-demand grammar breakdown (`G`)**: Generates a structured explanation using your configured card-analysis AI provider (never episode-review Codex quota) and caches it in SQLite. Opening a cached explanation works offline. Press `R` inside the view to regenerate.
