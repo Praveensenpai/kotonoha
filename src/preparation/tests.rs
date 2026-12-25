@@ -45,6 +45,30 @@ fn quota_checks_both_windows_and_fails_closed() {
         &json!({"ordinaryUsageAllowed":false,"rateLimits":{"primary":{"usedPercent":5}}})
     )
     .is_err());
+
+    let with_resets = json!({
+        "rateLimits": {
+            "primary": {"usedPercent": 20, "resetsAt": 1798250642},
+            "secondary": {"usedPercent": 60, "resetsAt": 1798655767}
+        }
+    });
+    let status = codex::parse_limits(&with_resets).expect("status with resets");
+    assert!((status.remaining - 40.0).abs() < 1e-9);
+    assert_eq!(status.resets_at, Some(1798655767));
+
+    let exhausted = json!({
+        "rateLimits": {
+            "primary": {"usedPercent": 92, "resetsAt": 1798250642},
+            "secondary": {"usedPercent": 60, "resetsAt": 1798655767}
+        }
+    });
+    let err = codex::parse_limits(&exhausted).expect_err("exhausted");
+    let typed = err
+        .downcast_ref::<codex::CodexQuotaExhausted>()
+        .expect("typed CodexQuotaExhausted");
+    assert!((typed.remaining - 8.0).abs() < 1e-9);
+    assert_eq!(typed.resets_at, Some(1798250642));
+    assert!(err.is::<codex::CodexQuotaExhausted>());
     let data = json!({"rateLimits":{"primary":{"usedPercent":2}},"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":91}}}});
     assert!(codex::check_limits(&data).is_err());
 }

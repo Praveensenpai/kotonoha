@@ -50,7 +50,8 @@ pub async fn open_batch(
         episodes: &episodes,
         client,
         parallelism: settings.parallelism(),
-        reviewer: std::cell::OnceCell::new(),
+        reviewer: None,
+        codex_disabled: None,
     };
     for (folder, indices) in groups {
         if let Err(err) = ctx.run_group(&folder, &indices).await {
@@ -118,36 +119,65 @@ struct BatchCtx<'a> {
     episodes: &'a [Option<Episode>],
     client: &'a reqwest::Client,
     parallelism: usize,
-    reviewer: std::cell::OnceCell<Option<Provider>>,
+    reviewer: Option<Option<Provider>>,
+    codex_disabled: Option<crate::ui::prompts::CodexDisabledInfo>,
 }
 
 impl BatchCtx<'_> {
     async fn run_group(&mut self, folder: &Path, indices: &[usize]) -> Result<()> {
-        let pending = unreviewed_indices(self.items, indices);
-        if pending.is_empty() {
-            return Ok(());
-        }
-        let numbers = pending_numbers(self.episodes, &pending);
-        let Some(provider) = *self
-            .reviewer
-            .get_or_init(|| crate::ui::prompts::choose_provider(&numbers))
-        else {
-            return Ok(());
-        };
         let _guard = cache::lock(folder)?;
-        for idx in pending {
-            let Some(ep) = self.episodes[idx].as_ref() else {
-                continue;
+        loop {
+            let pending = unreviewed_indices(self.items, indices);
+            if pending.is_empty() {
+                return Ok(());
+            }
+            let numbers = pending_numbers(self.episodes, &pending);
+            let provider = match self.reviewer {
+                Some(Some(p)) => p,
+                Some(None) => return Ok(()),
+                None => {
+                    let choice =
+                        crate::ui::prompts::choose_provider(&numbers, self.codex_disabled.as_ref());
+                    self.reviewer = Some(choice);
+                    match choice {
+                        Some(p) => p,
+                        None => return Ok(()),
+                    }
+                }
             };
-            runner::run_episode(
-                ep,
-                &mut self.items[idx].1,
-                self.client,
-                (provider, self.parallelism),
-            )
-            .await?;
+            let mut exhausted = None;
+            for idx in pending {
+                let Some(ep) = self.episodes[idx].as_ref() else {
+                    continue;
+                };
+                let res = runner::run_episode(
+                    ep,
+                    &mut self.items[idx].1,
+                    self.client,
+                    (provider, self.parallelism),
+                )
+                .await;
+                match res {
+                    Ok(()) => {}
+                    Err(err) => {
+                        if let Some(q) = err.downcast_ref::<codex::CodexQuotaExhausted>() {
+                            exhausted = Some(crate::ui::prompts::CodexDisabledInfo {
+                                remaining: q.remaining,
+                                resets_at: q.resets_at,
+                            });
+                            break;
+                        }
+                        return Err(err);
+                    }
+                }
+            }
+            let Some(info) = exhausted else {
+                return Ok(());
+            };
+            // Quota exhausted: clear chosen reviewer and return to menu with Codex disabled + live timer.
+            self.codex_disabled = Some(info);
+            self.reviewer = None;
         }
-        Ok(())
     }
 }
 

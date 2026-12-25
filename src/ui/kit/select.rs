@@ -21,6 +21,7 @@ pub struct SelectItem {
     pub detail: String,
     pub badge: String,
     pub badge_color: Color,
+    pub disabled: bool,
 }
 
 impl SelectItem {
@@ -30,6 +31,7 @@ impl SelectItem {
             detail: String::new(),
             badge: String::new(),
             badge_color: Theme::SUBTEXT,
+            disabled: false,
         }
     }
 
@@ -43,6 +45,11 @@ impl SelectItem {
         self.detail = detail.into();
         self
     }
+
+    pub fn with_disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
 }
 
 pub struct SelectSpec<'a> {
@@ -54,6 +61,72 @@ pub struct SelectSpec<'a> {
 }
 
 pub fn run_select(spec: &SelectSpec<'_>) -> Result<Option<usize>> {
+    run_select_with_tick(spec, None)
+}
+
+pub fn run_select_live<F>(spec: &SelectSpec<'_>, mut on_tick: F) -> Result<Option<usize>>
+where
+    F: FnMut(&mut SelectItem),
+{
+    if spec.items.is_empty() {
+        return Ok(None);
+    }
+    let mut items = spec.items.to_vec();
+    let _guard = TerminalGuard::new()?;
+    let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+    let mut selected = spec.default_idx.min(items.len() - 1);
+    let mut scroll = 0usize;
+    let mut dirty = true;
+    let mut last_tick = std::time::Instant::now();
+
+    loop {
+        if last_tick.elapsed() >= Duration::from_secs(1) {
+            for item in &mut items {
+                on_tick(item);
+            }
+            last_tick = std::time::Instant::now();
+            dirty = true;
+        }
+        if dirty {
+            let live_spec = SelectSpec {
+                items: &items,
+                ..*spec
+            };
+            terminal.draw(|frame| render_select(frame, &live_spec, selected, &mut scroll))?;
+            dirty = false;
+        }
+        if !event::poll(Duration::from_millis(120))? {
+            continue;
+        }
+        let key = match event::read()? {
+            Event::Resize(_, _) => {
+                dirty = true;
+                continue;
+            }
+            Event::Key(key) if key.kind == KeyEventKind::Press => key,
+            _ => continue,
+        };
+        dirty = true;
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            return Ok(None);
+        }
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => return Ok(None),
+            KeyCode::Enter if !items[selected].disabled => return Ok(Some(selected)),
+            KeyCode::Up | KeyCode::Char('k') => selected = selected.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => selected = (selected + 1).min(items.len() - 1),
+            KeyCode::Char(c @ '1'..='9') if (c as usize - '0' as usize) <= items.len() => {
+                let idx = c as usize - '1' as usize;
+                if !items[idx].disabled {
+                    return Ok(Some(idx));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn run_select_with_tick(spec: &SelectSpec<'_>, _unused: Option<()>) -> Result<Option<usize>> {
     if spec.items.is_empty() {
         return Ok(None);
     }
@@ -86,13 +159,16 @@ pub fn run_select(spec: &SelectSpec<'_>) -> Result<Option<usize>> {
         }
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') => return Ok(None),
-            KeyCode::Enter => return Ok(Some(selected)),
+            KeyCode::Enter if !spec.items[selected].disabled => return Ok(Some(selected)),
             KeyCode::Up | KeyCode::Char('k') => selected = selected.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') => {
                 selected = (selected + 1).min(spec.items.len() - 1);
             }
             KeyCode::Char(c @ '1'..='9') if (c as usize - '0' as usize) <= spec.items.len() => {
-                return Ok(Some(c as usize - '1' as usize));
+                let idx = c as usize - '1' as usize;
+                if !spec.items[idx].disabled {
+                    return Ok(Some(idx));
+                }
             }
             _ => {}
         }
@@ -171,9 +247,15 @@ fn select_row(item: &SelectItem, i: usize, active: bool, row_w: usize) -> Line<'
         Span::styled(
             label,
             Style::default()
-                .fg(if active { Theme::TEXT } else { Theme::SUBTEXT })
+                .fg(if item.disabled {
+                    Theme::MUTED
+                } else if active {
+                    Theme::TEXT
+                } else {
+                    Theme::SUBTEXT
+                })
                 .bg(bg)
-                .add_modifier(if active {
+                .add_modifier(if active && !item.disabled {
                     Modifier::BOLD
                 } else {
                     Modifier::empty()

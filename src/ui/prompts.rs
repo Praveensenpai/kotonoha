@@ -90,7 +90,37 @@ pub fn select_sense(senses: &[String], target_word: &str) -> Result<Option<Strin
     Ok(run_select(&spec)?.and_then(|idx| senses.get(idx).cloned()))
 }
 
-pub fn choose_provider(pending: &[u32]) -> Option<crate::preparation::Provider> {
+pub struct CodexDisabledInfo {
+    pub remaining: f64,
+    pub resets_at: Option<i64>,
+}
+
+pub fn format_reset_countdown(resets_at: Option<i64>) -> String {
+    let Some(target) = resets_at else {
+        return "quota low".to_string();
+    };
+    let now = chrono::Utc::now().timestamp();
+    let secs = target.saturating_sub(now);
+    if secs <= 0 {
+        return "reset due".to_string();
+    }
+    let days = secs / 86_400;
+    let hours = (secs % 86_400) / 3_600;
+    let mins = (secs % 3_600) / 60;
+    let rem_secs = secs % 60;
+    if days > 0 {
+        format!("resets in {days}d {hours:02}h {mins:02}m")
+    } else if hours > 0 {
+        format!("resets in {hours}h {mins:02}m {rem_secs:02}s")
+    } else {
+        format!("resets in {mins:02}m {rem_secs:02}s")
+    }
+}
+
+pub fn choose_provider(
+    pending: &[u32],
+    codex_disabled: Option<&CodexDisabledInfo>,
+) -> Option<crate::preparation::Provider> {
     use crate::preparation::Provider;
     let episodes = pending
         .iter()
@@ -103,10 +133,27 @@ pub fn choose_provider(pending: &[u32]) -> Option<crate::preparation::Provider> 
         "episodes"
     };
     let subtitle = format!("{} {noun} remaining ({episodes})", pending.len());
-    let items = vec![
-        SelectItem::simple(Provider::Codex.to_string())
+    let codex_item = match codex_disabled {
+        Some(info) => {
+            let countdown = format_reset_countdown(info.resets_at);
+            SelectItem::simple(format!(
+                "{} (paused: {:.1}%)",
+                Provider::Codex,
+                info.remaining
+            ))
+            .with_badge(countdown, Theme::RED)
+            .with_detail(
+                "Codex quota is below the safe review threshold. Choose agy or skip for now.",
+            )
+            .with_disabled(true)
+        }
+        None => SelectItem::simple(Provider::Codex.to_string())
             .with_badge("quota-aware", Theme::CYAN)
             .with_detail("Uses 1-4 concurrent batches and pauses below 18% remaining quota."),
+    };
+    let default_idx = usize::from(codex_disabled.is_some());
+    let items = vec![
+        codex_item,
         SelectItem::simple(Provider::Agy.to_string())
             .with_badge("streaming", Theme::LAVENDER)
             .with_detail("Reviews selected episodes with Gemini Helium High."),
@@ -118,9 +165,19 @@ pub fn choose_provider(pending: &[u32]) -> Option<crate::preparation::Provider> 
         subtitle: &subtitle,
         help: "This launch only. Esc skips.",
         items: &items,
-        default_idx: 0,
+        default_idx,
     };
-    match run_select(&spec) {
+    let resets_at = codex_disabled.and_then(|c| c.resets_at);
+    let picked = if codex_disabled.is_some() {
+        super::kit::run_select_live(&spec, |item| {
+            if item.disabled {
+                item.badge = format_reset_countdown(resets_at);
+            }
+        })
+    } else {
+        run_select(&spec)
+    };
+    match picked {
         Ok(Some(0)) => Some(Provider::Codex),
         Ok(Some(1)) => Some(Provider::Agy),
         Ok(_) => None,

@@ -137,20 +137,26 @@ fn reserve_and_learned_cost_cap_concurrency_and_account_for_lag() {
     let blocked = Budget::new(18.0, 6.5);
     assert!(blocked.limit().is_err());
 
-    // Delayed reporting: reported % stays at 26%, but 3 completed batches deduct 9%.
-    let mut lagging = Budget::new(26.0, INITIAL_COST);
-    assert_eq!(lagging.limit().expect("two slots"), 2);
-    lagging.observe(26.0, 50);
-    assert_eq!(lagging.limit().expect("drops to one slot"), 1);
-    lagging.observe(26.0, 50);
-    assert_eq!(lagging.limit().expect("still one slot"), 1);
-    lagging.observe(26.0, 50);
-    assert!(lagging.limit().is_err(), "projected 17% must pause");
+    // Option A: trust live reported quota across batches instead of deducting cumulative 3% per batch.
+    let mut steady = Budget::new(22.0, INITIAL_COST);
+    assert_eq!(steady.limit().expect("one slot at 22%"), 1);
+    for _ in 0..8 {
+        steady.observe(22.0, 50);
+        assert_eq!(
+            steady
+                .limit()
+                .expect("keeps running while meter reports 22%"),
+            1
+        );
+    }
+    steady.observe(17.9, 50);
+    assert!(steady.limit().is_err(), "real 17.9% must pause");
 
     // Partial billing mid-episode must not shrink per-slot reserve below prior cost.
+    // With live remaining 29% and prior 6% cost: floor((29 - 12) / 6) = 2 (tier 2).
     let mut high_prior = Budget::new(30.0, 6.0);
     high_prior.observe(29.0, 50);
-    assert_eq!(high_prior.limit().expect("uses prior 6% cost"), 1);
+    assert_eq!(high_prior.limit().expect("uses prior 6% cost"), 2);
     assert!(high_prior.estimate() < 6.0);
 }
 

@@ -1177,7 +1177,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn commit (& mut self , (start , batch) : (usize , & mut [SubtitleSentence]) , decisions : Vec < Decision > , provider : Provider ,) -> Result < () >
   ```
 
-### `src/preparation/codex.rs` (Role: general, Lines: 132)
+### `src/preparation/codex.rs` (Role: general, Lines: 171)
 - **Responsibility**: Core general logic in src/preparation/codex.rs
 - **Imports**: use anyhow :: { anyhow , ensure , Context , Result } , use serde_json :: { json , Value } , use std :: process :: Stdio , use std :: time :: Duration , use tokio :: io :: { AsyncBufReadExt , AsyncWriteExt , BufReader } , use tokio :: process :: Command , use tokio :: time :: timeout 
 
@@ -1219,15 +1219,15 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/preparation/runner.rs
 - **Imports**: use super :: schedule :: { Quota , Schedule } , use super :: { can_split , progress , review , Episode , Progress , Provider , BATCH } , use crate :: { nlp :: JapaneseTokenizer , srt :: SubtitleSentence } , use anyhow :: Result , use futures :: { stream :: FuturesUnordered , StreamExt } , use std :: collections :: VecDeque , use std :: future :: Future 
 
-### `src/preparation/schedule.rs` (Role: general, Lines: 188)
+### `src/preparation/schedule.rs` (Role: general, Lines: 197)
 - **Responsibility**: Core general logic in src/preparation/schedule.rs
-- **Imports**: use super :: { cache , codex , Provider , BATCH } , use anyhow :: { ensure , Context , Result } , use std :: { fs :: File , path :: { Path , PathBuf } , } 
+- **Imports**: use super :: { cache , codex , Provider , BATCH } , use anyhow :: { Context , Result } , use std :: { fs :: File , path :: { Path , PathBuf } , } 
 - **Public Functions & Signatures**:
   ```rust
   async fn start (provider : Provider , parallelism : usize) -> Result < Self >
   ```
 
-### `src/preparation/schedule_tests.rs` (Role: general, Lines: 320)
+### `src/preparation/schedule_tests.rs` (Role: general, Lines: 325)
 - **Responsibility**: Core general logic in src/preparation/schedule_tests.rs
 - **Imports**: use super :: runner :: Runner , use super :: schedule :: { acquire_lock , read_cost , Budget , Quota , Schedule , COST_FILE , INITIAL_COST , RESERVE , } , use super :: { cache , progress , Episode , InvalidBatch , Progress , Provider } , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use anyhow :: { anyhow , Result } , use serde_json :: json , use std :: collections :: VecDeque , use std :: path :: Path , use std :: sync :: { atomic :: { AtomicUsize , Ordering } , Arc , Mutex , } , use std :: time :: Duration 
 
@@ -1239,11 +1239,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn detect (input : & Path) -> Option < Self >
   ```
 
-### `src/preparation/tests.rs` (Role: general, Lines: 312)
+### `src/preparation/tests.rs` (Role: general, Lines: 336)
 - **Responsibility**: Core general logic in src/preparation/tests.rs
 - **Imports**: use super :: * , use crate :: nlp :: JapaneseTokenizer , use anyhow :: Result , use serde_json :: json 
 
-### `src/preparation.rs` (Role: general, Lines: 165)
+### `src/preparation.rs` (Role: general, Lines: 195)
 - **Responsibility**: Core general logic in src/preparation.rs
 - **Imports**: use cache :: Progress , pub (crate) use provider :: Provider , pub (crate) use review :: Decision , use season :: Episode , use crate :: { config , srt :: SubtitleSentence } , use anyhow :: Result , use std :: collections :: BTreeMap , use std :: io :: IsTerminal , use std :: path :: { Path , PathBuf } 
 - **Public Functions & Signatures**:
@@ -1961,7 +1961,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn render_multi (frame : & mut Frame < '_ > , spec : & MultiSelectSpec < '_ > , state : & mut MultiSelectState ,)
   ```
 
-### `src/ui/kit/select.rs` (Role: tui, Lines: 247)
+### `src/ui/kit/select.rs` (Role: tui, Lines: 329)
 - **Responsibility**: Core tui logic in src/ui/kit/select.rs
 - **Imports**: use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEventKind , KeyModifiers } , use ratatui :: { backend :: CrosstermBackend , layout :: { Constraint , Direction , Layout } , style :: { Color , Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Clear , Paragraph } , Frame , Terminal , } , use std :: io , use std :: time :: Duration , use super :: chrome :: { centered_rect , pad_width , render_too_small , truncate_width } , use super :: TerminalGuard , use crate :: ui :: theme :: Theme 
 - **Types & Enums**:
@@ -1974,13 +1974,15 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn simple (label : impl Into < String >) -> Self
   fn with_badge (mut self , badge : impl Into < String > , color : Color) -> Self
   fn with_detail (mut self , detail : impl Into < String >) -> Self
+  fn with_disabled (mut self , disabled : bool) -> Self
   fn run_select (spec : & SelectSpec < '_ >) -> Result < Option < usize > >
+  fn run_select_live < F > (spec : & SelectSpec < '_ > , mut on_tick : F) -> Result < Option < usize > > where F : FnMut (& mut SelectItem) ,
   fn render_select (frame : & mut Frame < '_ > , spec : & SelectSpec < '_ > , selected : usize , scroll : & mut usize ,)
   ```
 
 ### `src/ui/kit.rs` (Role: tui, Lines: 104)
 - **Responsibility**: Core tui logic in src/ui/kit.rs
-- **Imports**: use anyhow :: Result , use crossterm :: { cursor :: Show , execute , terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen } , } , use std :: io , pub use chrome :: { centered_rect , pad_width , render_footer , render_header , render_too_small , truncate_width , HeaderPill , } , pub use input :: { run_confirm , run_text_input , ConfirmSpec , TextSpec } , pub use multi :: { run_multi_select , MultiSelectItem , MultiSelectSpec } , pub use select :: { run_select , SelectItem , SelectSpec } 
+- **Imports**: use anyhow :: Result , use crossterm :: { cursor :: Show , execute , terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen } , } , use std :: io , pub use chrome :: { centered_rect , pad_width , render_footer , render_header , render_too_small , truncate_width , HeaderPill , } , pub use input :: { run_confirm , run_text_input , ConfirmSpec , TextSpec } , pub use multi :: { run_multi_select , MultiSelectItem , MultiSelectSpec } , pub use select :: { run_select , run_select_live , SelectItem , SelectSpec } 
 - **Types & Enums**:
   ```rust
   pub struct TerminalGuard
@@ -2049,15 +2051,20 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn select_bundle_source_files () -> Result < Vec < PathBuf > >
   ```
 
-### `src/ui/prompts.rs` (Role: tui, Lines: 132)
+### `src/ui/prompts.rs` (Role: tui, Lines: 189)
 - **Responsibility**: Core tui logic in src/ui/prompts.rs
 - **Imports**: use anyhow :: Result , use super :: kit :: { run_select , SelectItem , SelectSpec } , use super :: theme :: Theme , use super :: SessionMode 
+- **Types & Enums**:
+  ```rust
+  pub struct CodexDisabledInfo
+  ```
 - **Public Functions & Signatures**:
   ```rust
   fn select_session_mode (i1_count : usize , single_word_count : usize , known_lines_count : usize ,) -> Result < SessionMode >
   fn ask_next_batch (next_batch : usize , total_batches : usize , remaining_lines : usize ,) -> Result < bool >
   fn select_sense (senses : & [String] , target_word : & str) -> Result < Option < String > >
-  fn choose_provider (pending : & [u32]) -> Option < crate :: preparation :: Provider >
+  fn format_reset_countdown (resets_at : Option < i64 >) -> String
+  fn choose_provider (pending : & [u32] , codex_disabled : Option < & CodexDisabledInfo > ,) -> Option < crate :: preparation :: Provider >
   ```
 
 ### `src/ui/queue/render.rs` (Role: tui, Lines: 382)

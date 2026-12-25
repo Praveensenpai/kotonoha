@@ -6,7 +6,28 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::time::timeout;
 
-pub(super) fn check_limits(data: &Value) -> Result<f64> {
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CodexQuotaStatus {
+    pub remaining: f64,
+    pub resets_at: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct CodexQuotaExhausted {
+    pub remaining: f64,
+    pub resets_at: Option<i64>,
+    pub message: String,
+}
+
+impl std::fmt::Display for CodexQuotaExhausted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for CodexQuotaExhausted {}
+
+pub(super) fn parse_limits(data: &Value) -> Result<CodexQuotaStatus> {
     ensure!(
         data["ordinaryUsageAllowed"] != false,
         "Codex usage is blocked"
@@ -19,7 +40,7 @@ pub(super) fn check_limits(data: &Value) -> Result<f64> {
         quota["spendControlReached"] != true && quota["rateLimitReachedType"].is_null(),
         "Codex limit reached"
     );
-    let mut remaining: Option<f64> = None;
+    let mut best: Option<CodexQuotaStatus> = None;
     for key in ["primary", "secondary"] {
         if quota[key].is_null() {
             continue;
@@ -28,19 +49,37 @@ pub(super) fn check_limits(data: &Value) -> Result<f64> {
             .as_f64()
             .context("Invalid Codex usage window")?;
         ensure!((0.0..=100.0).contains(&used), "Invalid Codex usage");
-        ensure!(used < 90.0, "Codex {key} quota has 10% or less remaining");
-        remaining = Some(remaining.unwrap_or(100.0).min(100.0 - used));
+        let rem = 100.0 - used;
+        let resets_at = quota[key]["resetsAt"].as_i64();
+        if used >= 90.0 {
+            return Err(anyhow::Error::new(CodexQuotaExhausted {
+                remaining: rem,
+                resets_at,
+                message: format!("Codex {key} quota has {rem:.1}% remaining (10% hard stop)"),
+            }));
+        }
+        if best.is_none_or(|b| rem < b.remaining) {
+            best = Some(CodexQuotaStatus {
+                remaining: rem,
+                resets_at,
+            });
+        }
     }
-    remaining.context("No Codex quota reported. Sign in to Codex with ChatGPT.")
+    best.context("No Codex quota reported. Sign in to Codex with ChatGPT.")
 }
 
-pub(super) async fn remaining() -> Result<f64> {
+#[cfg(test)]
+pub(super) fn check_limits(data: &Value) -> Result<f64> {
+    parse_limits(data).map(|s| s.remaining)
+}
+
+pub(super) async fn status() -> Result<CodexQuotaStatus> {
     timeout(Duration::from_secs(20), quota())
         .await
         .context("Codex quota check timed out")?
 }
 
-async fn quota() -> Result<f64> {
+async fn quota() -> Result<CodexQuotaStatus> {
     let mut server = Command::new("codex")
         .arg("app-server")
         .stdin(Stdio::piped())
@@ -66,7 +105,7 @@ async fn quota() -> Result<f64> {
                 event["error"].is_null(),
                 "Could not check quota. Check Codex login and connectivity."
             );
-            return check_limits(&event["result"]);
+            return parse_limits(&event["result"]);
         }
     }
     Err(anyhow!("Codex exited before reporting quota"))

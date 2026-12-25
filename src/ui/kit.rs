@@ -17,7 +17,7 @@ pub use chrome::{
 };
 pub use input::{run_confirm, run_text_input, ConfirmSpec, TextSpec};
 pub use multi::{run_multi_select, MultiSelectItem, MultiSelectSpec};
-pub use select::{run_select, SelectItem, SelectSpec};
+pub use select::{run_select, run_select_live, SelectItem, SelectSpec};
 
 pub struct TerminalGuard;
 

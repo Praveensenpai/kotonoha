@@ -1,5 +1,5 @@
 use super::{cache, codex, Provider, BATCH};
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result};
 use std::{
     fs::File,
     path::{Path, PathBuf},
@@ -33,14 +33,15 @@ impl Schedule {
         }
         let dir = crate::config::default_data_dir().join("corrections");
         let guard = acquire_lock(&dir).await?;
-        let remaining = codex::remaining().await?;
-        Self::start_with_guard(&dir, guard, remaining)
+        let quota = codex::status().await?;
+        Self::start_with_guard(&dir, guard, quota)
     }
 
-    fn start_with_guard(dir: &Path, guard: File, remaining: f64) -> Result<Self> {
+    fn start_with_guard(dir: &Path, guard: File, quota: codex::CodexQuotaStatus) -> Result<Self> {
         let path = dir.join(COST_FILE);
         let cost = read_cost(&path)?;
-        let budget = Budget::new(remaining, cost);
+        let mut budget = Budget::new(quota.remaining, cost);
+        budget.resets_at = quota.resets_at;
         budget.limit()?;
         Ok(Self::Codex {
             budget,
@@ -60,8 +61,9 @@ impl Schedule {
         let Self::Codex { budget, path, .. } = self else {
             return Ok(());
         };
-        let remaining = codex::remaining().await?;
-        budget.observe(remaining, lines);
+        let quota = codex::status().await?;
+        budget.resets_at = quota.resets_at;
+        budget.observe(quota.remaining, lines);
         if drained && budget.should_persist() {
             cache::save(path, &budget.estimate()).context("Could not save Codex cost estimate")?;
         }
@@ -108,6 +110,7 @@ pub(super) struct Budget {
     remaining: f64,
     completed: usize,
     cost: f64,
+    resets_at: Option<i64>,
 }
 
 impl Budget {
@@ -122,6 +125,7 @@ impl Budget {
             remaining,
             completed: 0,
             cost: sanitized,
+            resets_at: None,
         }
     }
 
@@ -149,9 +153,9 @@ impl Budget {
     }
 
     pub(super) fn limit(&self) -> Result<usize> {
-        // Keep completed work charged even while the quota meter is lagging.
-        let projected = self.initial - self.cost * (self.completed as f64 / BATCH as f64);
-        let available = self.remaining.min(projected);
+        // Option A: base concurrency & pause threshold on live reported quota
+        // rather than subtracting cumulative 3% per completed batch across the episode.
+        let available = self.remaining;
         let tier = quota_tier(available);
         // Never shrink per-slot reserve mid-episode from a partially billed snapshot.
         let cost = self.estimate().max(self.cost);
@@ -161,11 +165,16 @@ impl Budget {
             0
         };
         let limit = tier.min(slots);
-        ensure!(
-            limit > 0,
-            "Codex quota too low ({:.1}% reported, {available:.1}% budgeted). Need at least 18% and room for a {cost:.1}% batch plus a 12% reserve",
-            self.remaining
-        );
+        if limit == 0 {
+            return Err(anyhow::Error::new(codex::CodexQuotaExhausted {
+                remaining: self.remaining,
+                resets_at: self.resets_at,
+                message: format!(
+                    "Codex quota too low ({:.1}% reported). Need at least 18% and room for a {cost:.1}% batch plus a 12% reserve",
+                    self.remaining
+                ),
+            }));
+        }
         Ok(limit)
     }
 }
