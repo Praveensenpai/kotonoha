@@ -313,7 +313,7 @@ timestamp once you are done. Mining never auto-removes queued entries.
 
 <br />
 
-Run `kotonoha --config` for an interactive editor, or edit `~/.config/kotonoha/config.toml`:
+Run `kotonoha --config` to edit every setting (including Anki, AI, Nadeshiko, Grammar, Audio Editor, and storage) in one place, stored in `~/.config/kotonoha/config.toml`:
 
 ```toml
 default_card_limit = 25

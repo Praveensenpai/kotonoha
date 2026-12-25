@@ -1734,13 +1734,17 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core tui logic in src/ui/config_menu/ai.rs
 - **Imports**: use console :: Style , use crate :: config :: AppConfig 
 
-### `src/ui/config_menu.rs` (Role: tui, Lines: 456)
+### `src/ui/config_menu/items.rs` (Role: tui, Lines: 205)
+- **Responsibility**: Core tui logic in src/ui/config_menu/items.rs
+- **Imports**: use super :: ai :: short_key_preview , use crate :: config :: { AppConfig , BundleStorageStrategy } , use crate :: ui :: kit :: SelectItem , use crate :: ui :: theme :: Theme 
+
+### `src/ui/config_menu.rs` (Role: tui, Lines: 441)
 - **Responsibility**: Core tui logic in src/ui/config_menu.rs
-- **Imports**: use anyhow :: Result , use console :: Style , use super :: kit :: { run_select , run_text_input , SelectItem , SelectSpec , TextSpec } , use super :: theme :: Theme , use ai :: { print_ai_config , short_key_preview } 
+- **Imports**: use anyhow :: Result , use console :: Style , use super :: kit :: { run_select , run_text_input , SelectItem , SelectSpec , TextSpec } , use super :: theme :: Theme , use crate :: config :: { AppConfig , BundleStorageStrategy } , use ai :: print_ai_config , use items :: { build_config_entries , ConfigField } 
 - **Public Functions & Signatures**:
   ```rust
-  fn show_config (cfg : & crate :: config :: AppConfig)
-  fn configure_interactive (cfg : & mut crate :: config :: AppConfig) -> Result < () >
+  fn show_config (cfg : & AppConfig)
+  fn configure_interactive (cfg : & mut AppConfig) -> Result < () >
   ```
 
 ### `src/ui/doctor.rs` (Role: tui, Lines: 110)
