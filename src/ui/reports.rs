@@ -255,16 +255,27 @@ fn draw_list(frame: &mut Frame<'_>, area: Rect, state: &Browser) {
 }
 
 fn detail_lines(e: &ReportEntry) -> Vec<Line<'_>> {
+    let source_line = if e.source_provider.as_deref().is_some_and(|p| p != "local") {
+        let provider = e.source_provider.as_deref().unwrap_or("online");
+        let title = e.series_title.as_deref().unwrap_or("Online");
+        let ep = e.episode_label.as_deref().unwrap_or("");
+        format!(
+            "[{provider}] {title} {ep}   {}",
+            format_timestamp(e.start_ms)
+        )
+    } else {
+        format!(
+            "{}   {}",
+            e.video_path.display(),
+            format_timestamp(e.start_ms)
+        )
+    };
     let mut lines = vec![
         Line::styled(
             format!("{}   {}", e.target_word, e.target_reading),
             Theme::title(true),
         ),
-        Line::raw(format!(
-            "{}   {}",
-            e.video_path.display(),
-            format_timestamp(e.start_ms)
-        )),
+        Line::raw(source_line),
         Line::raw(e.reported_at.as_str()),
         Line::raw(""),
     ];

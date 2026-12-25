@@ -33,6 +33,31 @@ deck_name = "日本語::Mining"
 max_definition_senses = 3
 max_glosses_per_sense = 4
 
+# Local mining behavior
+[mining]
+max_alternatives = 5
+
+# Nadeshiko online sentence search (on demand only, press S in mining dashboard)
+# Prefer setting NADESHIKO_API_KEY in your environment instead of storing keys in config.toml.
+[nadeshiko]
+enabled = true
+page_size = 20
+cache_ttl_hours = 24
+request_timeout_seconds = 10
+prefer_i1 = true
+
+# On-demand AI grammar breakdown (press G in mining dashboard)
+[grammar]
+enabled = true
+language = "English"
+cache_enabled = true
+
+# Audio trimmer step sizes and minimum clip duration (press A in mining dashboard)
+[audio_editor]
+step_ms = 100
+large_step_ms = 500
+minimum_duration_ms = 300
+
 # AI Context Disambiguation & Gloss Generation (Google Gemini)
 [ai]
 enable_ai = true

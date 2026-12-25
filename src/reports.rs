@@ -15,7 +15,13 @@ mod tests;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReportEntry {
     pub reported_at: String,
+    #[serde(default)]
+    pub source_provider: Option<String>,
+    #[serde(default)]
+    pub source_id: Option<String>,
     pub series_title: Option<String>,
+    #[serde(default)]
+    pub episode_label: Option<String>,
     pub video_path: PathBuf,
     pub cue_index: usize,
     pub start_ms: u64,
@@ -52,7 +58,10 @@ impl ReportEntry {
     ) -> Self {
         Self {
             reported_at: Utc::now().to_rfc3339(),
+            source_provider: Some("local".to_string()),
+            source_id: None,
             series_title: cand.series_title.clone(),
+            episode_label: None,
             video_path: cand.video_path.clone(),
             cue_index: cand.sentence.index,
             start_ms: cand.sentence.start_ms,
@@ -75,10 +84,59 @@ impl ReportEntry {
         }
     }
 
+    pub fn from_example(
+        ex: &crate::domain::SentenceExample,
+        dict_info: &LookupResult,
+        meta: ReportAiMeta<'_>,
+    ) -> Self {
+        Self {
+            reported_at: Utc::now().to_rfc3339(),
+            source_provider: Some(ex.identity.source().as_str().to_string()),
+            source_id: Some(ex.identity.stable_source_id()),
+            series_title: ex.source_title.clone(),
+            episode_label: ex.episode_label.clone(),
+            video_path: ex.local_video_path.clone().unwrap_or_default(),
+            cue_index: ex.cue_index,
+            start_ms: ex.start_ms,
+            end_ms: ex.end_ms,
+            speaker: ex.speaker.clone(),
+            sentence: ex.sentence.clone(),
+            before_context: ex.before_context.clone(),
+            after_context: ex.after_context.clone(),
+            target_word: ex.target_word.clone(),
+            target_surface: ex.target_surface.clone(),
+            target_reading: ex.target_reading.clone(),
+            dict_expression: dict_info.expression.clone(),
+            dict_reading: dict_info.reading.clone(),
+            dict_definition: dict_info.definition.clone(),
+            tokenizer_warning: meta.tokenizer_warning.map(str::to_owned),
+            ai_suggestion: meta.ai_suggestion.map(str::to_owned),
+            ai_translation_natural: meta.ai_translation_natural.map(str::to_owned),
+            ai_translation_literal: meta.ai_translation_literal.map(str::to_owned),
+            review: None,
+        }
+    }
+
     fn matches_key(&self, video_path: &Path, cue_index: usize, target_word: &str) -> bool {
-        self.video_path == video_path
+        let self_is_local = self.source_provider.as_deref().is_none_or(|p| p == "local");
+        self_is_local
+            && self.video_path == video_path
             && self.cue_index == cue_index
             && self.target_word == target_word
+    }
+
+    fn matches_entry(&self, other: &ReportEntry) -> bool {
+        match (
+            &self.source_provider,
+            &other.source_provider,
+            &self.source_id,
+            &other.source_id,
+        ) {
+            (Some(p1), Some(p2), Some(id1), Some(id2)) => {
+                p1 == p2 && id1 == id2 && self.target_word == other.target_word
+            }
+            _ => self.matches_key(&other.video_path, other.cue_index, &other.target_word),
+        }
     }
 }
 
@@ -158,12 +216,14 @@ pub fn delete_report(path: &Path, target: &ReportEntry) -> Result<bool> {
     Ok(deleted)
 }
 
-/// Appends a report entry unless the same `(video_path, cue_index, target_word)` is already saved.
+/// Appends a report entry unless an entry matching the same source identity & target is already saved.
 /// Returns `Ok(true)` when newly appended, or `Ok(false)` when deduplicated.
 pub fn append_report(path: &Path, entry: &ReportEntry) -> Result<bool> {
     let _lock = lock_reports(path)?;
-    if is_reported(path, &entry.video_path, entry.cue_index, &entry.target_word) {
-        return Ok(false);
+    if let Ok(existing) = read_reports(path) {
+        if existing.iter().any(|e| e.matches_entry(entry)) {
+            return Ok(false);
+        }
     }
     let mut line = serde_json::to_string(entry)?;
     line.push('\n');

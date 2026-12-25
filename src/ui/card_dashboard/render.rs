@@ -6,12 +6,31 @@ use ratatui::{
     Frame,
 };
 
+use super::editor::render_card_editor;
+use super::help::render_help_modal;
 use super::modal::{render_candidate_modal, render_edit_reading_modal, ActiveModal};
 use super::panes::{render_footer_toolbar, render_sentence_box, render_split_panes};
 use super::theme::Theme;
 use super::ReportStatus;
 use crate::dict::LookupResult;
 use crate::miner::CandidateSentence;
+use crate::ui::kit::render_too_small;
+
+#[derive(Debug, Clone, Default)]
+pub struct ExampleViewMeta {
+    pub example_pos: usize,
+    pub example_total: usize,
+    pub source_label: String,
+    pub difficulty_label: String,
+    pub is_online: bool,
+    pub from_stale_cache: bool,
+    pub has_manual_edits: bool,
+    pub has_custom_audio: bool,
+    pub undo_available: usize,
+    pub status_notice: Option<String>,
+    pub at_session_end: bool,
+    pub audio_duration_label: Option<String>,
+}
 
 pub struct DashboardRenderContext<'a> {
     pub card_index: usize,
@@ -29,6 +48,7 @@ pub struct DashboardRenderContext<'a> {
     pub ai_translation_literal: Option<&'a str>,
     pub audio_playing: bool,
     pub report_status: Option<&'a ReportStatus>,
+    pub example_meta: &'a ExampleViewMeta,
     pub modal: &'a ActiveModal,
 }
 
@@ -36,20 +56,25 @@ pub fn render_dashboard(f: &mut Frame<'_>, ctx: &DashboardRenderContext<'_>) {
     let background = Block::default().style(Style::default().bg(Theme::BG));
     f.render_widget(background, f.area());
 
+    if render_too_small(f, f.area()) {
+        return;
+    }
+
+    let sentence_height = if f.area().height < 22 { 6 } else { 9 };
     let main_layout = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3), // Header & progress
-            Constraint::Length(9), // Japanese sentence box
-            Constraint::Min(10),   // Split pane (Context vs Dict)
-            Constraint::Length(3), // Keybind toolbar
+            Constraint::Length(3),
+            Constraint::Length(sentence_height),
+            Constraint::Min(4),
+            Constraint::Length(3),
         ])
         .split(f.area());
 
     render_header(f, main_layout[0], ctx);
     render_sentence_box(f, main_layout[1], ctx);
     render_split_panes(f, main_layout[2], ctx);
-    render_footer_toolbar(f, main_layout[3]);
+    render_footer_toolbar(f, main_layout[3], ctx.example_meta);
 
     match ctx.modal {
         ActiveModal::SelectCandidate {
@@ -61,6 +86,18 @@ pub fn render_dashboard(f: &mut Frame<'_>, ctx: &DashboardRenderContext<'_>) {
         ActiveModal::EditReading { buffer } => {
             render_edit_reading_modal(f, f.area(), buffer);
         }
+        ActiveModal::EditCard { editor } => {
+            render_card_editor(
+                f,
+                f.area(),
+                &ctx.cand.target_word,
+                &ctx.cand.sentence.text,
+                editor,
+            );
+        }
+        ActiveModal::Help => {
+            render_help_modal(f, f.area(), "Card Mining Dashboard");
+        }
         ActiveModal::None => {}
     }
 }
@@ -69,21 +106,17 @@ fn build_header_title(ctx: &DashboardRenderContext<'_>) -> Line<'static> {
     let percent = ((ctx.card_index + 1) * 100)
         .checked_div(ctx.total_cards)
         .unwrap_or(0);
-
-    Line::from(vec![
+    let mut spans = vec![
         Span::styled(
-            " 🌸 言の葉 ",
+            " 言の葉 ",
             Style::default()
                 .fg(Theme::PINK)
                 .add_modifier(Modifier::BOLD),
         ),
-        Span::styled(
-            "── Card Mining Dashboard ",
-            Style::default().fg(Theme::TEXT),
-        ),
+        Span::styled("Mining ", Style::default().fg(Theme::TEXT)),
         Span::styled(
             format!(
-                "[{}/{} • {}%]",
+                "[{}/{} · {}%]",
                 ctx.card_index + 1,
                 ctx.total_cards,
                 percent
@@ -92,58 +125,90 @@ fn build_header_title(ctx: &DashboardRenderContext<'_>) -> Line<'static> {
                 .fg(Theme::CYAN)
                 .add_modifier(Modifier::BOLD),
         ),
-    ])
+    ];
+    let ex = ctx.example_meta;
+    if ex.example_total > 0 {
+        let label = if ex.is_online {
+            "Online".to_string()
+        } else {
+            format!("Ex {}/{}", ex.example_pos + 1, ex.example_total)
+        };
+        spans.push(Span::styled(
+            format!("  [{label}]"),
+            Style::default().fg(if ex.is_online {
+                Theme::LAVENDER
+            } else {
+                Theme::GREEN
+            }),
+        ));
+    }
+    if ex.has_manual_edits {
+        spans.push(Span::styled(
+            " [Edited]",
+            Style::default().fg(Theme::YELLOW),
+        ));
+    }
+    if ex.has_custom_audio {
+        spans.push(Span::styled(" [Trimmed]", Style::default().fg(Theme::PINK)));
+    }
+    Line::from(spans)
 }
 
 fn build_header_badges(ctx: &DashboardRenderContext<'_>, compact: bool) -> Line<'static> {
     if compact {
         Line::from(vec![
             Span::styled(
-                format!(" ⛏ {} ", ctx.mined_count),
+                format!(" M:{} ", ctx.mined_count),
                 Style::default().fg(Theme::GREEN),
             ),
             Span::styled(
-                format!("✔ {} ", ctx.known_count),
+                format!("K:{} ", ctx.known_count),
                 Style::default().fg(Theme::CYAN),
             ),
             Span::styled(
-                format!("⏭ {} ", ctx.skipped_count),
+                format!("S:{} ", ctx.skipped_count),
                 Style::default().fg(Theme::YELLOW),
             ),
             Span::styled(
-                format!("🚫 {} ", ctx.ignored_count),
+                format!("I:{} ", ctx.ignored_count),
                 Style::default().fg(Theme::RED),
             ),
         ])
     } else {
+        let undo_hint = if ctx.example_meta.undo_available > 0 {
+            format!("  Z:{} undo ", ctx.example_meta.undo_available)
+        } else {
+            String::new()
+        };
         Line::from(vec![
             Span::styled(
-                format!(" ⛏ {} mined  ", ctx.mined_count),
+                format!(" {} mined  ", ctx.mined_count),
                 Style::default().fg(Theme::GREEN),
             ),
             Span::styled(
-                format!("✔ {} known  ", ctx.known_count),
+                format!("{} known  ", ctx.known_count),
                 Style::default().fg(Theme::CYAN),
             ),
             Span::styled(
-                format!("⏭ {} skipped  ", ctx.skipped_count),
+                format!("{} skip  ", ctx.skipped_count),
                 Style::default().fg(Theme::YELLOW),
             ),
             Span::styled(
-                format!("🚫 {} ignored ", ctx.ignored_count),
+                format!("{} ign ", ctx.ignored_count),
                 Style::default().fg(Theme::RED),
             ),
+            Span::styled(undo_hint, Style::default().fg(Theme::SUBTEXT)),
         ])
     }
 }
 
 fn render_header(f: &mut Frame<'_>, area: Rect, ctx: &DashboardRenderContext<'_>) {
     let is_compact = area.width < 105;
-    let right_width = if is_compact { 28 } else { 48 };
+    let right_width = if is_compact { 22 } else { 44 };
 
     let header_layout = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Min(35), Constraint::Length(right_width)])
+        .constraints([Constraint::Min(28), Constraint::Length(right_width)])
         .split(area);
 
     let border = Block::default()

@@ -7,13 +7,17 @@ pub mod cache;
 pub mod cards;
 pub mod entities;
 pub mod normalized;
+pub mod quality_cache;
+pub mod undo;
 pub mod words;
 
 pub use cache::*;
 pub use cards::*;
 pub use entities::*;
+pub use quality_cache::*;
+pub use undo::*;
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 fn encode_sqlite_path(path: &Path) -> String {
     let raw = path.to_string_lossy();
@@ -103,13 +107,84 @@ impl Database {
         if version < 1 {
             self.initialize_base_schema().await?;
         }
-        self.conn
-            .execute_unprepared(
-                "CREATE INDEX IF NOT EXISTS idx_known_words_source ON known_words(source);",
-            )
-            .await?;
+        if version < 2 {
+            self.conn
+                .execute_unprepared(
+                    "CREATE INDEX IF NOT EXISTS idx_known_words_source ON known_words(source);",
+                )
+                .await?;
+        }
+        if version < 3 {
+            self.migrate_v3_card_quality().await?;
+        }
         self.conn
             .execute_unprepared(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))
+            .await?;
+        Ok(())
+    }
+
+    async fn existing_table_columns(&self, table: &str) -> Result<Vec<String>> {
+        let sql = format!("PRAGMA table_info({table})");
+        let rows = self
+            .conn
+            .query_all(sea_orm::Statement::from_string(
+                self.conn.get_database_backend(),
+                sql,
+            ))
+            .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| r.try_get::<String>("", "name").ok())
+            .collect())
+    }
+
+    async fn add_missing_column(&self, table: &str, column: &str, col_def: &str) -> Result<()> {
+        let cols = self.existing_table_columns(table).await?;
+        if cols.iter().any(|c| c == column) {
+            return Ok(());
+        }
+        let sql = format!("ALTER TABLE {table} ADD COLUMN {column} {col_def}");
+        self.conn.execute_unprepared(&sql).await?;
+        Ok(())
+    }
+
+    async fn migrate_v3_card_quality(&self) -> Result<()> {
+        let builder = self.conn.get_database_backend();
+        let schema = sea_orm::Schema::new(builder);
+        for stmt in [
+            schema
+                .create_table_from_entity(OnlineSearchCache)
+                .if_not_exists()
+                .take(),
+            schema
+                .create_table_from_entity(GrammarCache)
+                .if_not_exists()
+                .take(),
+        ] {
+            self.conn.execute(builder.build(&stmt)).await?;
+        }
+        const NEW_CARD_COLS: &[(&str, &str)] = &[
+            ("source_provider", "TEXT"),
+            ("source_id", "TEXT"),
+            ("source_title", "TEXT"),
+            ("episode_label", "TEXT"),
+            ("cue_start_ms", "INTEGER"),
+            ("cue_end_ms", "INTEGER"),
+            ("audio_start_ms", "INTEGER"),
+            ("audio_end_ms", "INTEGER"),
+            ("notes", "TEXT"),
+        ];
+        for &(col, def) in NEW_CARD_COLS {
+            self.add_missing_column("mined_cards", col, def).await?;
+        }
+        self.conn
+            .execute_unprepared(
+                "
+                CREATE INDEX IF NOT EXISTS idx_online_search_provider_query ON online_search_cache(provider, query);
+                CREATE INDEX IF NOT EXISTS idx_grammar_cache_target_ver ON grammar_cache(target_word, prompt_version);
+                CREATE INDEX IF NOT EXISTS idx_mined_cards_source_id ON mined_cards(source_provider, source_id);
+                ",
+            )
             .await?;
         Ok(())
     }
@@ -199,3 +274,6 @@ impl Database {
         }
     }
 }
+
+#[cfg(test)]
+mod quality_tests;

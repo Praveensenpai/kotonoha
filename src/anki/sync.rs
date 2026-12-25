@@ -336,20 +336,14 @@ async fn build_note_fields(
         .map(|f| format!("<img src=\"{f}\">"))
         .unwrap_or_default();
     Ok(serde_json::json!({
-        "SentKanji": &card.sentence,
-        "SentFurigana": sentence_furigana,
-        "SentEng": sent_eng,
-        "SentAudio": sentence_audio,
-        "VocabKanji": &card.target_word,
-        "VocabFurigana": &card.reading,
-        "VocabPitchPattern": pitch,
-        "VocabPitchNum": pitch_number,
+        "SentKanji": &card.sentence, "SentFurigana": sentence_furigana,
+        "SentEng": sent_eng, "SentAudio": sentence_audio,
+        "VocabKanji": &card.target_word, "VocabFurigana": &card.reading,
+        "VocabPitchPattern": pitch, "VocabPitchNum": pitch_number,
         "VocabDef": format_definition_for_anki(&card.definition),
-        "VocabAudio": "",
-        "Image": image,
-        "Notes": "",
-        "MakeProductionCard": "",
-        "Focus": ""
+        "VocabAudio": "", "Image": image,
+        "Notes": card.notes.as_deref().unwrap_or(""),
+        "MakeProductionCard": "", "Focus": ""
     }))
 }
 

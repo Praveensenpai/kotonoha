@@ -116,6 +116,8 @@ pub async fn inspect() -> Report {
     storage::inspect(&mut report, cfg.as_ref().ok()).await;
     if let Ok(cfg) = cfg {
         services::ai(&mut report, &cfg.ai);
+        services::nadeshiko(&mut report, &cfg.nadeshiko, &cfg.db_path).await;
+        services::grammar(&mut report, &cfg.grammar, &cfg.ai);
         services::anki(&mut report, &cfg.anki).await;
     } else {
         report.skip("services", "AI and Anki checks require valid settings.");

@@ -3,9 +3,11 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 mod ai;
+mod card_quality;
 
 pub(crate) use ai::cli_in_path;
 pub use ai::AiSettings;
+pub use card_quality::{AudioEditorSettings, GrammarSettings, MiningSettings, NadeshikoSettings};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnkiSettings {
@@ -119,6 +121,14 @@ pub struct AppConfig {
     pub ai: AiSettings,
     #[serde(default)]
     pub dict: DictionarySettings,
+    #[serde(default)]
+    pub mining: MiningSettings,
+    #[serde(default)]
+    pub nadeshiko: NadeshikoSettings,
+    #[serde(default)]
+    pub grammar: GrammarSettings,
+    #[serde(default)]
+    pub audio_editor: AudioEditorSettings,
 }
 
 pub fn default_data_dir() -> PathBuf {
@@ -205,6 +215,10 @@ impl Default for AppConfig {
             anki: AnkiSettings::default(),
             ai: AiSettings::default(),
             dict: DictionarySettings::default(),
+            mining: MiningSettings::default(),
+            nadeshiko: NadeshikoSettings::default(),
+            grammar: GrammarSettings::default(),
+            audio_editor: AudioEditorSettings::default(),
         }
     }
 }

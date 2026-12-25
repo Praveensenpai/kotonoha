@@ -110,10 +110,4 @@ impl TerminalUi {
     pub fn configure_interactive(cfg: &mut crate::config::AppConfig) -> Result<()> {
         config_menu::configure_interactive(cfg)
     }
-
-    pub fn run_card_dashboard(
-        p: card_dashboard::DashboardParams<'_>,
-    ) -> Result<card_dashboard::DashboardAction> {
-        card_dashboard::run_card_dashboard(p)
-    }
 }

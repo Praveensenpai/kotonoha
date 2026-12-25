@@ -45,8 +45,35 @@ fn print_anki_and_limits(
         cyan.apply_to(cfg.ai.ai_batch_size)
     );
     println!(
-        "  • AI Cache TTL:          {} min\n",
+        "  • AI Cache TTL:          {} min",
         cyan.apply_to(cfg.ai.ai_cache_ttl_minutes)
+    );
+    println!(
+        "  • Max Alternatives:      {}",
+        cyan.apply_to(cfg.mining.effective_max_alternatives())
+    );
+    println!(
+        "  • Nadeshiko Search:      {} (key: {}, page: {}, ttl: {}h)",
+        if cfg.nadeshiko.enabled { "on" } else { "off" },
+        cfg.nadeshiko.key_source_label(),
+        cfg.nadeshiko.effective_page_size(),
+        cfg.nadeshiko.cache_ttl_hours
+    );
+    println!(
+        "  • Grammar Breakdown:     {} ({}, cache: {})",
+        if cfg.grammar.enabled { "on" } else { "off" },
+        cfg.grammar.language,
+        if cfg.grammar.cache_enabled {
+            "on"
+        } else {
+            "off"
+        }
+    );
+    println!(
+        "  • Audio Trim Steps:      {}ms / {}ms (min {}ms)\n",
+        cfg.audio_editor.effective_step_ms(),
+        cfg.audio_editor.effective_large_step_ms(),
+        cfg.audio_editor.effective_min_duration_ms()
     );
 }
 
@@ -140,6 +167,38 @@ fn build_config_items(cfg: &crate::config::AppConfig) -> Vec<SelectItem> {
             .with_badge(cfg.ai.ai_batch_size.to_string(), Theme::CYAN),
         SelectItem::simple("AI Cache TTL (minutes)")
             .with_badge(format!("{}m", cfg.ai.ai_cache_ttl_minutes), Theme::CYAN),
+        SelectItem::simple("Max Local Alternatives").with_badge(
+            cfg.mining.effective_max_alternatives().to_string(),
+            Theme::CYAN,
+        ),
+        SelectItem::simple("Nadeshiko Online Search").with_badge(
+            if cfg.nadeshiko.enabled { "on" } else { "off" },
+            if cfg.nadeshiko.enabled {
+                Theme::GREEN
+            } else {
+                Theme::MUTED
+            },
+        ),
+        SelectItem::simple("Nadeshiko Prefer i+1").with_badge(
+            if cfg.nadeshiko.prefer_i1 { "on" } else { "off" },
+            if cfg.nadeshiko.prefer_i1 {
+                Theme::GREEN
+            } else {
+                Theme::MUTED
+            },
+        ),
+        SelectItem::simple("Grammar Breakdown").with_badge(
+            if cfg.grammar.enabled { "on" } else { "off" },
+            if cfg.grammar.enabled {
+                Theme::GREEN
+            } else {
+                Theme::MUTED
+            },
+        ),
+        SelectItem::simple("Audio Trim Step (ms)").with_badge(
+            format!("{}ms", cfg.audio_editor.effective_step_ms()),
+            Theme::CYAN,
+        ),
         SelectItem::simple("Reset to Defaults").with_badge("reset", Theme::RED),
         SelectItem::simple("Save & Exit").with_badge("save", Theme::GREEN),
     ]
@@ -282,8 +341,26 @@ fn apply_config_index(idx: usize, cfg: &mut crate::config::AppConfig) -> Result<
             }
         }
         8..=11 => edit_limits(idx, cfg)?,
-        12 => *cfg = crate::config::AppConfig::default(),
-        13 => {
+        12 => {
+            let mut n = cfg.mining.effective_max_alternatives();
+            edit_number(
+                &mut n,
+                "Max Alternatives",
+                "Local examples kept per word (1-20):",
+                1,
+            )?;
+            cfg.mining.max_alternatives = n.min(20);
+        }
+        13 => cfg.nadeshiko.enabled = !cfg.nadeshiko.enabled,
+        14 => cfg.nadeshiko.prefer_i1 = !cfg.nadeshiko.prefer_i1,
+        15 => cfg.grammar.enabled = !cfg.grammar.enabled,
+        16 => {
+            let mut n = cfg.audio_editor.effective_step_ms() as usize;
+            edit_number(&mut n, "Audio Trim Step", "Fine step in milliseconds:", 10)?;
+            cfg.audio_editor.step_ms = (n as u64).min(5_000);
+        }
+        17 => *cfg = crate::config::AppConfig::default(),
+        18 => {
             cfg.save()?;
             return Ok(true);
         }

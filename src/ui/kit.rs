@@ -12,7 +12,8 @@ use crossterm::{
 use std::io;
 
 pub use chrome::{
-    pad_width, render_footer, render_header, render_too_small, truncate_width, HeaderPill,
+    centered_rect, pad_width, render_footer, render_header, render_too_small, truncate_width,
+    HeaderPill,
 };
 pub use input::{run_confirm, run_text_input, ConfirmSpec, TextSpec};
 pub use multi::{run_multi_select, MultiSelectItem, MultiSelectSpec};

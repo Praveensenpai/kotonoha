@@ -146,15 +146,14 @@ impl QueueSession<'_> {
             path,
             (word, &self.tokenizer, known, ignored),
         )?;
-        if crate::session::mining::run_mining_loop(
-            vec![cand],
+        let outcome = crate::session::mining::run_mining_groups_loop(
+            vec![crate::domain::CandidateGroup::from_single(cand)],
             self.cfg,
             self.db,
             self.http_client.clone(),
         )
-        .await?
-            > 0
-        {
+        .await?;
+        if outcome.mined_words.contains(word) {
             item.mined_words.insert(word.into());
         }
         Ok(())

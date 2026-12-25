@@ -19,6 +19,15 @@ pub struct Model {
     pub anki_note_id: Option<i64>,
     pub anki_sync_pending: bool,
     pub created_at: String,
+    pub source_provider: Option<String>,
+    pub source_id: Option<String>,
+    pub source_title: Option<String>,
+    pub episode_label: Option<String>,
+    pub cue_start_ms: Option<i64>,
+    pub cue_end_ms: Option<i64>,
+    pub audio_start_ms: Option<i64>,
+    pub audio_end_ms: Option<i64>,
+    pub notes: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

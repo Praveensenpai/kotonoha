@@ -6,6 +6,7 @@ use ratatui::{
     Frame,
 };
 
+use super::editor::CardEditorState;
 use super::theme::Theme;
 use crate::dict::LookupResult;
 
@@ -19,6 +20,10 @@ pub enum ActiveModal {
     EditReading {
         buffer: String,
     },
+    EditCard {
+        editor: Box<CardEditorState>,
+    },
+    Help,
 }
 
 pub fn render_candidate_modal(

@@ -20,6 +20,7 @@ pub struct MinedCard {
     pub image_path: Option<String>,
     pub english_natural: Option<String>,
     pub english_literal: Option<String>,
+    pub notes: Option<String>,
 }
 
 impl From<mined_cards::Model> for MinedCard {
@@ -35,8 +36,22 @@ impl From<mined_cards::Model> for MinedCard {
             image_path: m.image_path,
             english_natural: m.english_natural,
             english_literal: m.english_literal,
+            notes: m.notes,
         }
     }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CardSourceMeta<'a> {
+    pub source_provider: Option<&'a str>,
+    pub source_id: Option<&'a str>,
+    pub source_title: Option<&'a str>,
+    pub episode_label: Option<&'a str>,
+    pub cue_start_ms: Option<i64>,
+    pub cue_end_ms: Option<i64>,
+    pub audio_start_ms: Option<i64>,
+    pub audio_end_ms: Option<i64>,
+    pub notes: Option<&'a str>,
 }
 
 pub struct SaveMinedCardParams<'a> {
@@ -54,8 +69,26 @@ pub struct SaveMinedCardParams<'a> {
 }
 
 impl Database {
+    #[cfg(test)]
     pub async fn save_mined_card(&self, params: SaveMinedCardParams<'_>) -> Result<i64> {
+        let (id, _) = self
+            .save_mined_card_with_meta(params, CardSourceMeta::default())
+            .await?;
+        Ok(id)
+    }
+
+    pub async fn save_mined_card_with_meta(
+        &self,
+        params: SaveMinedCardParams<'_>,
+        meta: CardSourceMeta<'_>,
+    ) -> Result<(i64, Option<(String, String)>)> {
+        use sea_orm::{sea_query::OnConflict, TransactionTrait};
         let now = chrono::Utc::now().to_rfc3339();
+        let txn = self.conn.begin().await?;
+        let prev_known = KnownWords::find_by_id(params.target_word.to_string())
+            .one(&txn)
+            .await?
+            .map(|m| (m.source, m.added_at));
         let active = mined_cards::ActiveModel {
             sentence: Set(params.sentence.to_string()),
             target_word: Set(params.target_word.to_string()),
@@ -70,14 +103,34 @@ impl Database {
             kannada_literal: Set(params.kannada_literal.map(str::to_string)),
             anki_note_id: Set(None),
             anki_sync_pending: Set(true),
-            created_at: Set(now),
+            created_at: Set(now.clone()),
+            source_provider: Set(meta.source_provider.map(str::to_string)),
+            source_id: Set(meta.source_id.map(str::to_string)),
+            source_title: Set(meta.source_title.map(str::to_string)),
+            episode_label: Set(meta.episode_label.map(str::to_string)),
+            cue_start_ms: Set(meta.cue_start_ms),
+            cue_end_ms: Set(meta.cue_end_ms),
+            audio_start_ms: Set(meta.audio_start_ms),
+            audio_end_ms: Set(meta.audio_end_ms),
+            notes: Set(meta.notes.map(str::to_string)),
             ..Default::default()
         };
-        let res = MinedCards::insert(active).exec(&self.conn).await?;
-        let _ = self
-            .add_known_words_with_source(&[params.target_word.to_string()], "mined")
-            .await;
-        Ok(res.last_insert_id)
+        let res = MinedCards::insert(active).exec(&txn).await?;
+        let known_model = known_words::ActiveModel {
+            word: Set(params.target_word.to_string()),
+            source: Set("mined".to_string()),
+            added_at: Set(now),
+        };
+        KnownWords::insert(known_model)
+            .on_conflict(
+                OnConflict::column(known_words::Column::Word)
+                    .update_column(known_words::Column::Source)
+                    .to_owned(),
+            )
+            .exec(&txn)
+            .await?;
+        txn.commit().await?;
+        Ok((res.last_insert_id, prev_known))
     }
 
     pub async fn get_cards_pending_anki_sync(&self) -> Result<Vec<(MinedCard, Option<i64>)>> {

@@ -1,14 +1,24 @@
+pub mod audio_editor;
+pub mod editor;
+pub mod grammar_view;
+pub mod help;
 pub mod modal;
+pub mod online_browser;
 pub mod panes;
 pub mod render;
 pub mod theme;
 
 #[cfg(test)]
+mod quality_tests;
+#[cfg(test)]
 mod tests;
 
 use anyhow::Result;
 use crossterm::{
-    event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
+    event::{
+        self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEventKind,
+        KeyModifiers,
+    },
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -18,17 +28,28 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::dict::LookupResult;
+use crate::domain::DraftEditableFields;
 use crate::media::MediaExtractor;
 use crate::miner::CandidateSentence;
+use editor::{handle_editor_key, CardEditorState, EditorOutcome};
 use modal::ActiveModal;
+pub use render::ExampleViewMeta;
 use render::{render_dashboard, DashboardRenderContext};
 
+#[derive(Debug, Clone)]
 pub enum DashboardAction {
     Mine,
     Skip,
     Known,
     UnmarkKnown,
     Ignore,
+    Undo,
+    NextExample,
+    PrevExample,
+    OpenOnlineSearch,
+    OpenAudioEditor,
+    OpenGrammar,
+    ApplyEdits(DraftEditableFields),
     Quit,
 }
 
@@ -56,6 +77,12 @@ pub struct DashboardParams<'a> {
     pub audio_path: Option<&'a Path>,
     pub report_path: Option<&'a Path>,
     pub all_candidates: Vec<LookupResult>,
+    pub example_meta: ExampleViewMeta,
+    pub report_example: Option<&'a crate::domain::SentenceExample>,
+    pub editable_current: Option<DraftEditableFields>,
+    pub editable_baseline: Option<DraftEditableFields>,
+    pub updated_reading: Option<String>,
+    pub selected_candidate: Option<LookupResult>,
 }
 
 struct DashboardState {
@@ -68,22 +95,35 @@ struct DashboardState {
 
 impl Drop for DashboardState {
     fn drop(&mut self) {
-        if let Some(mut child) = self.audio_child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        kill_and_reap(&mut self.audio_child);
     }
 }
 
-struct TerminalGuard;
-impl Drop for TerminalGuard {
+pub struct DashboardTerminalGuard;
+
+impl Drop for DashboardTerminalGuard {
     fn drop(&mut self) {
+        let _ = execute!(io::stdout(), DisableBracketedPaste, LeaveAlternateScreen);
         let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), LeaveAlternateScreen);
     }
 }
 
-fn kill_and_reap(child: &mut Option<std::process::Child>) {
+pub fn enter_dashboard_terminal() -> Result<(
+    Terminal<CrosstermBackend<io::Stdout>>,
+    DashboardTerminalGuard,
+)> {
+    enable_raw_mode()?;
+    let mut stdout = io::stdout();
+    if let Err(err) = execute!(stdout, EnterAlternateScreen, EnableBracketedPaste) {
+        let _ = disable_raw_mode();
+        return Err(err.into());
+    }
+    let guard = DashboardTerminalGuard;
+    let terminal = Terminal::new(CrosstermBackend::new(stdout))?;
+    Ok((terminal, guard))
+}
+
+pub fn kill_and_reap(child: &mut Option<std::process::Child>) {
     if let Some(mut proc) = child.take() {
         let _ = proc.kill();
         let _ = proc.wait();
@@ -100,6 +140,16 @@ fn poll_dashboard_action(
     match event::read()? {
         Event::Resize(_, _) => {
             state.dirty = true;
+            Ok(None)
+        }
+        Event::Paste(text) => {
+            if let ActiveModal::EditCard { ref mut editor } = state.modal {
+                editor.insert_str(&text);
+                state.dirty = true;
+            } else if let ActiveModal::EditReading { ref mut buffer } = state.modal {
+                buffer.push_str(&text.replace(['\r', '\n'], ""));
+                state.dirty = true;
+            }
             Ok(None)
         }
         Event::Key(key) if key.kind == KeyEventKind::Press => {
@@ -130,17 +180,16 @@ fn build_render_ctx<'a>(
         ai_translation_literal: p.ai_translation_literal,
         audio_playing: state.audio_playing,
         report_status: state.report_status.as_ref(),
+        example_meta: &p.example_meta,
         modal: &state.modal,
     }
 }
 
-pub fn run_card_dashboard(mut p: DashboardParams<'_>) -> Result<DashboardAction> {
-    enable_raw_mode()?;
-    let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen)?;
-    let _guard = TerminalGuard;
-
-    let mut terminal = Terminal::new(CrosstermBackend::new(stdout))?;
+pub fn run_card_dashboard_on(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    p: &mut DashboardParams<'_>,
+    autoplay: bool,
+) -> Result<DashboardAction> {
     let report_status = p
         .report_path
         .filter(|path| {
@@ -152,20 +201,26 @@ pub fn run_card_dashboard(mut p: DashboardParams<'_>) -> Result<DashboardAction>
             )
         })
         .map(|_| ReportStatus::AlreadyReported);
+    let audio_child = if autoplay {
+        p.audio_path.and_then(MediaExtractor::play_preview_audio)
+    } else {
+        None
+    };
+    let audio_playing = audio_child.is_some();
     let mut state = DashboardState {
         modal: ActiveModal::None,
-        audio_child: p.audio_path.and_then(MediaExtractor::play_preview_audio),
-        audio_playing: p.audio_path.is_some(),
+        audio_child,
+        audio_playing,
         report_status,
         dirty: true,
     };
 
     loop {
         if state.dirty {
-            terminal.draw(|f| render_dashboard(f, &build_render_ctx(&p, &state)))?;
+            terminal.draw(|f| render_dashboard(f, &build_render_ctx(p, &state)))?;
             state.dirty = false;
         }
-        if let Some(action) = poll_dashboard_action(&mut p, &mut state)? {
+        if let Some(action) = poll_dashboard_action(p, &mut state)? {
             kill_and_reap(&mut state.audio_child);
             return Ok(action);
         }
@@ -188,37 +243,6 @@ enum ModalOutcome {
     UpdateReading(String),
 }
 
-fn handle_candidate_modal_event(
-    code: KeyCode,
-    candidates: &[LookupResult],
-    selected_index: &mut usize,
-    dict_info: &mut LookupResult,
-) -> bool {
-    match handle_candidate_modal_key(code, candidates, selected_index) {
-        ModalOutcome::SelectCandidate(chosen) => {
-            *dict_info = chosen;
-            true
-        }
-        ModalOutcome::Close => true,
-        ModalOutcome::Continue | ModalOutcome::UpdateReading(_) => false,
-    }
-}
-
-fn handle_reading_modal_event(
-    code: KeyCode,
-    buffer: &mut String,
-    dict_info: &mut LookupResult,
-) -> bool {
-    match handle_reading_modal_key(code, buffer) {
-        ModalOutcome::UpdateReading(reading) => {
-            dict_info.reading = reading;
-            true
-        }
-        ModalOutcome::Close => true,
-        ModalOutcome::Continue | ModalOutcome::SelectCandidate(_) => false,
-    }
-}
-
 fn handle_dashboard_key(
     p: &mut DashboardParams<'_>,
     state: &mut DashboardState,
@@ -228,20 +252,56 @@ fn handle_dashboard_key(
     if modifiers.contains(KeyModifiers::CONTROL) && code == KeyCode::Char('c') {
         return Some(DashboardAction::Quit);
     }
-    let close_modal = match state.modal {
+    match state.modal {
         ActiveModal::SelectCandidate {
             ref candidates,
             ref mut selected_index,
-        } => handle_candidate_modal_event(code, candidates, selected_index, p.dict_info),
-        ActiveModal::EditReading { ref mut buffer } => {
-            handle_reading_modal_event(code, buffer, p.dict_info)
+        } => {
+            let outcome = handle_candidate_modal_key(code, candidates, selected_index);
+            match outcome {
+                ModalOutcome::SelectCandidate(chosen) => {
+                    *p.dict_info = chosen.clone();
+                    p.selected_candidate = Some(chosen);
+                    state.modal = ActiveModal::None;
+                }
+                ModalOutcome::Close => state.modal = ActiveModal::None,
+                ModalOutcome::Continue | ModalOutcome::UpdateReading(_) => {}
+            }
+            None
         }
-        ActiveModal::None => return handle_main_dashboard_key(p, state, code),
-    };
-    if close_modal {
-        state.modal = ActiveModal::None;
+        ActiveModal::EditReading { ref mut buffer } => {
+            match handle_reading_modal_key(code, buffer) {
+                ModalOutcome::UpdateReading(reading) => {
+                    p.dict_info.reading = reading.clone();
+                    p.updated_reading = Some(reading);
+                    state.modal = ActiveModal::None;
+                }
+                ModalOutcome::Close => state.modal = ActiveModal::None,
+                ModalOutcome::Continue | ModalOutcome::SelectCandidate(_) => {}
+            }
+            None
+        }
+        ActiveModal::EditCard { ref mut editor } => {
+            match handle_editor_key(editor, code, modifiers) {
+                EditorOutcome::Apply(fields) => {
+                    state.modal = ActiveModal::None;
+                    Some(DashboardAction::ApplyEdits(fields))
+                }
+                EditorOutcome::Cancel => {
+                    state.modal = ActiveModal::None;
+                    None
+                }
+                EditorOutcome::Continue => None,
+            }
+        }
+        ActiveModal::Help => {
+            if matches!(code, KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q')) {
+                state.modal = ActiveModal::None;
+            }
+            None
+        }
+        ActiveModal::None => handle_main_dashboard_key(p, state, code),
     }
-    None
 }
 
 fn handle_main_dashboard_key(
@@ -255,6 +315,36 @@ fn handle_main_dashboard_key(
         KeyCode::Char('k') | KeyCode::Char('K') => Some(DashboardAction::Known),
         KeyCode::Char('u') | KeyCode::Char('U') => Some(DashboardAction::UnmarkKnown),
         KeyCode::Char('i') | KeyCode::Char('I') => Some(DashboardAction::Ignore),
+        KeyCode::Char('z') | KeyCode::Char('Z') => Some(DashboardAction::Undo),
+        KeyCode::Tab => Some(DashboardAction::NextExample),
+        KeyCode::BackTab => Some(DashboardAction::PrevExample),
+        KeyCode::Char('s') | KeyCode::Char('S') => Some(DashboardAction::OpenOnlineSearch),
+        KeyCode::Char('a') | KeyCode::Char('A') => Some(DashboardAction::OpenAudioEditor),
+        KeyCode::Char('g') | KeyCode::Char('G') => Some(DashboardAction::OpenGrammar),
+        KeyCode::Char('e') | KeyCode::Char('E') => {
+            let current = p
+                .editable_current
+                .clone()
+                .unwrap_or_else(|| DraftEditableFields {
+                    definition: p.dict_info.definition.clone(),
+                    english_natural: p.ai_translation_natural.unwrap_or_default().to_string(),
+                    english_literal: p.ai_translation_literal.unwrap_or_default().to_string(),
+                    kannada_natural: String::new(),
+                    kannada_literal: String::new(),
+                });
+            let baseline = p
+                .editable_baseline
+                .clone()
+                .unwrap_or_else(|| current.clone());
+            state.modal = ActiveModal::EditCard {
+                editor: Box::new(CardEditorState::new(current, baseline)),
+            };
+            None
+        }
+        KeyCode::Char('?') => {
+            state.modal = ActiveModal::Help;
+            None
+        }
         KeyCode::Char('q') | KeyCode::Char('Q') | KeyCode::Esc => Some(DashboardAction::Quit),
         KeyCode::Char('r') | KeyCode::Char('R') => {
             replay_audio(p.audio_path, state);
@@ -289,25 +379,19 @@ fn handle_candidate_modal_key(
     selected_index: &mut usize,
 ) -> ModalOutcome {
     match code {
-        KeyCode::Up => {
-            if *selected_index > 0 {
-                *selected_index -= 1;
-            }
+        KeyCode::Up if *selected_index > 0 => {
+            *selected_index -= 1;
             ModalOutcome::Continue
         }
-        KeyCode::Down => {
-            if *selected_index + 1 < candidates.len() {
-                *selected_index += 1;
-            }
+        KeyCode::Down if *selected_index + 1 < candidates.len() => {
+            *selected_index += 1;
             ModalOutcome::Continue
         }
-        KeyCode::Enter => {
-            if let Some(cand) = candidates.get(*selected_index) {
-                ModalOutcome::SelectCandidate(cand.clone())
-            } else {
-                ModalOutcome::Close
-            }
-        }
+        KeyCode::Enter => candidates
+            .get(*selected_index)
+            .cloned()
+            .map(ModalOutcome::SelectCandidate)
+            .unwrap_or(ModalOutcome::Close),
         KeyCode::Esc => ModalOutcome::Close,
         _ => ModalOutcome::Continue,
     }
@@ -340,16 +424,29 @@ fn report_current_card(p: &DashboardParams<'_>, state: &mut DashboardState) {
     let Some(path) = p.report_path else {
         return;
     };
-    let entry = crate::reports::ReportEntry::from_card(
-        p.cand,
-        p.dict_info,
-        crate::reports::ReportAiMeta {
-            tokenizer_warning: p.ai_parsing_warning,
-            ai_suggestion: p.ai_suggestion,
-            ai_translation_natural: p.ai_translation_natural,
-            ai_translation_literal: p.ai_translation_literal,
-        },
-    );
+    let entry = if let Some(ex) = p.report_example {
+        crate::reports::ReportEntry::from_example(
+            ex,
+            p.dict_info,
+            crate::reports::ReportAiMeta {
+                tokenizer_warning: p.ai_parsing_warning,
+                ai_suggestion: p.ai_suggestion,
+                ai_translation_natural: p.ai_translation_natural,
+                ai_translation_literal: p.ai_translation_literal,
+            },
+        )
+    } else {
+        crate::reports::ReportEntry::from_card(
+            p.cand,
+            p.dict_info,
+            crate::reports::ReportAiMeta {
+                tokenizer_warning: p.ai_parsing_warning,
+                ai_suggestion: p.ai_suggestion,
+                ai_translation_natural: p.ai_translation_natural,
+                ai_translation_literal: p.ai_translation_literal,
+            },
+        )
+    };
     state.report_status = Some(match crate::reports::append_report(path, &entry) {
         Ok(true) => ReportStatus::Saved,
         Ok(false) => ReportStatus::AlreadyReported,

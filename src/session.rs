@@ -1,8 +1,9 @@
 pub mod ai_batch;
-pub mod card_actions;
 pub mod media_preload;
 pub mod mining;
+pub mod overlays;
 pub mod review;
+pub mod undo;
 
 pub use review::collect_review_known_candidates;
 
@@ -12,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::config::AppConfig;
 use crate::db::Database;
-use crate::miner::{CandidateSentence, MiningEngine};
+use crate::miner::MiningEngine;
 use crate::nlp::JapaneseTokenizer;
 use crate::srt::SubtitleSentence;
 use crate::ui::{SessionMode, TerminalUi};
@@ -211,26 +212,32 @@ struct SessionResolveCtx<'a> {
     http_client: &'a reqwest::Client,
 }
 
-async fn resolve_session_candidates(
+async fn resolve_session_groups(
     mode: SessionMode,
-    buckets: crate::miner::CandidateBuckets,
+    groups: (
+        Vec<crate::domain::CandidateGroup>,
+        Vec<crate::domain::CandidateGroup>,
+    ),
     ctx: SessionResolveCtx<'_>,
-) -> Result<Vec<CandidateSentence>> {
+) -> Result<Vec<crate::domain::CandidateGroup>> {
     match mode {
         SessionMode::Exit => Ok(Vec::new()),
-        SessionMode::MineI1Candidates => Ok(buckets.sentence_i1),
-        SessionMode::SingleWordUnknowns => Ok(buckets.single_word_unknowns),
+        SessionMode::MineI1Candidates => Ok(groups.0),
+        SessionMode::SingleWordUnknowns => Ok(groups.1),
         SessionMode::ReviewKnownLines => Ok(collect_review_known_candidates(
             ctx.sentences,
             ctx.tokenizer,
             ctx.known_words,
             ctx.ignored_words,
-        )),
+        )
+        .into_iter()
+        .map(crate::domain::CandidateGroup::from_single)
+        .collect()),
         SessionMode::Explore => {
             let mut known_set = ctx.known_words.clone();
             let mut ignored_set = ctx.ignored_words.clone();
             let video_path = ctx.sentences.iter().find_map(|s| s.video_path.as_deref());
-            TerminalUi::run_explorer(crate::ui::explorer::ExplorerParams {
+            let selected = TerminalUi::run_explorer(crate::ui::explorer::ExplorerParams {
                 sentences: ctx.sentences,
                 tokenizer: ctx.tokenizer,
                 known_words: &mut known_set,
@@ -240,7 +247,11 @@ async fn resolve_session_candidates(
                 db: ctx.db,
                 http_client: ctx.http_client,
             })
-            .await
+            .await?;
+            Ok(selected
+                .into_iter()
+                .map(crate::domain::CandidateGroup::from_single)
+                .collect())
         }
     }
 }
@@ -321,22 +332,15 @@ pub async fn run_session(
     bootstrap_vocabulary(&tokenized, &mut db, &known, &ignored).await?;
     let (known_words, ignored_words) = (db.get_known_words().await?, db.get_ignored_words().await?);
     let stats = calculate_comprehension_stats(&tokenized, &db, &ignored_words).await?;
-    let buckets = MiningEngine::find_candidate_buckets_from_tokens(
+    let groups = MiningEngine::find_candidate_groups_from_tokens(
         &sentences,
         &tokenized,
         &known_words,
         &ignored_words,
+        cfg.mining.effective_max_alternatives(),
     );
-    print_comprehension_stats(
-        &stats,
-        buckets.sentence_i1.len(),
-        buckets.single_word_unknowns.len(),
-    );
-    let mode = TerminalUi::select_session_mode(
-        buckets.sentence_i1.len(),
-        buckets.single_word_unknowns.len(),
-        stats.known_lines,
-    )?;
+    print_comprehension_stats(&stats, groups.0.len(), groups.1.len());
+    let mode = TerminalUi::select_session_mode(groups.0.len(), groups.1.len(), stats.known_lines)?;
     if matches!(mode, SessionMode::Exit) {
         println!(" Exiting kotonoha.");
         return db.close().await;
@@ -350,12 +354,12 @@ pub async fn run_session(
         db: &db,
         http_client: &http_client,
     };
-    let all_candidates = resolve_session_candidates(mode, buckets, ctx).await?;
-    if all_candidates.is_empty() {
+    let all_groups = resolve_session_groups(mode, groups, ctx).await?;
+    if all_groups.is_empty() {
         println!(" i No candidate sentences available for this mode.");
         return db.close().await;
     }
-    let _ = mining::run_mining_loop(all_candidates, cfg, &mut db, http_client).await?;
+    let _ = mining::run_mining_groups_loop(all_groups, cfg, &mut db, http_client).await?;
     db.close().await
 }
 

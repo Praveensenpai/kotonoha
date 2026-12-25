@@ -45,19 +45,24 @@ fn test_theme_colors() {
     assert_ne!(Theme::PINK, Theme::CYAN);
 }
 
-#[test]
-fn test_handle_main_dashboard_keys() {
-    let cand = dummy_candidate();
-    let mut dict_info = dummy_dict_info();
-    let mut p = DashboardParams {
+fn default_test_meta() -> ExampleViewMeta {
+    ExampleViewMeta::default()
+}
+
+fn build_test_params<'a>(
+    cand: &'a CandidateSentence,
+    dict_info: &'a mut LookupResult,
+    all_candidates: Vec<LookupResult>,
+) -> DashboardParams<'a> {
+    DashboardParams {
         card_index: 0,
         total_cards: 10,
         mined_count: 0,
         known_count: 0,
         skipped_count: 0,
         ignored_count: 0,
-        cand: &cand,
-        dict_info: &mut dict_info,
+        cand,
+        dict_info,
         ai_suggestion: None,
         ai_parsing_warning: None,
         is_ai_selected: false,
@@ -65,8 +70,21 @@ fn test_handle_main_dashboard_keys() {
         ai_translation_literal: None,
         audio_path: None,
         report_path: None,
-        all_candidates: Vec::new(),
-    };
+        all_candidates,
+        example_meta: default_test_meta(),
+        report_example: None,
+        editable_current: None,
+        editable_baseline: None,
+        updated_reading: None,
+        selected_candidate: None,
+    }
+}
+
+#[test]
+fn test_handle_main_dashboard_keys() {
+    let cand = dummy_candidate();
+    let mut dict_info = dummy_dict_info();
+    let mut p = build_test_params(&cand, &mut dict_info, Vec::new());
 
     let mut state = DashboardState {
         modal: ActiveModal::None,
@@ -113,24 +131,7 @@ fn test_modal_transitions() {
     let mut dict_info = dummy_dict_info();
     let cand_list = vec![dummy_dict_info()];
 
-    let mut p = DashboardParams {
-        card_index: 0,
-        total_cards: 10,
-        mined_count: 0,
-        known_count: 0,
-        skipped_count: 0,
-        ignored_count: 0,
-        cand: &cand,
-        dict_info: &mut dict_info,
-        ai_suggestion: None,
-        ai_parsing_warning: None,
-        is_ai_selected: false,
-        ai_translation_natural: None,
-        ai_translation_literal: None,
-        audio_path: None,
-        report_path: None,
-        all_candidates: cand_list,
-    };
+    let mut p = build_test_params(&cand, &mut dict_info, cand_list);
 
     let mut state = DashboardState {
         modal: ActiveModal::None,
@@ -166,6 +167,7 @@ fn test_render_dashboard_visual_layout() {
     let cand = dummy_candidate();
     let dict_info = dummy_dict_info();
     let modal = ActiveModal::None;
+    let meta = default_test_meta();
     let ctx = DashboardRenderContext {
         card_index: 0,
         total_cards: 10,
@@ -182,32 +184,36 @@ fn test_render_dashboard_visual_layout() {
         ai_translation_literal: Some("Literal test translation"),
         audio_playing: false,
         report_status: Some(&ReportStatus::Saved),
+        example_meta: &meta,
         modal: &modal,
     };
     let output = render_to_buffer(&ctx, 120, 32);
     for needle in [
         "言の葉",
-        "Card Mining Dashboard",
+        "Mining",
         "1/10",
         "2 mined",
         "Sentence",
         "テスト",
-        "AI Recommended",
+        "[AI]",
         "Natural test translation",
         "Literal test translation",
         "4.50",
         "Context & Audio",
         "Test Show",
         "Dictionary & AI",
-        "語彙: テスト",
         "Tokenizer Warning",
         "Clipped fragment misparsed",
         "[1] HLL",
-        "[M]",
-        "[N/Space]",
-        "[K]",
-        "[C]",
-        "[B]",
+        "[Shift+M]",
+        "[N]",
+        "[Tab]",
+        "[S]",
+        "[E]",
+        "[A]",
+        "[G]",
+        "[Z]",
+        "[?]",
         "[Reported]",
     ] {
         assert!(output.contains(needle), "Missing dashboard text: {needle}");
@@ -222,6 +228,7 @@ fn test_render_dashboard_modal_overlays() {
         candidates: vec![dummy_dict_info()],
         selected_index: 0,
     };
+    let meta = default_test_meta();
     let ctx = DashboardRenderContext {
         card_index: 0,
         total_cards: 10,
@@ -238,6 +245,7 @@ fn test_render_dashboard_modal_overlays() {
         ai_translation_literal: None,
         audio_playing: false,
         report_status: None,
+        example_meta: &meta,
         modal: &candidate_modal,
     };
     assert!(render_to_buffer(&ctx, 100, 30).contains("Dictionary Candidates"));
@@ -275,6 +283,12 @@ fn test_report_key_saves_without_skipping_and_deduplicates() -> Result<()> {
         audio_path: None,
         report_path: Some(&report_path),
         all_candidates: Vec::new(),
+        example_meta: default_test_meta(),
+        report_example: None,
+        editable_current: None,
+        editable_baseline: None,
+        updated_reading: None,
+        selected_candidate: None,
     };
     let mut state = DashboardState {
         modal: ActiveModal::None,

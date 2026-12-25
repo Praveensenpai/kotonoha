@@ -1,6 +1,7 @@
 use super::Report;
 use crate::anki;
-use crate::config::{cli_in_path, AiSettings, AnkiSettings};
+use crate::config::{cli_in_path, AiSettings, AnkiSettings, GrammarSettings, NadeshikoSettings};
+use std::path::Path;
 use std::time::Duration;
 
 pub(super) fn tools(r: &mut Report) {
@@ -116,6 +117,78 @@ pub(super) fn ai(r: &mut Report, ai: &AiSettings) {
             "ai",
             "No card analysis provider configured",
             "Configure a provider or disable AI in Settings.",
+        );
+    }
+}
+
+pub(super) async fn nadeshiko(r: &mut Report, cfg: &NadeshikoSettings, db_path: &Path) {
+    if !cfg.enabled {
+        r.skip("nadeshiko", "Nadeshiko online search disabled");
+        return;
+    }
+    r.ok("nadeshiko", "Nadeshiko online search enabled");
+    if cfg.has_api_key() {
+        r.ok("nadeshiko_key", "Nadeshiko API key configured");
+    } else {
+        r.warn(
+            "nadeshiko_key",
+            "Nadeshiko API key not configured",
+            "Set NADESHIKO_API_KEY in your environment for online sentence search.",
+        );
+    }
+    if db_path.exists() {
+        use sea_orm::sqlx::{self, sqlite::SqliteConnectOptions, ConnectOptions};
+        let opts = SqliteConnectOptions::new()
+            .filename(db_path)
+            .read_only(true)
+            .busy_timeout(Duration::from_secs(2));
+        let ok = match opts.connect().await {
+            Ok(mut conn) => {
+                let res = sqlx::query("SELECT 1 FROM online_search_cache LIMIT 1")
+                    .fetch_optional(&mut conn)
+                    .await
+                    .is_ok();
+                let _ = sqlx::Connection::close(conn).await;
+                res
+            }
+            Err(_) => false,
+        };
+        if ok {
+            r.ok("online_cache", "Online search cache accessible");
+        } else {
+            r.skip(
+                "online_cache",
+                "Online search cache table initializes on first mining session.",
+            );
+        }
+    } else {
+        r.skip(
+            "online_cache",
+            "Online search cache will be created on first run.",
+        );
+    }
+}
+
+pub(super) fn grammar(r: &mut Report, cfg: &GrammarSettings, ai: &AiSettings) {
+    if !cfg.enabled {
+        r.skip("grammar", "On-demand grammar breakdown disabled");
+        return;
+    }
+    if !ai.enable_ai {
+        r.warn(
+            "grammar",
+            "Grammar enabled but AI is disabled",
+            "Enable AI in Settings to generate new explanations (cached ones still work).",
+        );
+        return;
+    }
+    if ai.has_valid_api_key() {
+        r.ok("grammar", "On-demand grammar breakdown ready");
+    } else {
+        r.warn(
+            "grammar",
+            "Grammar enabled without an available AI provider",
+            "Install agy/opencode or set GEMINI_API_KEY for new grammar breakdowns.",
         );
     }
 }

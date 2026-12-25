@@ -119,6 +119,23 @@ timestamp, dialogue, dictionary entry, and any available review or AI notes.
 Deleting a report leaves the card and its media intact. The CLI still supports
 `--reports`, `--reports --json`, and `--reports --clear` for all reports.
 
+## Card Quality Workflow (v0.8.0)
+
+- **Local example switching**: Kotonoha keeps up to 5 distinct local examples per target word without increasing your card limit. Press `Tab` / `Shift+Tab` to switch examples. Draft edits, readings, dictionary choices, and audio trims stay separate for each example.
+- **Nadeshiko online search**: Press `S` from any card to search Nadeshiko on demand. Results are tokenized and ranked locally using your known and ignored words (`Recommended`, `i+1`, `i+2`, `i+3+`, `All`). Media downloads lazily and converts to valid Opus audio and JPEG images. Kotonoha never uploads your vocabulary database, local subtitles, or viewing history.
+- **Nadeshiko setup**: Create an API key on [nadeshiko.co/user/developer](https://nadeshiko.co/user/developer) and export it in your shell:
+
+  ```bash
+  export NADESHIKO_API_KEY="your_key_here"
+  ```
+
+  Environment keys are never written back to `config.toml`. Cached search metadata remains usable offline (labeled `[cached offline]`).
+- **Interactive card editor (`E`)**: Edit definition, natural/literal English, and Kannada translations inline with Unicode/grapheme-safe cursor movement and bracketed paste. `Tab` switches fields, `Ctrl+S` applies, `Ctrl+R` resets the current field, and `Esc` cancels. Manual edits are never overwritten by late AI responses and skip the sense picker when mining.
+- **Precise audio trimming (`A`)**: Adjust start and end boundaries (`Left`/`Right` ±100 ms, `Shift+Left`/`Right` ±500 ms, `Tab` switches boundary, `Space` previews, `R` resets, `Enter` applies). Source videos and `.koto` bundles are never modified; downloaded sentence clips can be trimmed inside their available duration.
+- **On-demand grammar breakdown (`G`)**: Generates a structured explanation using your configured card-analysis AI provider (never episode-review Codex quota) and caches it in SQLite. Opening a cached explanation works offline. Press `R` inside the view to regenerate.
+- **Safe session undo (`Z`)**: Reverses the last 50 session actions (`Mine`, `Known`, `UnmarkKnown`, `Ignore`, `Skip`) using SQLite transactions, restoring prior vocabulary state and statistics. Undo never deletes synced Anki notes, previously existing cards for the same word, reports, or queue entries.
+- **Offline behavior**: Disabling Nadeshiko or AI never blocks local mining, example switching, editing, trimming, or local SQLite saving.
+
 ## Subtitle review
 
 When you open one or more episodes, Kotonoha checks whether each chosen episode
@@ -198,13 +215,21 @@ Fully reviewed episodes bypass the T5 cleanup model when mining.
 
 | Key | Action |
 | :--- | :--- |
-| `M` | Mine card to Anki (or local queue) |
+| `Shift+M` | Mine card to Anki (or local queue) |
 | `N` / `Space` | Skip sentence |
-| `K` | Mark word as already known |
-| `R` | Replay audio clip |
-| `B` | Report card to `~/.local/share/kotonoha/reports.jsonl` (stays on card) |
+| `K` / `U` | Mark word as known / Unmark known |
 | `I` | Ignore word or name |
-| `Q` | Quit session |
+| `Tab` / `Shift+Tab` | Cycle next / previous local example (or return from online) |
+| `S` | Search Nadeshiko online examples (on demand) |
+| `E` | Edit definition and translations (draft preserved per example) |
+| `A` | Trim audio clip boundaries |
+| `G` | Request on-demand AI grammar breakdown (cached offline) |
+| `C` / `F` | Select dictionary candidate / Edit target reading |
+| `Z` | Undo previous action (last 50 session actions; synced cards protected) |
+| `R` | Replay current audio clip |
+| `B` | Report card to `~/.local/share/kotonoha/reports.jsonl` (stays on card) |
+| `?` | Open contextual keyboard help |
+| `Q` / `Esc` | Quit session or close active modal |
 
 **Sentence Explorer (`--explore`)**
 
@@ -309,6 +334,26 @@ enable_sync = true
 connect_url = "http://127.0.0.1:8765"
 deck_name = "日本語::Mining"
 model_name = "Japanese sentences+"
+
+[mining]
+max_alternatives = 5
+
+[nadeshiko]
+enabled = true
+page_size = 20
+cache_ttl_hours = 24
+request_timeout_seconds = 10
+prefer_i1 = true
+
+[grammar]
+enabled = true
+language = "English"
+cache_enabled = true
+
+[audio_editor]
+step_ms = 100
+large_step_ms = 500
+minimum_duration_ms = 300
 ```
 
 If Kotonoha cannot determine which files belong to unsynced cards, it skips

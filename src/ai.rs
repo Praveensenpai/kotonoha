@@ -4,6 +4,7 @@ use std::time::Duration;
 
 mod agy;
 mod gemini;
+pub mod grammar;
 mod opencode;
 mod prompt;
 

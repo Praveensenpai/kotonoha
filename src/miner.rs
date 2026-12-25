@@ -1,5 +1,9 @@
+pub mod alternatives;
 pub mod context;
 pub mod quality;
+
+pub use self::alternatives::normalize_sentence_key;
+use self::alternatives::{insert_alternative_candidate, sort_candidate_groups};
 
 use self::context::{
     extract_dialogue_context, DEFAULT_MAX_CONTEXT_LINES, DEFAULT_MAX_DIALOGUE_GAP_MS,
@@ -10,6 +14,7 @@ use crate::nlp::JapaneseTokenizer;
 use crate::srt::SubtitleSentence;
 use std::collections::HashSet;
 
+#[cfg(test)]
 #[derive(Debug, Clone)]
 pub struct CandidateBuckets {
     pub sentence_i1: Vec<CandidateSentence>,
@@ -69,6 +74,7 @@ fn is_better_candidate(candidate: &CandidateSentence, existing: &CandidateSenten
     dist_cand < dist_exist
 }
 
+#[cfg(test)]
 fn insert_best_candidate(
     best: &mut std::collections::HashMap<String, CandidateSentence>,
     candidate: CandidateSentence,
@@ -92,6 +98,7 @@ fn is_clipped_ellipsis_fragment(text: &str) -> bool {
     trimmed.ends_with('…') || trimmed.ends_with("...")
 }
 
+#[cfg(test)]
 fn sort_candidates(mut candidates: Vec<CandidateSentence>) -> Vec<CandidateSentence> {
     candidates.sort_by(|a, b| {
         b.quality_score
@@ -130,17 +137,75 @@ impl MiningEngine {
             .sentence_i1
     }
 
-    fn record_candidate_line(
+    #[cfg(test)]
+    pub fn find_candidate_buckets(
+        &self,
+        sentences: &[SubtitleSentence],
+        known_words: &HashSet<String>,
+        ignored_words: &HashSet<String>,
+    ) -> CandidateBuckets {
+        let tokenized: Vec<Vec<crate::nlp::TokenInfo>> = sentences
+            .iter()
+            .map(|sub| self.tokenizer.tokenize_cue(sub).unwrap_or_default())
+            .collect();
+        Self::find_candidate_buckets_from_tokens(sentences, &tokenized, known_words, ignored_words)
+    }
+
+    pub fn find_candidate_groups_from_tokens(
+        sentences: &[SubtitleSentence],
+        tokenized: &[Vec<crate::nlp::TokenInfo>],
+        known_words: &HashSet<String>,
+        ignored_words: &HashSet<String>,
+        max_alternatives: usize,
+    ) -> (
+        Vec<crate::domain::CandidateGroup>,
+        Vec<crate::domain::CandidateGroup>,
+    ) {
+        let episode_word_freq =
+            Self::count_word_frequencies_from_tokens(tokenized, known_words, ignored_words);
+        let mut i1_groups = std::collections::HashMap::new();
+        let mut single_groups = std::collections::HashMap::new();
+
+        for (idx, (sub, tokens)) in sentences.iter().zip(tokenized.iter()).enumerate() {
+            let ctx = CandidateBuildCtx {
+                sentences,
+                idx,
+                known_words,
+                ignored_words,
+                episode_word_freq: &episode_word_freq,
+            };
+            let Some((candidate, is_sentence_i1)) = Self::build_line_candidate(sub, tokens, &ctx)
+            else {
+                continue;
+            };
+            let target_map = if is_sentence_i1 {
+                &mut i1_groups
+            } else {
+                &mut single_groups
+            };
+            insert_alternative_candidate(target_map, candidate, max_alternatives);
+        }
+
+        single_groups.retain(|word, _| !i1_groups.contains_key(word));
+        let to_sorted = |map: std::collections::HashMap<String, Vec<CandidateSentence>>| {
+            let groups = map
+                .into_values()
+                .filter_map(crate::domain::CandidateGroup::from_local_examples)
+                .collect();
+            sort_candidate_groups(groups)
+        };
+        (to_sorted(i1_groups), to_sorted(single_groups))
+    }
+
+    fn build_line_candidate(
         sub: &SubtitleSentence,
         tokens: &[crate::nlp::TokenInfo],
         ctx: &CandidateBuildCtx<'_>,
-        best_i1: &mut std::collections::HashMap<String, CandidateSentence>,
-        best_single: &mut std::collections::HashMap<String, CandidateSentence>,
-    ) {
+    ) -> Option<(CandidateSentence, bool)> {
         let (unknown_words, known_context, ignored_context, readings) =
             Self::classify_tokens(tokens, ctx.known_words, ctx.ignored_words);
         if unknown_words.len() != 1 {
-            return;
+            return None;
         }
         let target_word = unknown_words[0].clone();
         let target_surface = crate::nlp::find_surface_for_lemma(tokens, &target_word)
@@ -157,6 +222,13 @@ impl MiningEngine {
             DEFAULT_MAX_DIALOGUE_GAP_MS,
         );
         let has_context = !known_context.is_empty();
+        let is_sentence_i1 = if has_context && sub.text.chars().count() >= 4 {
+            true
+        } else if !has_context && !is_clipped_ellipsis_fragment(&sub.text) {
+            false
+        } else {
+            return None;
+        };
         let candidate = CandidateSentence {
             sentence: sub.clone(),
             episode_freq: ctx
@@ -180,27 +252,10 @@ impl MiningEngine {
             before_context,
             after_context,
         };
-        if has_context && sub.text.chars().count() >= 4 {
-            insert_best_candidate(best_i1, candidate);
-        } else if !has_context && !is_clipped_ellipsis_fragment(&sub.text) {
-            insert_best_candidate(best_single, candidate);
-        }
+        Some((candidate, is_sentence_i1))
     }
 
     #[cfg(test)]
-    pub fn find_candidate_buckets(
-        &self,
-        sentences: &[SubtitleSentence],
-        known_words: &HashSet<String>,
-        ignored_words: &HashSet<String>,
-    ) -> CandidateBuckets {
-        let tokenized: Vec<Vec<crate::nlp::TokenInfo>> = sentences
-            .iter()
-            .map(|sub| self.tokenizer.tokenize_cue(sub).unwrap_or_default())
-            .collect();
-        Self::find_candidate_buckets_from_tokens(sentences, &tokenized, known_words, ignored_words)
-    }
-
     pub fn find_candidate_buckets_from_tokens(
         sentences: &[SubtitleSentence],
         tokenized: &[Vec<crate::nlp::TokenInfo>],
@@ -220,7 +275,15 @@ impl MiningEngine {
                 ignored_words,
                 episode_word_freq: &episode_word_freq,
             };
-            Self::record_candidate_line(sub, tokens, &ctx, &mut best_i1, &mut best_single);
+            if let Some((candidate, is_sentence_i1)) = Self::build_line_candidate(sub, tokens, &ctx)
+            {
+                let target_map = if is_sentence_i1 {
+                    &mut best_i1
+                } else {
+                    &mut best_single
+                };
+                insert_best_candidate(target_map, candidate);
+            }
         }
 
         best_single.retain(|word, _| !best_i1.contains_key(word));
@@ -355,6 +418,8 @@ pub struct BuildCandidateParams<'a> {
     pub series_title: Option<String>,
 }
 
+#[cfg(test)]
+mod alternatives_tests;
 #[cfg(test)]
 mod bucket_tests;
 #[cfg(test)]

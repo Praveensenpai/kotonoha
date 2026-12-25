@@ -4,7 +4,12 @@ use std::process::{Command, Stdio};
 
 pub mod cache;
 pub mod title;
+pub mod trim;
 pub use title::extract_clean_show_context;
+pub use trim::{
+    clean_abandoned_temp_media, extract_audio_exact, inspect_media_duration_ms,
+    normalize_audio_to_opus, normalize_image_to_jpeg,
+};
 
 pub struct MediaExtractor;
 
