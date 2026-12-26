@@ -33,10 +33,10 @@ fn default_enable_agy() -> bool {
     true
 }
 fn default_agy_model() -> String {
-    std::env::var("AGY_MODEL").unwrap_or_else(|_| "gemini-helium-high".to_string())
+    std::env::var("AGY_MODEL").unwrap_or_else(|_| "gemini-helium-medium".to_string())
 }
 fn default_agy_effort() -> String {
-    std::env::var("AGY_EFFORT").unwrap_or_else(|_| "high".to_string())
+    std::env::var("AGY_EFFORT").unwrap_or_else(|_| "medium".to_string())
 }
 fn default_enable_opencode() -> bool {
     true

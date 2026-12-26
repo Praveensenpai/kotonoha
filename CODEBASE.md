@@ -1227,7 +1227,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn start (provider : Provider , parallelism : usize) -> Result < Self >
   ```
 
-### `src/preparation/schedule_tests.rs` (Role: general, Lines: 325)
+### `src/preparation/schedule_tests.rs` (Role: general, Lines: 326)
 - **Responsibility**: Core general logic in src/preparation/schedule_tests.rs
 - **Imports**: use super :: runner :: Runner , use super :: schedule :: { acquire_lock , read_cost , Budget , Quota , Schedule , COST_FILE , INITIAL_COST , RESERVE , } , use super :: { cache , progress , Episode , InvalidBatch , Progress , Provider } , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use anyhow :: { anyhow , Result } , use serde_json :: json , use std :: collections :: VecDeque , use std :: path :: Path , use std :: sync :: { atomic :: { AtomicUsize , Ordering } , Arc , Mutex , } , use std :: time :: Duration 
 

@@ -210,7 +210,7 @@ fn test_wait_key_classification() {
 fn test_build_cache_model_order_includes_agy_opencode_and_gemini() {
     let cfg = crate::config::AiSettings {
         enable_agy: true,
-        agy_model: "gemini-helium-high".to_string(),
+        agy_model: "gemini-helium-medium".to_string(),
         enable_opencode: true,
         opencode_model: "opencode/deepseek-v4.1-flash-free".to_string(),
         gemini_model: "gemini-3.5-flash-lite".to_string(),
@@ -222,7 +222,7 @@ fn test_build_cache_model_order_includes_agy_opencode_and_gemini() {
     assert_eq!(
         order,
         vec![
-            "AGY (gemini-helium-high)",
+            "AGY (gemini-helium-medium)",
             "OpenCode (opencode/deepseek-v4.1-flash-free)",
             "gemini-3.5-flash-lite",
             "gemini-3.8-flash",

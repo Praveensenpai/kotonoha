@@ -322,8 +322,8 @@ bundle_storage = "colocated"
 [ai]
 enable_ai = true
 enable_agy = true
-agy_model = "gemini-helium-high"
-agy_effort = "high"
+agy_model = "gemini-helium-medium"
+agy_effort = "medium"
 enable_opencode = true
 opencode_model = "opencode/deepseek-v4.1-flash-free"
 gemini_api_key = "AIzaSy..."

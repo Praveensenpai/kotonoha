@@ -22,7 +22,7 @@ fn home_hub_renders_status_pills_and_small_fallback() {
     let stats = HomeStats {
         version: "0.6.0".to_string(),
         anki_connected: false,
-        ai_label: "AGY gemini-helium-high".to_string(),
+        ai_label: "AGY gemini-helium-medium".to_string(),
         queue_count: 2,
         unsynced_count: 3,
         known_count: 1500,
