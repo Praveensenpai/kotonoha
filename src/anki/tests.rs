@@ -159,3 +159,20 @@ fn test_validate_model_fields_checks_required_fields() {
         .to_string()
         .contains("invalid fields for note type: My Model"));
 }
+
+#[test]
+fn test_add_note_params_enables_allow_duplicate() {
+    let fields = serde_json::json!({
+        "SentKanji": "本日は私たちの卒業式のために",
+        "VocabKanji": "集まる"
+    });
+    let params = add_note_params("日本語::Mining", "Japanese sentences+", fields.clone());
+    assert_eq!(params["note"]["deckName"], "日本語::Mining");
+    assert_eq!(params["note"]["modelName"], "Japanese sentences+");
+    assert_eq!(params["note"]["fields"], fields);
+    assert_eq!(params["note"]["options"]["allowDuplicate"], true);
+    assert_eq!(
+        params["note"]["tags"],
+        serde_json::json!(["jp1k", "kotonoha", "mined"])
+    );
+}

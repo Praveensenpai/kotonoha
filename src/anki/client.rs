@@ -32,6 +32,24 @@ pub async fn anki_connected(client: &reqwest::Client, url: &str) -> bool {
         .is_ok_and(|json| is_valid_anki_version_response(&json))
 }
 
+pub(super) fn add_note_params(
+    deck_name: &str,
+    model_name: &str,
+    fields: serde_json::Value,
+) -> serde_json::Value {
+    // Allow duplicate first field (SentKanji) because distinct target words can
+    // share the same sentence; find_existing_anki_note guards exact (sentence, word) pairs.
+    serde_json::json!({
+        "note": {
+            "deckName": deck_name,
+            "modelName": model_name,
+            "fields": fields,
+            "options": { "allowDuplicate": true },
+            "tags": ["jp1k", "kotonoha", "mined"]
+        }
+    })
+}
+
 pub async fn anki_request(
     client: &reqwest::Client,
     url: &str,

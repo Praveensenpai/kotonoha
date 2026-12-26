@@ -118,7 +118,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn build_model_rotation (primary : & str , fallbacks : & [String]) -> Vec < String >
   ```
 
-### `src/anki/client.rs` (Role: cli, Lines: 156)
+### `src/anki/client.rs` (Role: cli, Lines: 174)
 - **Responsibility**: Core cli logic in src/anki/client.rs
 - **Imports**: use anyhow :: Result , use base64 :: engine :: general_purpose :: STANDARD as BASE64 , use base64 :: Engine , use std :: path :: Path , use super :: formatter :: anki_search_text 
 - **Public Functions & Signatures**:
@@ -144,15 +144,15 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn format_sentence_translation_for_anki (natural : Option < & str > , literal : Option < & str > ,) -> String
   ```
 
-### `src/anki/sync.rs` (Role: general, Lines: 394)
+### `src/anki/sync.rs` (Role: general, Lines: 393)
 - **Responsibility**: Core general logic in src/anki/sync.rs
-- **Imports**: use std :: time :: Duration , use anyhow :: Result , use indicatif :: { ProgressBar , ProgressStyle } , use crate :: config :: AppConfig , use crate :: db :: { Database , MinedCard } , use crate :: nlp :: JapaneseTokenizer , use super :: client :: { anki_connected , anki_request , find_existing_anki_note , upload_anki_media } , use super :: formatter :: { format_definition_for_anki , format_sentence_translation_for_anki , pitch_pattern , sentence_with_furigana , } 
+- **Imports**: use std :: time :: Duration , use anyhow :: Result , use indicatif :: { ProgressBar , ProgressStyle } , use crate :: config :: AppConfig , use crate :: db :: { Database , MinedCard } , use crate :: nlp :: JapaneseTokenizer , use super :: client :: { add_note_params , anki_connected , anki_request , find_existing_anki_note , upload_anki_media , } , use super :: formatter :: { format_definition_for_anki , format_sentence_translation_for_anki , pitch_pattern , sentence_with_furigana , } 
 - **Public Functions & Signatures**:
   ```rust
   async fn sync_to_anki (cfg : & AppConfig , db : & Database) -> Result < () >
   ```
 
-### `src/anki/tests.rs` (Role: general, Lines: 161)
+### `src/anki/tests.rs` (Role: general, Lines: 178)
 - **Responsibility**: Core general logic in src/anki/tests.rs
 - **Imports**: use super :: client :: * , use super :: formatter :: * , use super :: sync :: { validate_model_fields , SyncOutcome , SyncStats } 
 

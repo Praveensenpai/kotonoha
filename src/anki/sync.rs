@@ -7,7 +7,9 @@ use crate::config::AppConfig;
 use crate::db::{Database, MinedCard};
 use crate::nlp::JapaneseTokenizer;
 
-use super::client::{anki_connected, anki_request, find_existing_anki_note, upload_anki_media};
+use super::client::{
+    add_note_params, anki_connected, anki_request, find_existing_anki_note, upload_anki_media,
+};
 use super::formatter::{
     format_definition_for_anki, format_sentence_translation_for_anki, pitch_pattern,
     sentence_with_furigana,
@@ -292,14 +294,11 @@ async fn add_anki_note(runtime: &SyncRuntime<'_>, card: &MinedCard, sent_eng: &s
         runtime.client,
         &runtime.cfg.anki.connect_url,
         "addNote",
-        serde_json::json!({
-            "note": {
-                "deckName": runtime.cfg.anki.deck_name,
-                "modelName": runtime.cfg.anki.model_name,
-                "fields": fields,
-                "tags": ["jp1k", "kotonoha", "mined"]
-            }
-        }),
+        add_note_params(
+            &runtime.cfg.anki.deck_name,
+            &runtime.cfg.anki.model_name,
+            fields,
+        ),
     )
     .await;
     match result {
