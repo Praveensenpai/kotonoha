@@ -16,6 +16,57 @@ pub(super) struct PreparedMedia {
     pub(super) newly_created: Vec<PathBuf>,
 }
 
+async fn run_audio_extract(src: &Path, dst: &Path, start_ms: u64, end_ms: u64) -> bool {
+    let (src, dst) = (src.to_path_buf(), dst.to_path_buf());
+    tokio::task::spawn_blocking(move || extract_audio_exact(&src, start_ms, end_ms, &dst))
+        .await
+        .is_ok_and(|r| r.is_ok())
+}
+
+async fn ensure_online_preview_audio(
+    example: &SentenceExample,
+    draft: &mut CardDraft,
+    cfg: &AppConfig,
+    http_client: &Arc<reqwest::Client>,
+    base_stem: &str,
+    audio_path: PathBuf,
+) -> Option<PathBuf> {
+    let base_clip = cfg.media_dir.join(format!("{base_stem}.opus"));
+    if !base_clip.exists() {
+        let url = example.audio_url.as_deref()?;
+        let timeout = std::time::Duration::from_secs(cfg.nadeshiko.effective_timeout_secs());
+        fetch_and_normalize_audio(http_client, url, &base_clip, timeout)
+            .await
+            .ok()?;
+    }
+    if draft.audio_bounds.media_duration_ms.is_none() {
+        if let Some(dur) = inspect_media_duration_ms(&base_clip) {
+            draft.audio_bounds.set_media_duration(dur);
+        }
+    }
+    if draft.audio_bounds.is_custom() && !audio_path.exists() {
+        let ok = run_audio_extract(
+            &base_clip,
+            &audio_path,
+            draft.audio_bounds.start_ms,
+            draft.audio_bounds.end_ms,
+        )
+        .await;
+        if !ok {
+            return None;
+        }
+        draft.resolved_audio_path = Some(audio_path.clone());
+        return Some(audio_path);
+    }
+    let chosen = if draft.audio_bounds.is_custom() && audio_path.exists() {
+        audio_path
+    } else {
+        base_clip
+    };
+    draft.resolved_audio_path = Some(chosen.clone());
+    Some(chosen)
+}
+
 pub(super) async fn ensure_example_preview_audio(
     example: &SentenceExample,
     draft: &mut CardDraft,
@@ -25,78 +76,64 @@ pub(super) async fn ensure_example_preview_audio(
     let base_stem = example.identity.media_stem();
     let effective_stem = draft.audio_bounds.media_stem(&base_stem);
     let audio_path = cfg.media_dir.join(format!("{effective_stem}.opus"));
-
     if example.is_online() {
-        let base_clip = cfg.media_dir.join(format!("{base_stem}.opus"));
-        if !base_clip.exists() {
-            let url = example.audio_url.as_deref()?;
-            let timeout = std::time::Duration::from_secs(cfg.nadeshiko.effective_timeout_secs());
-            if fetch_and_normalize_audio(http_client, url, &base_clip, timeout)
-                .await
-                .is_err()
-            {
-                return None;
-            }
-        }
-        if draft.audio_bounds.media_duration_ms.is_none() {
-            if let Some(dur) = inspect_media_duration_ms(&base_clip) {
-                draft.audio_bounds.set_media_duration(dur);
-            }
-        }
-        if draft.audio_bounds.is_custom() && !audio_path.exists() {
-            let src = base_clip.clone();
-            let dst = audio_path.clone();
-            let (s, e) = (draft.audio_bounds.start_ms, draft.audio_bounds.end_ms);
-            let res = tokio::task::spawn_blocking(move || extract_audio_exact(&src, s, e, &dst))
-                .await
-                .ok()?;
-            if res.is_err() {
-                return None;
-            }
-            draft.resolved_audio_path = Some(audio_path.clone());
-            return Some(audio_path);
-        }
-        let chosen = if draft.audio_bounds.is_custom() && audio_path.exists() {
-            audio_path
-        } else {
-            base_clip
-        };
-        draft.resolved_audio_path = Some(chosen.clone());
-        return Some(chosen);
+        return ensure_online_preview_audio(
+            example,
+            draft,
+            cfg,
+            http_client,
+            &base_stem,
+            audio_path,
+        )
+        .await;
     }
-
     let video_path = example.local_video_path.as_ref()?;
-    if draft.audio_bounds.is_custom() {
-        if !audio_path.exists() {
-            let src = video_path.clone();
-            let dst = audio_path.clone();
-            let (s, e) = (draft.audio_bounds.start_ms, draft.audio_bounds.end_ms);
-            let ok = tokio::task::spawn_blocking(move || extract_audio_exact(&src, s, e, &dst))
-                .await
-                .is_ok_and(|r| r.is_ok());
-            if !ok {
-                return None;
-            }
-        }
-    } else {
-        let src = video_path.clone();
-        let dst = audio_path.clone();
-        let (s, e) = (draft.audio_bounds.start_ms, draft.audio_bounds.end_ms);
-        let ok = tokio::task::spawn_blocking(move || {
-            if !dst.exists() {
-                extract_audio_exact(&src, s, e, &dst)
-            } else {
-                Ok(())
-            }
-        })
+    if !audio_path.exists()
+        && !run_audio_extract(
+            video_path,
+            &audio_path,
+            draft.audio_bounds.start_ms,
+            draft.audio_bounds.end_ms,
+        )
         .await
-        .is_ok_and(|r| r.is_ok());
-        if !ok {
-            return None;
-        }
+    {
+        return None;
     }
     draft.resolved_audio_path = Some(audio_path.clone());
     Some(audio_path)
+}
+
+async fn resolve_mine_image(
+    example: &SentenceExample,
+    cfg: &AppConfig,
+    http_client: &Arc<reqwest::Client>,
+    expected_image: &Path,
+) -> Option<PathBuf> {
+    if example.is_online() {
+        if expected_image.exists() {
+            return Some(expected_image.to_path_buf());
+        }
+        let url = example.image_url.as_deref()?;
+        let timeout = std::time::Duration::from_secs(cfg.nadeshiko.effective_timeout_secs());
+        return fetch_and_normalize_image(http_client, url, expected_image, timeout)
+            .await
+            .ok();
+    }
+    let video_path = example.local_video_path.as_ref()?.clone();
+    let mid_ms = example.start_ms + example.end_ms.saturating_sub(example.start_ms) / 2;
+    let shot_dst = expected_image.to_path_buf();
+    let cue_index = example.cue_index;
+    let ok = tokio::task::spawn_blocking(move || {
+        MediaExtractor::extract_screenshot_with_index(
+            &video_path,
+            mid_ms,
+            Some(cue_index),
+            &shot_dst,
+        )
+    })
+    .await
+    .is_ok_and(|r| r.is_ok());
+    ok.then(|| expected_image.to_path_buf())
 }
 
 pub(super) async fn prepare_media_for_mine(
@@ -107,47 +144,16 @@ pub(super) async fn prepare_media_for_mine(
 ) -> Result<Option<PreparedMedia>> {
     let base_stem = example.identity.media_stem();
     let audio_stem = draft.audio_bounds.media_stem(&base_stem);
-    let expected_audio = cfg.media_dir.join(format!("{audio_stem}.opus"));
+    let audio_existed = cfg.media_dir.join(format!("{audio_stem}.opus")).exists();
     let expected_image = cfg.media_dir.join(format!("{base_stem}.jpg"));
-    let audio_existed = expected_audio.exists();
     let image_existed = expected_image.exists();
 
     let audio_path = ensure_example_preview_audio(example, draft, cfg, http_client).await;
-    let image_path = if example.is_online() {
-        if expected_image.exists() {
-            Some(expected_image.clone())
-        } else if let Some(ref url) = example.image_url {
-            let timeout = std::time::Duration::from_secs(cfg.nadeshiko.effective_timeout_secs());
-            fetch_and_normalize_image(http_client, url, &expected_image, timeout)
-                .await
-                .ok()
-        } else {
-            None
-        }
-    } else if let Some(ref video_path) = example.local_video_path {
-        let mid_ms = example.start_ms + example.end_ms.saturating_sub(example.start_ms) / 2;
-        let shot_src = video_path.clone();
-        let shot_dst = expected_image.clone();
-        let cue_index = example.cue_index;
-        let ok = tokio::task::spawn_blocking(move || {
-            MediaExtractor::extract_screenshot_with_index(
-                &shot_src,
-                mid_ms,
-                Some(cue_index),
-                &shot_dst,
-            )
-        })
-        .await
-        .is_ok_and(|r| r.is_ok());
-        ok.then_some(expected_image.clone())
-    } else {
-        None
-    };
+    let image_path = resolve_mine_image(example, cfg, http_client, &expected_image).await;
 
-    if example.is_online()
-        && ((example.audio_url.is_some() && audio_path.is_none())
-            || (example.image_url.is_some() && image_path.is_none()))
-    {
+    let missing_online_audio = example.audio_url.is_some() && audio_path.is_none();
+    let missing_online_image = example.image_url.is_some() && image_path.is_none();
+    if example.is_online() && (missing_online_audio || missing_online_image) {
         return Ok(None);
     }
 

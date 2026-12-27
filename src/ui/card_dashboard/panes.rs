@@ -1,12 +1,13 @@
 use ratatui::{
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph, Wrap},
     Frame,
 };
 
-use super::render::{DashboardRenderContext, ExampleViewMeta};
+pub use super::footer::render_footer_toolbar;
+use super::render::DashboardRenderContext;
 use super::theme::Theme;
 use super::ReportStatus;
 use crate::miner::CandidateSentence;
@@ -43,43 +44,17 @@ fn density_tier_label(tier: usize) -> &'static str {
     }
 }
 
-fn build_sentence_meta_spans(ctx: &DashboardRenderContext<'_>) -> Vec<Span<'static>> {
-    let bold = Modifier::BOLD;
+fn push_meta_status_spans(spans: &mut Vec<Span<'static>>, ctx: &DashboardRenderContext<'_>) {
     let ex = ctx.example_meta;
-    let mut spans = vec![
-        Span::styled(
-            format!(" {:.2} ", ctx.cand.quality_score),
-            Style::default().fg(Theme::YELLOW).add_modifier(bold),
-        ),
-        Span::styled(
-            format!(
-                "[{}] ",
-                if ex.difficulty_label.is_empty() {
-                    "i+1"
-                } else {
-                    &ex.difficulty_label
-                }
-            ),
-            Style::default().fg(Theme::GREEN),
-        ),
-        Span::styled(
-            format!("[Ctx: {}] ", density_tier_label(ctx.cand.density_tier)),
-            Style::default().fg(Theme::CYAN),
-        ),
-        Span::styled(
-            format!("[{}] ", format_timestamp(ctx.cand.sentence.start_ms)),
-            Style::default().fg(Theme::SUBTEXT),
-        ),
-    ];
-
     if !ex.source_label.is_empty() {
+        let color = if ex.is_online {
+            Theme::LAVENDER
+        } else {
+            Theme::SUBTEXT
+        };
         spans.push(Span::styled(
             format!("[{}] ", ex.source_label),
-            Style::default().fg(if ex.is_online {
-                Theme::LAVENDER
-            } else {
-                Theme::SUBTEXT
-            }),
+            Style::default().fg(color),
         ));
     }
     if ex.from_stale_cache {
@@ -90,7 +65,7 @@ fn build_sentence_meta_spans(ctx: &DashboardRenderContext<'_>) -> Vec<Span<'stat
     }
     if let Some(ref actor) = ctx.cand.sentence.actor {
         spans.push(Span::styled(
-            format!("Speaker: {} ", actor),
+            format!("Speaker: {actor} "),
             Style::default().fg(Theme::LAVENDER),
         ));
     }
@@ -113,7 +88,32 @@ fn build_sentence_meta_spans(ctx: &DashboardRenderContext<'_>) -> Vec<Span<'stat
             Style::default().fg(color).add_modifier(Modifier::BOLD),
         ));
     }
+}
 
+fn build_sentence_meta_spans(ctx: &DashboardRenderContext<'_>) -> Vec<Span<'static>> {
+    let diff = if ctx.example_meta.difficulty_label.is_empty() {
+        "i+1"
+    } else {
+        &ctx.example_meta.difficulty_label
+    };
+    let mut spans = vec![
+        Span::styled(
+            format!(" {:.2} ", ctx.cand.quality_score),
+            Style::default()
+                .fg(Theme::YELLOW)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(format!("[{diff}] "), Style::default().fg(Theme::GREEN)),
+        Span::styled(
+            format!("[Ctx: {}] ", density_tier_label(ctx.cand.density_tier)),
+            Style::default().fg(Theme::CYAN),
+        ),
+        Span::styled(
+            format!("[{}] ", format_timestamp(ctx.cand.sentence.start_ms)),
+            Style::default().fg(Theme::SUBTEXT),
+        ),
+    ];
+    push_meta_status_spans(&mut spans, ctx);
     spans
 }
 
@@ -366,63 +366,6 @@ fn render_dict_pane(f: &mut Frame<'_>, area: Rect, ctx: &DashboardRenderContext<
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Theme::BORDER))
             .style(Style::default().bg(Theme::CARD_BG)),
-    );
-    f.render_widget(p, area);
-}
-
-const COMPACT_TOOLBAR: &[(&str, &str, ratatui::style::Color)] = &[
-    ("M ", "Mine  ", Theme::GREEN),
-    ("N ", "Skip  ", Theme::YELLOW),
-    ("Tab ", "Ex  ", Theme::CYAN),
-    ("S ", "Online  ", Theme::LAVENDER),
-    ("E ", "Edit  ", Theme::PINK),
-    ("Z ", "Undo  ", Theme::YELLOW),
-    ("? ", "Help  ", Theme::CYAN),
-    ("Q ", "Quit", Theme::SUBTEXT),
-];
-
-const FULL_TOOLBAR: &[(&str, &str, ratatui::style::Color)] = &[
-    ("[Shift+M] ", "Mine ", Theme::GREEN),
-    ("[N] ", "Skip ", Theme::YELLOW),
-    ("[Tab] ", "Ex ", Theme::CYAN),
-    ("[S] ", "Online ", Theme::LAVENDER),
-    ("[E] ", "Edit ", Theme::PINK),
-    ("[A] ", "Audio ", Theme::PINK),
-    ("[G] ", "Grammar ", Theme::LAVENDER),
-    ("[Z] ", "Undo ", Theme::YELLOW),
-    ("[?] ", "Help ", Theme::CYAN),
-    ("[Q] ", "Quit", Theme::SUBTEXT),
-];
-
-pub fn render_footer_toolbar(f: &mut Frame<'_>, area: Rect, meta: &ExampleViewMeta) {
-    let status_line = if let Some(ref notice) = meta.status_notice {
-        Line::styled(format!(" {notice}"), Style::default().fg(Theme::YELLOW))
-    } else if meta.at_session_end {
-        Line::styled(
-            " Session complete. Press Z to undo the last action, or Enter/Q to finish & sync.",
-            Style::default().fg(Theme::GREEN),
-        )
-    } else {
-        Line::from("")
-    };
-    let items = if area.width < 108 {
-        COMPACT_TOOLBAR
-    } else {
-        FULL_TOOLBAR
-    };
-    let mut spans = Vec::with_capacity(items.len() * 2);
-    for &(key, label, color) in items {
-        spans.push(Span::styled(
-            key,
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        ));
-        spans.push(Span::styled(label, Style::default().fg(Theme::TEXT)));
-    }
-    let lines = vec![status_line, Line::from(spans)];
-    let p = Paragraph::new(lines).alignment(Alignment::Center).block(
-        Block::default()
-            .borders(Borders::TOP)
-            .border_style(Style::default().fg(Theme::BORDER)),
     );
     f.render_widget(p, area);
 }

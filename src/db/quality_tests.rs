@@ -54,6 +54,34 @@ async fn migrates_synthetic_v2_database_preserving_existing_records() -> Result<
     Ok(())
 }
 
+fn sample_card_params<'a>(
+    sentence: &'a str,
+    english_natural: Option<&'a str>,
+) -> SaveMinedCardParams<'a> {
+    SaveMinedCardParams {
+        sentence,
+        target_word: "諦める",
+        reading: "あきらめる",
+        pitch_accent: "4",
+        definition: "give up",
+        audio_path: None,
+        image_path: None,
+        english_natural,
+        english_literal: None,
+        kannada_natural: None,
+        kannada_literal: None,
+    }
+}
+
+fn sample_source_meta() -> CardSourceMeta<'static> {
+    CardSourceMeta {
+        source_provider: Some("nadeshiko"),
+        source_id: Some("nadeshiko:seg1"),
+        notes: Some("Source: Nadeshiko · Show · Episode 01"),
+        ..CardSourceMeta::default()
+    }
+}
+
 #[tokio::test]
 async fn undo_mined_card_restores_prior_word_and_protects_synced_or_other_cards() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -61,29 +89,13 @@ async fn undo_mined_card_restores_prior_word_and_protects_synced_or_other_cards(
     db.add_known_words_with_source(&["諦める".to_string()], "known")
         .await?;
     let first_snap = db.get_known_word_snapshot("諦める").await?.expect("snap");
-
-    // Existing card sharing the same target word.
     let (card1, _) = db
         .save_mined_card_with_meta(
-            SaveMinedCardParams {
-                sentence: "古い例文。",
-                target_word: "諦める",
-                reading: "あきらめる",
-                pitch_accent: "4",
-                definition: "give up",
-                audio_path: None,
-                image_path: None,
-                english_natural: None,
-                english_literal: None,
-                kannada_natural: None,
-                kannada_literal: None,
-            },
+            sample_card_params("古い例文。", None),
             CardSourceMeta::default(),
         )
         .await?;
     db.mark_mined_card_synced(card1, 9001).await?;
-
-    // Refuses undo for synced card.
     assert!(db
         .undo_mined_card(UndoMinedCardRequest {
             card_id: card1,
@@ -94,33 +106,13 @@ async fn undo_mined_card_restores_prior_word_and_protects_synced_or_other_cards(
         .await
         .is_err());
 
-    // Newly mined unsynced card for the same target word.
     let (card2, prev) = db
         .save_mined_card_with_meta(
-            SaveMinedCardParams {
-                sentence: "新しい例文。",
-                target_word: "諦める",
-                reading: "あきらめる",
-                pitch_accent: "4",
-                definition: "give up",
-                audio_path: None,
-                image_path: None,
-                english_natural: Some("New sentence."),
-                english_literal: None,
-                kannada_natural: None,
-                kannada_literal: None,
-            },
-            CardSourceMeta {
-                source_provider: Some("nadeshiko"),
-                source_id: Some("nadeshiko:seg1"),
-                notes: Some("Source: Nadeshiko · Show · Episode 01"),
-                ..CardSourceMeta::default()
-            },
+            sample_card_params("新しい例文。", Some("New sentence.")),
+            sample_source_meta(),
         )
         .await?;
     let prev_snap = prev.map(|(source, added_at)| WordSnapshot { source, added_at });
-
-    // Refuses undo when sentence was modified externally.
     assert!(db
         .undo_mined_card(UndoMinedCardRequest {
             card_id: card2,
@@ -131,7 +123,6 @@ async fn undo_mined_card_restores_prior_word_and_protects_synced_or_other_cards(
         .await
         .is_err());
 
-    // Exact undo deletes only card2, preserves card1, and restores prior source.
     db.undo_mined_card(UndoMinedCardRequest {
         card_id: card2,
         target_word: "諦める",
@@ -146,6 +137,5 @@ async fn undo_mined_card_restores_prior_word_and_protects_synced_or_other_cards(
         .await?
         .expect("restored");
     assert_eq!(restored.source, "mined");
-    db.close().await?;
-    Ok(())
+    db.close().await
 }

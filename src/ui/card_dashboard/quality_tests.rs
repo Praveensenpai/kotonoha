@@ -134,6 +134,73 @@ fn audio_editor_and_grammar_and_online_controls() {
     ));
 }
 
+fn render_all_views_once(
+    w: u16,
+    h: u16,
+    cand: &CandidateSentence,
+    ctx: &DashboardRenderContext<'_>,
+) {
+    let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("terminal");
+    terminal
+        .draw(|f| render_dashboard(f, ctx))
+        .expect("draw dashboard");
+    let base = DraftEditableFields {
+        definition: "give up".to_string(),
+        ..DraftEditableFields::default()
+    };
+    let ed = CardEditorState::new(base.clone(), base);
+    terminal
+        .draw(|f| render_card_editor(f, f.area(), "諦める", &cand.sentence.text, &ed))
+        .expect("draw editor");
+    let ae = AudioEditorState::new(
+        AudioBoundaries::for_local_cue(1000, 3000, 0.25),
+        &AudioEditorSettings::default(),
+    );
+    terminal
+        .draw(|f| render_audio_editor(f, f.area(), "諦める", &cand.sentence.text, &ae))
+        .expect("draw audio");
+    let ob = OnlineBrowserState::new(
+        "諦める".to_string(),
+        "あきらめる".to_string(),
+        "諦める".to_string(),
+    );
+    terminal
+        .draw(|f| render_online_browser(f, f.area(), &ob))
+        .expect("draw online");
+    let mut gv = GrammarViewState::loading(cand.sentence.text.clone(), "諦める".to_string(), false);
+    gv.loading = false;
+    gv.explanation = Some(sample_grammar());
+    terminal
+        .draw(|f| render_grammar_view(f, f.area(), &gv))
+        .expect("draw grammar");
+    terminal
+        .draw(|f| render_help_modal(f, f.area(), "Dashboard"))
+        .expect("draw help");
+}
+
+fn sample_grammar() -> GrammarBreakdown {
+    GrammarBreakdown {
+        natural_translation: "It's still too early to give up.".to_string(),
+        literal_translation: "As for giving up, it is still early.".to_string(),
+        breakdown: vec![GrammarToken {
+            surface: "まだ".to_string(),
+            reading: "まだ".to_string(),
+            meaning: "still".to_string(),
+            role: "adverb".to_string(),
+        }],
+        patterns: vec![GrammarPattern {
+            pattern: "には早い".to_string(),
+            meaning: "too early to".to_string(),
+            explanation: "evaluates timing".to_string(),
+            jlpt: None,
+        }],
+        conjugations: Vec::new(),
+        nuance: "Encouraging.".to_string(),
+        register: "casual".to_string(),
+        uncertainties: Vec::new(),
+    }
+}
+
 #[test]
 fn responsive_rendering_across_all_terminal_sizes_never_panics() {
     let cand = sample_cand();
@@ -182,61 +249,6 @@ fn responsive_rendering_across_all_terminal_sizes_never_panics() {
         (60, 14),
         (45, 10),
     ] {
-        let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("terminal");
-        terminal
-            .draw(|f| render_dashboard(f, &ctx))
-            .expect("draw dashboard");
-        let base = DraftEditableFields {
-            definition: "give up".to_string(),
-            ..DraftEditableFields::default()
-        };
-        let ed = CardEditorState::new(base.clone(), base);
-        terminal
-            .draw(|f| render_card_editor(f, f.area(), "諦める", &cand.sentence.text, &ed))
-            .expect("draw editor");
-        let ae = AudioEditorState::new(
-            AudioBoundaries::for_local_cue(1000, 3000, 0.25),
-            &AudioEditorSettings::default(),
-        );
-        terminal
-            .draw(|f| render_audio_editor(f, f.area(), "諦める", &cand.sentence.text, &ae))
-            .expect("draw audio");
-        let ob = OnlineBrowserState::new(
-            "諦める".to_string(),
-            "あきらめる".to_string(),
-            "諦める".to_string(),
-        );
-        terminal
-            .draw(|f| render_online_browser(f, f.area(), &ob))
-            .expect("draw online");
-        let mut gv =
-            GrammarViewState::loading(cand.sentence.text.clone(), "諦める".to_string(), false);
-        gv.loading = false;
-        gv.explanation = Some(GrammarBreakdown {
-            natural_translation: "It's still too early to give up.".to_string(),
-            literal_translation: "As for giving up, it is still early.".to_string(),
-            breakdown: vec![GrammarToken {
-                surface: "まだ".to_string(),
-                reading: "まだ".to_string(),
-                meaning: "still".to_string(),
-                role: "adverb".to_string(),
-            }],
-            patterns: vec![GrammarPattern {
-                pattern: "には早い".to_string(),
-                meaning: "too early to".to_string(),
-                explanation: "evaluates timing".to_string(),
-                jlpt: None,
-            }],
-            conjugations: Vec::new(),
-            nuance: "Encouraging.".to_string(),
-            register: "casual".to_string(),
-            uncertainties: Vec::new(),
-        });
-        terminal
-            .draw(|f| render_grammar_view(f, f.area(), &gv))
-            .expect("draw grammar");
-        terminal
-            .draw(|f| render_help_modal(f, f.area(), "Dashboard"))
-            .expect("draw help");
+        render_all_views_once(w, h, &cand, &ctx);
     }
 }

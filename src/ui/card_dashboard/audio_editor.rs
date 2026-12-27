@@ -159,86 +159,37 @@ fn build_timeline_bar(bounds: &AudioBoundaries, width: usize) -> String {
     out
 }
 
-pub fn render_audio_editor(
-    f: &mut Frame<'_>,
-    area: Rect,
-    target_word: &str,
-    sentence: &str,
-    state: &AudioEditorState,
-) {
-    let height = area.height.saturating_sub(2).clamp(12, 18);
-    let popup = centered_rect(area, 80, 82, height);
-    f.render_widget(Clear, popup);
-
-    let block = Block::default()
-        .title(format!(" Audio editor · {target_word} "))
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Theme::BORDER_FOCUSED))
-        .style(Style::default().bg(Theme::CARD_BG));
-    let inner = block.inner(popup);
-    f.render_widget(block, popup);
-
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(2),
-            Constraint::Length(3),
-            Constraint::Length(2),
-            Constraint::Length(3),
-            Constraint::Min(1),
-            Constraint::Length(1),
-        ])
-        .split(inner);
-
-    f.render_widget(
-        Paragraph::new(Line::styled(
-            sentence,
+fn build_audio_metrics(state: &AudioEditorState) -> Vec<Line<'static>> {
+    let focus_style = |active: bool| {
+        if active {
             Style::default()
-                .fg(Theme::TEXT)
-                .add_modifier(Modifier::BOLD),
-        ))
-        .wrap(Wrap { trim: false }),
-        rows[0],
-    );
-
-    let start_style = if state.focus == AudioBoundaryFocus::Start {
-        Style::default()
-            .fg(Theme::PINK)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(Theme::TEXT)
+                .fg(Theme::PINK)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(Theme::TEXT)
+        }
     };
-    let end_style = if state.focus == AudioBoundaryFocus::End {
-        Style::default()
-            .fg(Theme::PINK)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(Theme::TEXT)
-    };
-    let start_mark = if state.focus == AudioBoundaryFocus::Start {
-        ">"
-    } else {
-        " "
-    };
-    let end_mark = if state.focus == AudioBoundaryFocus::End {
-        ">"
-    } else {
-        " "
-    };
-
-    let metrics = vec![
+    let mark = |active: bool| if active { ">" } else { " " };
+    let is_start = state.focus == AudioBoundaryFocus::Start;
+    let is_end = state.focus == AudioBoundaryFocus::End;
+    vec![
         Line::from(vec![
-            Span::styled(format!("{start_mark} Start      "), start_style),
-            Span::styled(format_ms_precise(state.working.start_ms), start_style),
+            Span::styled(
+                format!("{} Start      ", mark(is_start)),
+                focus_style(is_start),
+            ),
+            Span::styled(
+                format_ms_precise(state.working.start_ms),
+                focus_style(is_start),
+            ),
             Span::styled(
                 format!("   ({})", format_offset_ms(state.working.start_offset_ms())),
                 Style::default().fg(Theme::SUBTEXT),
             ),
         ]),
         Line::from(vec![
-            Span::styled(format!("{end_mark} End        "), end_style),
-            Span::styled(format_ms_precise(state.working.end_ms), end_style),
+            Span::styled(format!("{} End        ", mark(is_end)), focus_style(is_end)),
+            Span::styled(format_ms_precise(state.working.end_ms), focus_style(is_end)),
             Span::styled(
                 format!("   ({})", format_offset_ms(state.working.end_offset_ms())),
                 Style::default().fg(Theme::SUBTEXT),
@@ -253,42 +204,71 @@ pub fn render_audio_editor(
                     .add_modifier(Modifier::BOLD),
             ),
         ]),
-    ];
-    f.render_widget(Paragraph::new(metrics), rows[1]);
+    ]
+}
 
-    let bar = build_timeline_bar(&state.working, inner.width as usize);
-    f.render_widget(
-        Paragraph::new(Line::styled(bar, Style::default().fg(Theme::GREEN)))
-            .alignment(Alignment::Center),
-        rows[2],
-    );
-
-    let source_note = if state.working.is_sentence_only {
+fn audio_status_text(state: &AudioEditorState) -> &str {
+    if state.previewing {
+        return "Playing adjusted preview...";
+    }
+    if let Some(ref msg) = state.status_msg {
+        return msg.as_str();
+    }
+    if state.working.is_sentence_only {
         "Sentence-only audio clip (trimmed within downloaded clip bounds)."
     } else {
         "Source video/bundle audio (original files are never modified)."
-    };
-    let status_text = if state.previewing {
-        "Playing adjusted preview..."
-    } else if let Some(ref msg) = state.status_msg {
-        msg.as_str()
-    } else {
-        source_note
-    };
-    f.render_widget(
-        Paragraph::new(Line::styled(
-            status_text,
-            Style::default().fg(Theme::SUBTEXT),
-        )),
-        rows[3],
-    );
+    }
+}
 
-    f.render_widget(
-        Paragraph::new(Line::styled(
-            "←/→ ±100ms  Shift+←/→ ±500ms  Tab Boundary  Space Preview  R Reset  Enter Apply  Esc Cancel",
-            Style::default().fg(Theme::SUBTEXT),
-        ))
-        .alignment(Alignment::Center),
-        rows[5],
+fn audio_rows(inner: Rect) -> std::rc::Rc<[Rect]> {
+    Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(2),
+            Constraint::Length(3),
+            Constraint::Length(2),
+            Constraint::Length(3),
+            Constraint::Min(1),
+            Constraint::Length(1),
+        ])
+        .split(inner)
+}
+
+pub fn render_audio_editor(
+    f: &mut Frame<'_>,
+    area: Rect,
+    target_word: &str,
+    sentence: &str,
+    state: &AudioEditorState,
+) {
+    let height = area.height.saturating_sub(2).clamp(12, 18);
+    let popup = centered_rect(area, 80, 82, height);
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .title(format!(" Audio editor · {target_word} "))
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(Theme::BORDER_FOCUSED))
+        .style(Style::default().bg(Theme::CARD_BG));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let rows = audio_rows(inner);
+    let bold = Style::default()
+        .fg(Theme::TEXT)
+        .add_modifier(Modifier::BOLD);
+    let sent = Paragraph::new(Line::styled(sentence, bold)).wrap(Wrap { trim: false });
+    f.render_widget(sent, rows[0]);
+    f.render_widget(Paragraph::new(build_audio_metrics(state)), rows[1]);
+    let bar = build_timeline_bar(&state.working, inner.width as usize);
+    let bar_p = Paragraph::new(Line::styled(bar, Style::default().fg(Theme::GREEN)));
+    f.render_widget(bar_p.alignment(Alignment::Center), rows[2]);
+    let status = Line::styled(
+        audio_status_text(state),
+        Style::default().fg(Theme::SUBTEXT),
     );
+    f.render_widget(Paragraph::new(status), rows[3]);
+    let hint = "←/→ ±100ms  Shift+←/→ ±500ms  Tab Boundary  Space Preview  R Reset  Enter Apply  Esc Cancel";
+    let foot = Paragraph::new(Line::styled(hint, Style::default().fg(Theme::SUBTEXT)));
+    f.render_widget(foot.alignment(Alignment::Center), rows[5]);
 }

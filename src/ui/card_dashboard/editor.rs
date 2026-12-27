@@ -151,76 +151,48 @@ pub enum EditorOutcome {
     Cancel,
 }
 
+fn handle_editor_ctrl_key(state: &mut CardEditorState, code: KeyCode) -> EditorOutcome {
+    match code {
+        KeyCode::Char('s') | KeyCode::Char('S') => EditorOutcome::Apply(state.to_editable_fields()),
+        KeyCode::Char('r') | KeyCode::Char('R') => {
+            state.reset_active_field();
+            EditorOutcome::Continue
+        }
+        KeyCode::Char('a') | KeyCode::Char('A') => {
+            state.move_home();
+            EditorOutcome::Continue
+        }
+        KeyCode::Char('e') | KeyCode::Char('E') => {
+            state.move_end();
+            EditorOutcome::Continue
+        }
+        _ => EditorOutcome::Continue,
+    }
+}
+
 pub fn handle_editor_key(
     state: &mut CardEditorState,
     code: KeyCode,
     modifiers: KeyModifiers,
 ) -> EditorOutcome {
     if modifiers.contains(KeyModifiers::CONTROL) {
-        return match code {
-            KeyCode::Char('s') | KeyCode::Char('S') => {
-                EditorOutcome::Apply(state.to_editable_fields())
-            }
-            KeyCode::Char('r') | KeyCode::Char('R') => {
-                state.reset_active_field();
-                EditorOutcome::Continue
-            }
-            KeyCode::Char('a') | KeyCode::Char('A') => {
-                state.move_home();
-                EditorOutcome::Continue
-            }
-            KeyCode::Char('e') | KeyCode::Char('E') => {
-                state.move_end();
-                EditorOutcome::Continue
-            }
-            _ => EditorOutcome::Continue,
-        };
+        return handle_editor_ctrl_key(state, code);
     }
-
     match code {
-        KeyCode::Esc => EditorOutcome::Cancel,
-        KeyCode::Tab => {
-            state.next_field();
-            EditorOutcome::Continue
-        }
-        KeyCode::BackTab => {
-            state.prev_field();
-            EditorOutcome::Continue
-        }
-        KeyCode::Left => {
-            state.move_left();
-            EditorOutcome::Continue
-        }
-        KeyCode::Right => {
-            state.move_right();
-            EditorOutcome::Continue
-        }
-        KeyCode::Home => {
-            state.move_home();
-            EditorOutcome::Continue
-        }
-        KeyCode::End => {
-            state.move_end();
-            EditorOutcome::Continue
-        }
-        KeyCode::Backspace => {
-            state.backspace();
-            EditorOutcome::Continue
-        }
-        KeyCode::Delete => {
-            state.delete_forward();
-            EditorOutcome::Continue
-        }
-        KeyCode::Enter => {
-            state.insert_char('\n');
-            EditorOutcome::Continue
-        }
-        KeyCode::Char(c) => {
-            state.insert_char(c);
-            EditorOutcome::Continue
-        }
-        _ => EditorOutcome::Continue,
+        KeyCode::Esc => return EditorOutcome::Cancel,
+        KeyCode::Tab => state.next_field(),
+        KeyCode::BackTab => state.prev_field(),
+        KeyCode::Left => state.move_left(),
+        KeyCode::Right => state.move_right(),
+        KeyCode::Home => state.move_home(),
+        KeyCode::End => state.move_end(),
+        KeyCode::Backspace => state.backspace(),
+        KeyCode::Delete => state.delete_forward(),
+        KeyCode::Enter => state.insert_char('\n'),
+        KeyCode::Char(c) => state.insert_char(c),
+        _ => {}
     }
+    EditorOutcome::Continue
 }
 
 fn split_at_cursor(text: &str, cursor_grapheme: usize) -> (String, String) {
@@ -236,6 +208,79 @@ fn split_at_cursor(text: &str, cursor_grapheme: usize) -> (String, String) {
     (before, after)
 }
 
+fn render_editor_field(
+    f: &mut Frame<'_>,
+    area: Rect,
+    state: &CardEditorState,
+    idx: usize,
+    field: TranslationField,
+) {
+    let is_active = idx == state.active_idx;
+    let mod_mark = if state.is_modified(idx) {
+        " [edited]"
+    } else {
+        ""
+    };
+    let border_color = if is_active {
+        Theme::PINK
+    } else {
+        Theme::BORDER
+    };
+    let display_line = if is_active {
+        let (before, after) = split_at_cursor(&state.values[idx], state.cursor_grapheme);
+        Line::from(vec![
+            Span::styled(before, Style::default().fg(Theme::TEXT)),
+            Span::styled(
+                "|",
+                Style::default()
+                    .fg(Theme::CYAN)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(after, Style::default().fg(Theme::TEXT)),
+        ])
+    } else if state.values[idx].trim().is_empty() {
+        Line::styled("(empty)", Style::default().fg(Theme::MUTED))
+    } else {
+        Line::styled(
+            state.values[idx].replace('\n', " / "),
+            Style::default().fg(Theme::TEXT),
+        )
+    };
+    let block = Block::default()
+        .title(format!(" {}{mod_mark} ", field.label()))
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(border_color))
+        .style(Style::default().bg(Theme::BG));
+    f.render_widget(
+        Paragraph::new(display_line)
+            .block(block)
+            .wrap(Wrap { trim: false }),
+        area,
+    );
+}
+
+fn editor_rows(inner: Rect, field_count: usize) -> std::rc::Rc<[Rect]> {
+    let mut constraints = vec![Constraint::Length(3)];
+    for idx in 0..field_count {
+        constraints.push(Constraint::Length(if idx == 0 { 4 } else { 3 }));
+    }
+    constraints.push(Constraint::Min(0));
+    constraints.push(Constraint::Length(2));
+    Layout::default()
+        .direction(Direction::Vertical)
+        .constraints(constraints)
+        .split(inner)
+}
+
+fn editor_outer_block(target_word: &str) -> Block<'static> {
+    Block::default()
+        .title(format!(" Edit card · {target_word} "))
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(Theme::BORDER_FOCUSED))
+        .style(Style::default().bg(Theme::CARD_BG))
+}
+
 pub fn render_card_editor(
     f: &mut Frame<'_>,
     area: Rect,
@@ -246,30 +291,11 @@ pub fn render_card_editor(
     let height = area.height.saturating_sub(2).clamp(12, 32);
     let popup = centered_rect(area, 88, 96, height);
     f.render_widget(Clear, popup);
-
-    let outer = Block::default()
-        .title(format!(" Edit card · {target_word} "))
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Theme::BORDER_FOCUSED))
-        .style(Style::default().bg(Theme::CARD_BG));
+    let outer = editor_outer_block(target_word);
     let inner = outer.inner(popup);
     f.render_widget(outer, popup);
-
-    let mut constraints = vec![Constraint::Length(3)];
-    for idx in 0..state.values.len() {
-        let h = if idx == 0 { 4 } else { 3 };
-        constraints.push(Constraint::Length(h));
-    }
-    constraints.push(Constraint::Min(0));
-    constraints.push(Constraint::Length(2));
-
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints(constraints)
-        .split(inner);
-
-    let sent_block = Paragraph::new(vec![
+    let rows = editor_rows(inner, state.values.len());
+    let sent_lines = vec![
         Line::styled(
             "Japanese sentence (read-only)",
             Style::default().fg(Theme::SUBTEXT),
@@ -280,68 +306,24 @@ pub fn render_card_editor(
                 .fg(Theme::TEXT)
                 .add_modifier(Modifier::BOLD),
         ),
-    ])
-    .wrap(Wrap { trim: false });
-    f.render_widget(sent_block, rows[0]);
-
-    for (idx, field) in TranslationField::ALL.iter().enumerate() {
-        let is_active = idx == state.active_idx;
-        let mod_mark = if state.is_modified(idx) {
-            " [edited]"
-        } else {
-            ""
-        };
-        let title = format!(" {}{mod_mark} ", field.label());
-        let border_color = if is_active {
-            Theme::PINK
-        } else {
-            Theme::BORDER
-        };
-        let display_line = if is_active {
-            let (before, after) = split_at_cursor(&state.values[idx], state.cursor_grapheme);
-            Line::from(vec![
-                Span::styled(before, Style::default().fg(Theme::TEXT)),
-                Span::styled(
-                    "|",
-                    Style::default()
-                        .fg(Theme::CYAN)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(after, Style::default().fg(Theme::TEXT)),
-            ])
-        } else if state.values[idx].trim().is_empty() {
-            Line::styled("(empty)", Style::default().fg(Theme::MUTED))
-        } else {
-            Line::styled(
-                state.values[idx].replace('\n', " / "),
-                Style::default().fg(Theme::TEXT),
-            )
-        };
-        let block = Block::default()
-            .title(title)
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(border_color))
-            .style(Style::default().bg(Theme::BG));
-        f.render_widget(
-            Paragraph::new(display_line)
-                .block(block)
-                .wrap(Wrap { trim: false }),
-            rows[idx + 1],
-        );
+    ];
+    f.render_widget(
+        Paragraph::new(sent_lines).wrap(Wrap { trim: false }),
+        rows[0],
+    );
+    for (idx, &field) in TranslationField::ALL.iter().enumerate() {
+        render_editor_field(f, rows[idx + 1], state, idx, field);
     }
-
-    let footer_idx = rows.len() - 1;
     let width = inner.width as usize;
     let hint = if width < 68 {
         "Tab Field  Ctrl+S Apply  Ctrl+R Reset  Esc Cancel"
     } else {
         "Tab/Shift+Tab Field   Ctrl+S Apply   Ctrl+R Reset field   Esc Cancel   Paste supported"
     };
-    let footer_width = UnicodeWidthStr::width(hint).min(width);
-    let _ = footer_width;
+    let _ = UnicodeWidthStr::width(hint).min(width);
     f.render_widget(
         Paragraph::new(Line::styled(hint, Style::default().fg(Theme::SUBTEXT)))
             .alignment(ratatui::layout::Alignment::Center),
-        rows[footer_idx],
+        rows[rows.len() - 1],
     );
 }

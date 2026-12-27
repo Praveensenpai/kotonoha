@@ -70,6 +70,100 @@ pub fn handle_grammar_key(state: &mut GrammarViewState, code: KeyCode) -> Gramma
     }
 }
 
+fn push_section_header(
+    lines: &mut Vec<Line<'static>>,
+    title: &'static str,
+    color: ratatui::style::Color,
+) {
+    lines.push(Line::raw(""));
+    lines.push(Line::styled(
+        title,
+        Style::default().fg(color).add_modifier(Modifier::BOLD),
+    ));
+}
+
+fn push_breakdown_lines(lines: &mut Vec<Line<'static>>, g: &GrammarBreakdown) {
+    if g.breakdown.is_empty() {
+        return;
+    }
+    push_section_header(lines, "Breakdown", Theme::PINK);
+    for tok in &g.breakdown {
+        let role = if tok.role.is_empty() {
+            String::new()
+        } else {
+            format!(" [{}]", tok.role)
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("  {} ({})", tok.surface, tok.reading),
+                Style::default().fg(Theme::CYAN),
+            ),
+            Span::styled(
+                format!("  {}{role}", tok.meaning),
+                Style::default().fg(Theme::TEXT),
+            ),
+        ]));
+    }
+}
+
+fn push_pattern_lines(lines: &mut Vec<Line<'static>>, g: &GrammarBreakdown) {
+    if g.patterns.is_empty() {
+        return;
+    }
+    push_section_header(lines, "Grammar Patterns", Theme::PINK);
+    for pat in &g.patterns {
+        let jlpt = pat
+            .jlpt
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| format!(" [{s}]"))
+            .unwrap_or_default();
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("  {}{jlpt}: ", pat.pattern),
+                Style::default()
+                    .fg(Theme::YELLOW)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(pat.meaning.clone(), Style::default().fg(Theme::TEXT)),
+        ]));
+        if !pat.explanation.trim().is_empty() {
+            lines.push(Line::styled(
+                format!("    {}", pat.explanation),
+                Style::default().fg(Theme::SUBTEXT),
+            ));
+        }
+    }
+}
+
+fn push_extra_grammar_lines(lines: &mut Vec<Line<'static>>, g: &GrammarBreakdown) {
+    if !g.conjugations.is_empty() {
+        push_section_header(lines, "Conjugations", Theme::PINK);
+        for conj in &g.conjugations {
+            lines.push(Line::styled(
+                format!("  {} <- {} ({})", conj.surface, conj.base_form, conj.form),
+                Style::default().fg(Theme::TEXT),
+            ));
+        }
+    }
+    if !g.nuance.trim().is_empty() {
+        push_section_header(lines, "Nuance", Theme::PINK);
+        lines.push(Line::styled(
+            format!("  {}", g.nuance),
+            Style::default().fg(Theme::TEXT),
+        ));
+    }
+    if !g.uncertainties.is_empty() {
+        push_section_header(lines, "Notes / Uncertainties", Theme::YELLOW);
+        for note in &g.uncertainties {
+            lines.push(Line::styled(
+                format!("  - {note}"),
+                Style::default().fg(Theme::SUBTEXT),
+            ));
+        }
+    }
+}
+
 fn build_explanation_lines(state: &GrammarViewState) -> Vec<Line<'static>> {
     let mut lines = vec![Line::from(vec![
         Span::styled("Sentence: ", Style::default().fg(Theme::SUBTEXT)),
@@ -80,7 +174,6 @@ fn build_explanation_lines(state: &GrammarViewState) -> Vec<Line<'static>> {
                 .add_modifier(Modifier::BOLD),
         ),
     ])];
-
     if state.loading {
         lines.push(Line::raw(""));
         let msg = if state.refreshing {
@@ -91,7 +184,6 @@ fn build_explanation_lines(state: &GrammarViewState) -> Vec<Line<'static>> {
         lines.push(Line::styled(msg, Style::default().fg(Theme::CYAN)));
         return lines;
     }
-
     if let Some(ref err) = state.error_msg {
         lines.push(Line::raw(""));
         lines.push(Line::styled(
@@ -99,11 +191,9 @@ fn build_explanation_lines(state: &GrammarViewState) -> Vec<Line<'static>> {
             Style::default().fg(Theme::RED),
         ));
     }
-
     let Some(ref g) = state.explanation else {
         return lines;
     };
-
     lines.push(Line::raw(""));
     lines.push(Line::from(vec![
         Span::styled("Natural:  ", Style::default().fg(Theme::GREEN)),
@@ -127,107 +217,9 @@ fn build_explanation_lines(state: &GrammarViewState) -> Vec<Line<'static>> {
             Span::styled(g.register.clone(), Style::default().fg(Theme::TEXT)),
         ]));
     }
-    if !g.breakdown.is_empty() {
-        lines.push(Line::raw(""));
-        lines.push(Line::styled(
-            "Breakdown",
-            Style::default()
-                .fg(Theme::PINK)
-                .add_modifier(Modifier::BOLD),
-        ));
-        for tok in &g.breakdown {
-            let role = if tok.role.is_empty() {
-                String::new()
-            } else {
-                format!(" [{}]", tok.role)
-            };
-            lines.push(Line::from(vec![
-                Span::styled(
-                    format!("  {} ({})", tok.surface, tok.reading),
-                    Style::default().fg(Theme::CYAN),
-                ),
-                Span::styled(
-                    format!("  {}{role}", tok.meaning),
-                    Style::default().fg(Theme::TEXT),
-                ),
-            ]));
-        }
-    }
-    if !g.patterns.is_empty() {
-        lines.push(Line::raw(""));
-        lines.push(Line::styled(
-            "Grammar Patterns",
-            Style::default()
-                .fg(Theme::PINK)
-                .add_modifier(Modifier::BOLD),
-        ));
-        for pat in &g.patterns {
-            let jlpt = pat
-                .jlpt
-                .as_deref()
-                .filter(|s| !s.trim().is_empty())
-                .map(|s| format!(" [{s}]"))
-                .unwrap_or_default();
-            lines.push(Line::from(vec![
-                Span::styled(
-                    format!("  {}{jlpt}: ", pat.pattern),
-                    Style::default()
-                        .fg(Theme::YELLOW)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(pat.meaning.clone(), Style::default().fg(Theme::TEXT)),
-            ]));
-            if !pat.explanation.trim().is_empty() {
-                lines.push(Line::styled(
-                    format!("    {}", pat.explanation),
-                    Style::default().fg(Theme::SUBTEXT),
-                ));
-            }
-        }
-    }
-    if !g.conjugations.is_empty() {
-        lines.push(Line::raw(""));
-        lines.push(Line::styled(
-            "Conjugations",
-            Style::default()
-                .fg(Theme::PINK)
-                .add_modifier(Modifier::BOLD),
-        ));
-        for conj in &g.conjugations {
-            lines.push(Line::styled(
-                format!("  {} <- {} ({})", conj.surface, conj.base_form, conj.form),
-                Style::default().fg(Theme::TEXT),
-            ));
-        }
-    }
-    if !g.nuance.trim().is_empty() {
-        lines.push(Line::raw(""));
-        lines.push(Line::styled(
-            "Nuance",
-            Style::default()
-                .fg(Theme::PINK)
-                .add_modifier(Modifier::BOLD),
-        ));
-        lines.push(Line::styled(
-            format!("  {}", g.nuance),
-            Style::default().fg(Theme::TEXT),
-        ));
-    }
-    if !g.uncertainties.is_empty() {
-        lines.push(Line::raw(""));
-        lines.push(Line::styled(
-            "Notes / Uncertainties",
-            Style::default()
-                .fg(Theme::YELLOW)
-                .add_modifier(Modifier::BOLD),
-        ));
-        for note in &g.uncertainties {
-            lines.push(Line::styled(
-                format!("  - {note}"),
-                Style::default().fg(Theme::SUBTEXT),
-            ));
-        }
-    }
+    push_breakdown_lines(&mut lines, g);
+    push_pattern_lines(&mut lines, g);
+    push_extra_grammar_lines(&mut lines, g);
     lines
 }
 

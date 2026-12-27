@@ -2,7 +2,11 @@ use anyhow::Result;
 use std::sync::Arc;
 
 use super::dict_resolve::resolve_card_dict;
-use super::save::{ensure_example_preview_audio, prepare_media_for_mine, save_draft_card};
+use super::handlers::{
+    commit_ignore_action, commit_known_action, commit_skip_action, cycle_example,
+    handle_mine_action, open_audio_editor, open_online_search, perform_undo, ActionDeps,
+};
+use super::save::ensure_example_preview_audio;
 use super::{BatchExit, SessionState};
 use crate::ai;
 use crate::config::AppConfig;
@@ -11,13 +15,8 @@ use crate::domain::{
     CandidateGroup, CardDraft, DraftEditableFields, SelectedExample, SentenceExample,
     TranslationField,
 };
-use crate::media::inspect_media_duration_ms;
 use crate::nlp::JapaneseTokenizer;
-use crate::session::overlays::{
-    run_audio_editor_overlay, run_grammar_overlay, run_online_browser_overlay, DashboardTerminal,
-    OnlineOverlayDeps, OnlineOverlayResult,
-};
-use crate::session::undo::{revert_undo_entry, UndoEntry, UndoKind};
+use crate::session::overlays::{run_grammar_overlay, DashboardTerminal};
 use crate::ui::card_dashboard::{
     run_card_dashboard_on, DashboardAction, DashboardParams, ExampleViewMeta,
 };
@@ -99,6 +98,97 @@ fn build_baseline(draft: &CardDraft) -> DraftEditableFields {
     }
 }
 
+struct TurnView {
+    dict_info: crate::dict::LookupResult,
+    all_candidates: Vec<crate::dict::LookupResult>,
+    editable_current: DraftEditableFields,
+    editable_baseline: DraftEditableFields,
+    ai_suggestion: Option<String>,
+    ai_warning: Option<String>,
+    is_ai_selected: bool,
+    eng_nat: Option<String>,
+    eng_lit: Option<String>,
+    example_meta: ExampleViewMeta,
+    cand_view: crate::miner::CandidateSentence,
+    report_path: std::path::PathBuf,
+}
+
+fn build_turn_view(
+    group: &CandidateGroup,
+    example: &SentenceExample,
+    draft: &CardDraft,
+    undo_len: usize,
+    notice: Option<String>,
+) -> TurnView {
+    TurnView {
+        dict_info: draft.effective_lookup(),
+        all_candidates: draft.all_dict_candidates.clone(),
+        editable_current: draft.editable_snapshot(),
+        editable_baseline: build_baseline(draft),
+        ai_suggestion: draft.ai_suggested_definition(),
+        ai_warning: draft
+            .ai_analysis
+            .as_ref()
+            .and_then(|a| a.parsing_warning.clone()),
+        is_ai_selected: draft.ai_analysis.is_some(),
+        eng_nat: draft.effective_eng_natural(),
+        eng_lit: draft.effective_eng_literal(),
+        example_meta: build_example_meta(group, draft, undo_len, notice),
+        cand_view: example.to_candidate_sentence(),
+        report_path: crate::reports::reports_file_path(),
+    }
+}
+
+fn apply_draft_updates(
+    state: &mut SessionState,
+    identity: &crate::domain::ExampleIdentity,
+    selected_candidate: Option<crate::dict::LookupResult>,
+    updated_reading: Option<String>,
+) {
+    if let Some(d) = state.drafts.get_mut(identity) {
+        if let Some(sel) = selected_candidate {
+            d.select_dict_candidate(sel);
+        }
+        if let Some(reading) = updated_reading {
+            d.set_reading(reading);
+        }
+    }
+    state.status_notice = None;
+}
+
+fn build_dashboard_params<'a>(
+    state_meta: (usize, usize, super::SessionCounters),
+    view: &'a mut TurnView,
+    audio_path: Option<&'a std::path::Path>,
+    example: &'a SentenceExample,
+) -> DashboardParams<'a> {
+    let (card_index, total_cards, counters) = state_meta;
+    DashboardParams {
+        card_index,
+        total_cards,
+        mined_count: counters.mined,
+        known_count: counters.known,
+        skipped_count: counters.skipped,
+        ignored_count: counters.ignored,
+        cand: &view.cand_view,
+        dict_info: &mut view.dict_info,
+        ai_suggestion: view.ai_suggestion.as_deref(),
+        ai_parsing_warning: view.ai_warning.as_deref(),
+        is_ai_selected: view.is_ai_selected,
+        ai_translation_natural: view.eng_nat.as_deref(),
+        ai_translation_literal: view.eng_lit.as_deref(),
+        audio_path,
+        report_path: Some(view.report_path.as_path()),
+        all_candidates: view.all_candidates.clone(),
+        example_meta: view.example_meta.clone(),
+        report_example: Some(example),
+        editable_current: Some(view.editable_current.clone()),
+        editable_baseline: Some(view.editable_baseline.clone()),
+        updated_reading: None,
+        selected_candidate: None,
+    }
+}
+
 pub(super) async fn run_card_turn(
     terminal: &mut DashboardTerminal,
     state: &mut SessionState,
@@ -114,66 +204,20 @@ pub(super) async fn run_card_turn(
     let ai_owned = (group.selected == SelectedExample::Local(0))
         .then(|| state.current_ai().cloned())
         .flatten();
-    let (card_idx, batch_total, counters, undo_len, notice) = (
-        state.card_idx,
-        state.batch_total(),
-        state.counters,
-        state.undo_stack.len(),
-        state.status_notice.clone(),
-    );
+    let meta = (state.card_idx, state.batch_total(), state.counters);
+    let (undo_len, notice) = (state.undo_stack.len(), state.status_notice.clone());
     let draft = ensure_draft(state, &example, ai_owned.as_ref(), cfg, db, http_client).await?;
     let audio_path = ensure_example_preview_audio(&example, draft, cfg, http_client).await;
-    let mut dict_info = draft.effective_lookup();
-    let all_candidates = draft.all_dict_candidates.clone();
-    let editable_current = draft.editable_snapshot();
-    let editable_baseline = build_baseline(draft);
-    let ai_suggestion = draft.ai_suggested_definition();
-    let ai_warning = draft
-        .ai_analysis
-        .as_ref()
-        .and_then(|a| a.parsing_warning.clone());
-    let is_ai_selected = draft.ai_analysis.is_some();
-    let (eng_nat, eng_lit) = (draft.effective_eng_natural(), draft.effective_eng_literal());
-    let example_meta = build_example_meta(&group, draft, undo_len, notice);
-    let cand_view = example.to_candidate_sentence();
-    let report_path = crate::reports::reports_file_path();
-
-    let mut params = DashboardParams {
-        card_index: card_idx,
-        total_cards: batch_total,
-        mined_count: counters.mined,
-        known_count: counters.known,
-        skipped_count: counters.skipped,
-        ignored_count: counters.ignored,
-        cand: &cand_view,
-        dict_info: &mut dict_info,
-        ai_suggestion: ai_suggestion.as_deref(),
-        ai_parsing_warning: ai_warning.as_deref(),
-        is_ai_selected,
-        ai_translation_natural: eng_nat.as_deref(),
-        ai_translation_literal: eng_lit.as_deref(),
-        audio_path: audio_path.as_deref(),
-        report_path: Some(report_path.as_path()),
-        all_candidates,
-        example_meta,
-        report_example: Some(&example),
-        editable_current: Some(editable_current),
-        editable_baseline: Some(editable_baseline),
-        updated_reading: None,
-        selected_candidate: None,
-    };
+    let mut view = build_turn_view(&group, &example, draft, undo_len, notice);
+    let mut params = build_dashboard_params(meta, &mut view, audio_path.as_deref(), &example);
     let autoplay = std::mem::replace(&mut state.autoplay_next, true);
     let action = run_card_dashboard_on(terminal, &mut params, autoplay)?;
-
-    if let Some(d) = state.drafts.get_mut(&example.identity) {
-        if let Some(sel) = params.selected_candidate {
-            d.select_dict_candidate(sel);
-        }
-        if let Some(reading) = params.updated_reading {
-            d.set_reading(reading);
-        }
-    }
-    state.status_notice = None;
+    apply_draft_updates(
+        state,
+        &example.identity,
+        params.selected_candidate,
+        params.updated_reading,
+    );
     let deps = ActionDeps {
         cfg,
         db,
@@ -181,13 +225,6 @@ pub(super) async fn run_card_turn(
         tokenizer,
     };
     dispatch_action(terminal, state, &example, audio_path, action, deps).await
-}
-
-struct ActionDeps<'a> {
-    cfg: &'a AppConfig,
-    db: &'a mut Database,
-    http_client: &'a Arc<reqwest::Client>,
-    tokenizer: &'a JapaneseTokenizer,
 }
 
 async fn dispatch_action(
@@ -244,271 +281,6 @@ async fn dispatch_action(
             let prev_batch = state.batch_idx;
             perform_undo(state, deps.db).await;
             Ok((state.batch_idx != prev_batch).then_some(BatchExit::JumpBatch))
-        }
-    }
-}
-
-fn cycle_example(state: &mut SessionState, forward: bool) {
-    let changed = state.current_group_mut().is_some_and(|g| {
-        if forward {
-            g.cycle_next()
-        } else {
-            g.cycle_prev()
-        }
-    });
-    if !changed {
-        state.status_notice = Some("Only 1 local example available.".to_string());
-        state.autoplay_next = false;
-    }
-}
-
-fn open_audio_editor(
-    terminal: &mut DashboardTerminal,
-    state: &mut SessionState,
-    example: &SentenceExample,
-    audio_path: Option<std::path::PathBuf>,
-    cfg: &AppConfig,
-) -> Result<()> {
-    let src = if example.is_online() {
-        audio_path
-    } else {
-        example.local_video_path.clone().or(audio_path)
-    };
-    let Some(source_path) = src else {
-        state.status_notice = Some("No audio source available to trim.".to_string());
-        return Ok(());
-    };
-    if let Some(d) = state.drafts.get_mut(&example.identity) {
-        if d.audio_bounds.media_duration_ms.is_none() {
-            if let Some(dur) = inspect_media_duration_ms(&source_path) {
-                d.audio_bounds.set_media_duration(dur);
-            }
-        }
-        if let Some(updated) = run_audio_editor_overlay(
-            terminal,
-            &example.target_word,
-            &example.sentence,
-            &source_path,
-            d.audio_bounds.clone(),
-            cfg,
-        )? {
-            d.audio_bounds = updated;
-            state.status_notice = Some("Audio trim applied to draft.".to_string());
-        }
-    }
-    state.autoplay_next = true;
-    Ok(())
-}
-
-async fn open_online_search(
-    terminal: &mut DashboardTerminal,
-    state: &mut SessionState,
-    example: &SentenceExample,
-    deps: ActionDeps<'_>,
-) -> Result<Option<BatchExit>> {
-    let reading = state
-        .drafts
-        .get(&example.identity)
-        .map(CardDraft::effective_reading)
-        .filter(|r| !r.is_empty())
-        .unwrap_or(&example.target_reading);
-    let overlay_deps = OnlineOverlayDeps {
-        cfg: deps.cfg,
-        db: deps.db,
-        http_client: deps.http_client,
-        tokenizer: deps.tokenizer,
-        known_words: &state.known_words,
-        ignored_words: &state.ignored_words,
-    };
-    match run_online_browser_overlay(terminal, &example.target_word, reading, &overlay_deps).await?
-    {
-        OnlineOverlayResult::Cancelled => {
-            state.autoplay_next = false;
-            Ok(None)
-        }
-        OnlineOverlayResult::Selected(online_ex) => {
-            if let Some(g) = state.current_group_mut() {
-                g.select_online(online_ex);
-            }
-            state.status_notice =
-                Some("Switched to online example. Press Tab to return to local.".to_string());
-            Ok(None)
-        }
-        OnlineOverlayResult::MineDirectly(online_ex) => {
-            if let Some(g) = state.current_group_mut() {
-                g.select_online(online_ex.clone());
-            }
-            let _ =
-                ensure_draft(state, &online_ex, None, deps.cfg, deps.db, deps.http_client).await?;
-            let (ok, used_picker) =
-                handle_mine_action(state, &online_ex, deps.cfg, deps.db, deps.http_client).await?;
-            if ok && !state.advance() {
-                return Ok(Some(BatchExit::Finished));
-            }
-            Ok(used_picker.then_some(BatchExit::JumpBatch))
-        }
-    }
-}
-
-async fn handle_mine_action(
-    state: &mut SessionState,
-    example: &SentenceExample,
-    cfg: &AppConfig,
-    db: &Database,
-    http_client: &Arc<reqwest::Client>,
-) -> Result<(bool, bool)> {
-    let Some(draft) = state.drafts.get_mut(&example.identity) else {
-        return Ok((false, false));
-    };
-    let prev_draft = draft.clone();
-    let Some(media) = prepare_media_for_mine(example, draft, cfg, http_client).await? else {
-        state.status_notice = Some(
-            "Online media download failed. Draft preserved; press S to pick another or retry."
-                .to_string(),
-        );
-        state.autoplay_next = false;
-        return Ok((false, false));
-    };
-    let Some((card_id, prev_known, used_picker)) =
-        save_draft_card(example, draft, &media, db).await?
-    else {
-        return Ok((false, false));
-    };
-    let prev_counters = state.counters;
-    state.counters.mined += 1;
-    state.counters.reached += 1;
-    state.known_words.insert(example.target_word.clone());
-    state.undo_stack.push(UndoEntry {
-        kind: UndoKind::Mined {
-            card_id,
-            expected_sentence: example.sentence.clone(),
-            previous_known: prev_known,
-            media_paths: media.newly_created,
-        },
-        target_word: example.target_word.clone(),
-        example_identity: example.identity.clone(),
-        batch_idx: state.batch_idx,
-        card_idx: state.card_idx,
-        previous_draft: prev_draft,
-        previous_counters: prev_counters,
-    });
-    state.status_notice = None;
-    state.autoplay_next = true;
-    Ok((true, used_picker))
-}
-
-async fn commit_known_action(
-    state: &mut SessionState,
-    example: &SentenceExample,
-    db: &Database,
-    mark_known: bool,
-) -> Result<Option<BatchExit>> {
-    let prev_draft = state.drafts.get(&example.identity).cloned();
-    let prev_known = db.get_known_word_snapshot(&example.target_word).await?;
-    let prev_counters = state.counters;
-    if mark_known {
-        db.add_known_words(std::slice::from_ref(&example.target_word))
-            .await?;
-        state.known_words.insert(example.target_word.clone());
-        state.counters.known += 1;
-    } else {
-        db.remove_known_words(std::slice::from_ref(&example.target_word))
-            .await?;
-        state.known_words.remove(&example.target_word);
-    }
-    state.counters.reached += 1;
-    if let Some(previous_draft) = prev_draft {
-        let kind = if mark_known {
-            UndoKind::Known {
-                previous_known: prev_known,
-            }
-        } else {
-            UndoKind::UnmarkedKnown {
-                previous_known: prev_known,
-            }
-        };
-        state.undo_stack.push(UndoEntry {
-            kind,
-            target_word: example.target_word.clone(),
-            example_identity: example.identity.clone(),
-            batch_idx: state.batch_idx,
-            card_idx: state.card_idx,
-            previous_draft,
-            previous_counters: prev_counters,
-        });
-    }
-    Ok((!state.advance()).then_some(BatchExit::Finished))
-}
-
-async fn commit_ignore_action(
-    state: &mut SessionState,
-    example: &SentenceExample,
-    db: &Database,
-) -> Result<Option<BatchExit>> {
-    let prev_draft = state.drafts.get(&example.identity).cloned();
-    let prev_ign = db.get_ignored_word_added_at(&example.target_word).await?;
-    let prev_counters = state.counters;
-    db.add_ignored_word(&example.target_word).await?;
-    state.ignored_words.insert(example.target_word.clone());
-    state.counters.ignored += 1;
-    state.counters.reached += 1;
-    if let Some(previous_draft) = prev_draft {
-        state.undo_stack.push(UndoEntry {
-            kind: UndoKind::Ignored {
-                previous_ignored_added_at: prev_ign,
-            },
-            target_word: example.target_word.clone(),
-            example_identity: example.identity.clone(),
-            batch_idx: state.batch_idx,
-            card_idx: state.card_idx,
-            previous_draft,
-            previous_counters: prev_counters,
-        });
-    }
-    Ok((!state.advance()).then_some(BatchExit::Finished))
-}
-
-fn commit_skip_action(state: &mut SessionState, example: &SentenceExample) -> Option<BatchExit> {
-    let prev_draft = state.drafts.get(&example.identity).cloned();
-    let prev_counters = state.counters;
-    state.counters.skipped += 1;
-    state.counters.reached += 1;
-    if let Some(previous_draft) = prev_draft {
-        state.undo_stack.push(UndoEntry {
-            kind: UndoKind::Skipped,
-            target_word: example.target_word.clone(),
-            example_identity: example.identity.clone(),
-            batch_idx: state.batch_idx,
-            card_idx: state.card_idx,
-            previous_draft,
-            previous_counters: prev_counters,
-        });
-    }
-    (!state.advance()).then_some(BatchExit::Finished)
-}
-
-async fn perform_undo(state: &mut SessionState, db: &Database) {
-    let Some(entry) = state.undo_stack.peek().cloned() else {
-        state.status_notice = Some("Nothing to undo.".to_string());
-        return;
-    };
-    match revert_undo_entry(db, &entry).await {
-        Ok(msg) => {
-            state.undo_stack.pop();
-            state.batch_idx = entry.batch_idx;
-            state.card_idx = entry.card_idx;
-            state.counters = entry.previous_counters;
-            state
-                .drafts
-                .insert(entry.example_identity.clone(), entry.previous_draft);
-            state.status_notice = Some(msg);
-            state.autoplay_next = false;
-            state.known_words = db.get_known_words().await.unwrap_or_default();
-            state.ignored_words = db.get_ignored_words().await.unwrap_or_default();
-        }
-        Err(err) => {
-            state.status_notice = Some(format!("Undo refused: {err}"));
-            state.autoplay_next = false;
         }
     }
 }

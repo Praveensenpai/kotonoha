@@ -124,6 +124,46 @@ struct BatchCtx<'a> {
 }
 
 impl BatchCtx<'_> {
+    fn resolve_reviewer(&mut self, pending: &[usize]) -> Option<Provider> {
+        if let Some(choice) = self.reviewer {
+            return choice;
+        }
+        let numbers = pending_numbers(self.episodes, pending);
+        let choice = crate::ui::prompts::choose_provider(&numbers, self.codex_disabled.as_ref());
+        self.reviewer = Some(choice);
+        choice
+    }
+
+    async fn run_pending_episodes(
+        &mut self,
+        pending: Vec<usize>,
+        provider: Provider,
+    ) -> Result<Option<crate::ui::prompts::CodexDisabledInfo>> {
+        for idx in pending {
+            let Some(ep) = self.episodes[idx].as_ref() else {
+                continue;
+            };
+            let res = runner::run_episode(
+                ep,
+                &mut self.items[idx].1,
+                self.client,
+                (provider, self.parallelism),
+            )
+            .await;
+            let Err(err) = res else {
+                continue;
+            };
+            let Some(q) = err.downcast_ref::<codex::CodexQuotaExhausted>() else {
+                return Err(err);
+            };
+            return Ok(Some(crate::ui::prompts::CodexDisabledInfo {
+                remaining: q.remaining,
+                resets_at: q.resets_at,
+            }));
+        }
+        Ok(None)
+    }
+
     async fn run_group(&mut self, folder: &Path, indices: &[usize]) -> Result<()> {
         let _guard = cache::lock(folder)?;
         loop {
@@ -131,50 +171,12 @@ impl BatchCtx<'_> {
             if pending.is_empty() {
                 return Ok(());
             }
-            let numbers = pending_numbers(self.episodes, &pending);
-            let provider = match self.reviewer {
-                Some(Some(p)) => p,
-                Some(None) => return Ok(()),
-                None => {
-                    let choice =
-                        crate::ui::prompts::choose_provider(&numbers, self.codex_disabled.as_ref());
-                    self.reviewer = Some(choice);
-                    match choice {
-                        Some(p) => p,
-                        None => return Ok(()),
-                    }
-                }
-            };
-            let mut exhausted = None;
-            for idx in pending {
-                let Some(ep) = self.episodes[idx].as_ref() else {
-                    continue;
-                };
-                let res = runner::run_episode(
-                    ep,
-                    &mut self.items[idx].1,
-                    self.client,
-                    (provider, self.parallelism),
-                )
-                .await;
-                match res {
-                    Ok(()) => {}
-                    Err(err) => {
-                        if let Some(q) = err.downcast_ref::<codex::CodexQuotaExhausted>() {
-                            exhausted = Some(crate::ui::prompts::CodexDisabledInfo {
-                                remaining: q.remaining,
-                                resets_at: q.resets_at,
-                            });
-                            break;
-                        }
-                        return Err(err);
-                    }
-                }
-            }
-            let Some(info) = exhausted else {
+            let Some(provider) = self.resolve_reviewer(&pending) else {
                 return Ok(());
             };
-            // Quota exhausted: clear chosen reviewer and return to menu with Codex disabled + live timer.
+            let Some(info) = self.run_pending_episodes(pending, provider).await? else {
+                return Ok(());
+            };
             self.codex_disabled = Some(info);
             self.reviewer = None;
         }

@@ -158,6 +158,41 @@ async fn attach_context(provider: &NadeshikoProvider, mut ex: SentenceExample) -
     ex
 }
 
+async fn handle_online_outcome(
+    outcome: OnlineBrowserOutcome,
+    tasks: &mut OnlineTasks,
+    state: &mut OnlineBrowserState,
+    provider: &NadeshikoProvider,
+    deps: &OnlineOverlayDeps<'_>,
+) -> Option<OnlineOverlayResult> {
+    match outcome {
+        OnlineBrowserOutcome::Continue => None,
+        OnlineBrowserOutcome::Close => Some(OnlineOverlayResult::Cancelled),
+        OnlineBrowserOutcome::Select(ex) => Some(OnlineOverlayResult::Selected(
+            attach_context(provider, ex).await,
+        )),
+        OnlineBrowserOutcome::Mine(ex) => Some(OnlineOverlayResult::MineDirectly(
+            attach_context(provider, ex).await,
+        )),
+        OnlineBrowserOutcome::LoadMore if state.has_more && tasks.search.is_none() => {
+            state.loading = true;
+            state.status_msg = Some("Loading next page...".to_string());
+            tasks.search = Some(spawn_search(
+                provider.clone(),
+                state,
+                deps.cfg.nadeshiko.effective_page_size(),
+                state.next_cursor.clone(),
+            ));
+            None
+        }
+        OnlineBrowserOutcome::LoadMore => None,
+        OnlineBrowserOutcome::PreviewSelected => {
+            start_preview(tasks, state, provider, deps);
+            None
+        }
+    }
+}
+
 pub async fn run_online_browser_overlay(
     terminal: &mut DashboardTerminal,
     target_word: &str,
@@ -198,33 +233,10 @@ pub async fn run_online_browser_overlay(
             continue;
         };
         dirty = true;
-        match outcome {
-            OnlineBrowserOutcome::Continue => {}
-            OnlineBrowserOutcome::Close => return Ok(OnlineOverlayResult::Cancelled),
-            OnlineBrowserOutcome::Select(ex) => {
-                return Ok(OnlineOverlayResult::Selected(
-                    attach_context(&provider, ex).await,
-                ));
-            }
-            OnlineBrowserOutcome::Mine(ex) => {
-                return Ok(OnlineOverlayResult::MineDirectly(
-                    attach_context(&provider, ex).await,
-                ));
-            }
-            OnlineBrowserOutcome::LoadMore if state.has_more && tasks.search.is_none() => {
-                state.loading = true;
-                state.status_msg = Some("Loading next page...".to_string());
-                tasks.search = Some(spawn_search(
-                    provider.clone(),
-                    &state,
-                    deps.cfg.nadeshiko.effective_page_size(),
-                    state.next_cursor.clone(),
-                ));
-            }
-            OnlineBrowserOutcome::LoadMore => {}
-            OnlineBrowserOutcome::PreviewSelected => {
-                start_preview(&mut tasks, &mut state, &provider, deps);
-            }
+        if let Some(res) =
+            handle_online_outcome(outcome, &mut tasks, &mut state, &provider, deps).await
+        {
+            return Ok(res);
         }
     }
 }

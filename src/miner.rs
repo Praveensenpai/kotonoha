@@ -1,9 +1,13 @@
 pub mod alternatives;
 pub mod context;
 pub mod quality;
+mod tokens;
 
 pub use self::alternatives::normalize_sentence_key;
 use self::alternatives::{insert_alternative_candidate, sort_candidate_groups};
+use self::tokens::{classify_tokens, is_better_candidate};
+#[cfg(test)]
+use self::tokens::{insert_best_candidate, sort_candidates};
 
 use self::context::{
     extract_dialogue_context, DEFAULT_MAX_CONTEXT_LINES, DEFAULT_MAX_DIALOGUE_GAP_MS,
@@ -61,58 +65,11 @@ fn compute_density_tier(known_context_count: usize) -> usize {
     }
 }
 
-fn is_better_candidate(candidate: &CandidateSentence, existing: &CandidateSentence) -> bool {
-    if candidate.density_tier != existing.density_tier {
-        return candidate.density_tier < existing.density_tier;
-    }
-    let score_diff = candidate.quality_score - existing.quality_score;
-    if score_diff.abs() > 0.05 {
-        return score_diff > 0.0;
-    }
-    let dist_cand = (candidate.sentence.text.chars().count() as isize - 22).abs();
-    let dist_exist = (existing.sentence.text.chars().count() as isize - 22).abs();
-    dist_cand < dist_exist
-}
-
-#[cfg(test)]
-fn insert_best_candidate(
-    best: &mut std::collections::HashMap<String, CandidateSentence>,
-    candidate: CandidateSentence,
-) {
-    match best.entry(candidate.target_word.clone()) {
-        std::collections::hash_map::Entry::Vacant(e) => {
-            e.insert(candidate);
-        }
-        std::collections::hash_map::Entry::Occupied(mut e) => {
-            if is_better_candidate(&candidate, e.get()) {
-                e.insert(candidate);
-            }
-        }
-    }
-}
-
 fn is_clipped_ellipsis_fragment(text: &str) -> bool {
     let trimmed = text.trim_end_matches(|c: char| {
         c.is_whitespace() || matches!(c, '」' | '』' | '）' | ')' | '"' | '\'')
     });
     trimmed.ends_with('…') || trimmed.ends_with("...")
-}
-
-#[cfg(test)]
-fn sort_candidates(mut candidates: Vec<CandidateSentence>) -> Vec<CandidateSentence> {
-    candidates.sort_by(|a, b| {
-        b.quality_score
-            .partial_cmp(&a.quality_score)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.density_tier.cmp(&b.density_tier))
-            .then_with(|| b.episode_freq.cmp(&a.episode_freq))
-            .then_with(|| {
-                let dist_a = (a.sentence.text.chars().count() as isize - 22).abs();
-                let dist_b = (b.sentence.text.chars().count() as isize - 22).abs();
-                dist_a.cmp(&dist_b)
-            })
-    });
-    candidates
 }
 
 pub struct MiningEngine {
@@ -203,7 +160,7 @@ impl MiningEngine {
         ctx: &CandidateBuildCtx<'_>,
     ) -> Option<(CandidateSentence, bool)> {
         let (unknown_words, known_context, ignored_context, readings) =
-            Self::classify_tokens(tokens, ctx.known_words, ctx.ignored_words);
+            classify_tokens(tokens, ctx.known_words, ctx.ignored_words);
         if unknown_words.len() != 1 {
             return None;
         }
@@ -312,13 +269,8 @@ impl MiningEngine {
         word_freq
     }
 
-    fn push_unique(list: &mut Vec<String>, value: String) {
-        if !list.contains(&value) {
-            list.push(value);
-        }
-    }
-
-    fn classify_tokens(
+    #[cfg(test)]
+    pub(crate) fn classify_tokens(
         tokens: &[crate::nlp::TokenInfo],
         known_words: &HashSet<String>,
         ignored_words: &HashSet<String>,
@@ -328,39 +280,12 @@ impl MiningEngine {
         Vec<String>,
         std::collections::HashMap<String, String>,
     ) {
-        let mut unknown_words = Vec::new();
-        let mut known_context = Vec::new();
-        let mut ignored_context = Vec::new();
-        let mut readings = std::collections::HashMap::new();
-
-        for t in tokens {
-            let dict_form = &t.dictionary_form;
-            readings.insert(dict_form.clone(), t.reading.clone());
-            if ignored_words.contains(dict_form) {
-                let tag = if t.is_proper_noun { "Name" } else { "Ignored" };
-                Self::push_unique(&mut ignored_context, format!("{dict_form} ({tag})"));
-                continue;
-            }
-            if !t.is_content_word && is_honorific_suffix(dict_form) {
-                Self::push_unique(&mut ignored_context, format!("{dict_form} (Suffix)"));
-            }
-        }
-        for t in content_lemmas(tokens, ignored_words) {
-            let dict_form = &t.dictionary_form;
-            let target_list = if known_words.contains(dict_form) {
-                &mut known_context
-            } else {
-                &mut unknown_words
-            };
-            target_list.push(dict_form.clone());
-        }
-
-        (unknown_words, known_context, ignored_context, readings)
+        classify_tokens(tokens, known_words, ignored_words)
     }
 
     pub fn build_candidate(p: BuildCandidateParams<'_>) -> CandidateSentence {
         let (unknown_words, known_context, ignored_context, readings) =
-            Self::classify_tokens(p.tokens, p.known_words, p.ignored_words);
+            classify_tokens(p.tokens, p.known_words, p.ignored_words);
         let target_surface = crate::nlp::find_surface_for_lemma(p.tokens, p.target_word)
             .unwrap_or_else(|| p.target_word.to_string());
         let target_reading = readings
@@ -398,13 +323,6 @@ struct CandidateBuildCtx<'a> {
     known_words: &'a HashSet<String>,
     ignored_words: &'a HashSet<String>,
     episode_word_freq: &'a std::collections::HashMap<String, usize>,
-}
-
-fn is_honorific_suffix(word: &str) -> bool {
-    matches!(
-        word,
-        "ちゃん" | "さん" | "君" | "様" | "殿" | "氏" | "たん" | "先輩"
-    )
 }
 
 pub struct BuildCandidateParams<'a> {

@@ -117,23 +117,9 @@ pub fn format_reset_countdown(resets_at: Option<i64>) -> String {
     }
 }
 
-pub fn choose_provider(
-    pending: &[u32],
-    codex_disabled: Option<&CodexDisabledInfo>,
-) -> Option<crate::preparation::Provider> {
+fn build_codex_item(codex_disabled: Option<&CodexDisabledInfo>) -> SelectItem {
     use crate::preparation::Provider;
-    let episodes = pending
-        .iter()
-        .map(|n| format!("E{n}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let noun = if pending.len() == 1 {
-        "episode"
-    } else {
-        "episodes"
-    };
-    let subtitle = format!("{} {noun} remaining ({episodes})", pending.len());
-    let codex_item = match codex_disabled {
+    match codex_disabled {
         Some(info) => {
             let countdown = format_reset_countdown(info.resets_at);
             SelectItem::simple(format!(
@@ -150,10 +136,27 @@ pub fn choose_provider(
         None => SelectItem::simple(Provider::Codex.to_string())
             .with_badge("quota-aware", Theme::CYAN)
             .with_detail("Uses 1-4 concurrent batches and pauses below 18% remaining quota."),
+    }
+}
+
+pub fn choose_provider(
+    pending: &[u32],
+    codex_disabled: Option<&CodexDisabledInfo>,
+) -> Option<crate::preparation::Provider> {
+    use crate::preparation::Provider;
+    let episodes = pending
+        .iter()
+        .map(|n| format!("E{n}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let noun = if pending.len() == 1 {
+        "episode"
+    } else {
+        "episodes"
     };
-    let default_idx = usize::from(codex_disabled.is_some());
+    let subtitle = format!("{} {noun} remaining ({episodes})", pending.len());
     let items = vec![
-        codex_item,
+        build_codex_item(codex_disabled),
         SelectItem::simple(Provider::Agy.to_string())
             .with_badge("streaming", Theme::LAVENDER)
             .with_detail("Reviews selected episodes with Gemini Helium High."),
@@ -165,7 +168,7 @@ pub fn choose_provider(
         subtitle: &subtitle,
         help: "This launch only. Esc skips.",
         items: &items,
-        default_idx,
+        default_idx: usize::from(codex_disabled.is_some()),
     };
     let resets_at = codex_disabled.and_then(|c| c.resets_at);
     let picked = if codex_disabled.is_some() {

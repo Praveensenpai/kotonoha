@@ -81,6 +81,39 @@ fn poll_grammar_key(
     }
 }
 
+fn handle_grammar_outcome(
+    outcome: GrammarViewOutcome,
+    pending: &mut Option<GrammarTask>,
+    state: &mut GrammarViewState,
+    example: &SentenceExample,
+    cfg: &AppConfig,
+    db: &Database,
+    http_client: &Arc<reqwest::Client>,
+) -> bool {
+    match outcome {
+        GrammarViewOutcome::Continue => false,
+        GrammarViewOutcome::Close => {
+            if let Some(h) = pending.take() {
+                h.abort();
+            }
+            true
+        }
+        GrammarViewOutcome::Regenerate => {
+            state.loading = true;
+            state.refreshing = true;
+            state.error_msg = None;
+            *pending = Some(spawn_grammar_task(
+                (**http_client).clone(),
+                cfg.clone(),
+                db.clone(),
+                example.clone(),
+                true,
+            ));
+            false
+        }
+    }
+}
+
 pub async fn run_grammar_overlay(
     terminal: &mut DashboardTerminal,
     example: &SentenceExample,
@@ -111,26 +144,16 @@ pub async fn run_grammar_overlay(
             continue;
         };
         dirty = true;
-        match outcome {
-            GrammarViewOutcome::Continue => {}
-            GrammarViewOutcome::Close => {
-                if let Some(h) = pending.take() {
-                    h.abort();
-                }
-                return Ok(());
-            }
-            GrammarViewOutcome::Regenerate => {
-                state.loading = true;
-                state.refreshing = true;
-                state.error_msg = None;
-                pending = Some(spawn_grammar_task(
-                    (**http_client).clone(),
-                    cfg.clone(),
-                    db.clone(),
-                    example.clone(),
-                    true,
-                ));
-            }
+        if handle_grammar_outcome(
+            outcome,
+            &mut pending,
+            &mut state,
+            example,
+            cfg,
+            db,
+            http_client,
+        ) {
+            return Ok(());
         }
     }
 }

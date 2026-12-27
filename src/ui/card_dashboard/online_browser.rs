@@ -187,6 +187,33 @@ pub fn render_online_browser(f: &mut Frame<'_>, area: Rect, state: &OnlineBrowse
     );
 }
 
+fn format_result_row(ex: &SentenceExample, selected: bool, sent_width: usize) -> Line<'static> {
+    let prefix = if selected { "> " } else { "  " };
+    let diff = ex.difficulty_label();
+    let diff_color = match ex.unknown_words.len() {
+        1 => Theme::GREEN,
+        2 => Theme::YELLOW,
+        _ => Theme::RED,
+    };
+    let row_style = if selected {
+        Style::default()
+            .fg(Theme::TEXT)
+            .bg(Theme::BG)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(Theme::TEXT)
+    };
+    Line::from(vec![
+        Span::styled(prefix, Style::default().fg(Theme::PINK)),
+        Span::styled(format!("{diff:<6} "), Style::default().fg(diff_color)),
+        Span::styled(
+            format!("{:.2}   ", ex.quality_score),
+            Style::default().fg(Theme::CYAN),
+        ),
+        Span::styled(truncate_width(&ex.sentence, sent_width), row_style),
+    ])
+}
+
 fn render_result_list(f: &mut Frame<'_>, area: Rect, state: &OnlineBrowserState) {
     let mut lines = Vec::new();
     if state.loading && state.all_results.is_empty() {
@@ -224,37 +251,58 @@ fn render_result_list(f: &mut Frame<'_>, area: Rect, state: &OnlineBrowserState)
             .skip(offset)
             .take(max_rows)
         {
-            let Some(ex) = state.all_results.get(all_idx) else {
-                continue;
-            };
-            let selected = vis_idx == state.cursor;
-            let prefix = if selected { "> " } else { "  " };
-            let diff = ex.difficulty_label();
-            let diff_color = match ex.unknown_words.len() {
-                1 => Theme::GREEN,
-                2 => Theme::YELLOW,
-                _ => Theme::RED,
-            };
-            let row_style = if selected {
-                Style::default()
-                    .fg(Theme::TEXT)
-                    .bg(Theme::BG)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(Theme::TEXT)
-            };
-            lines.push(Line::from(vec![
-                Span::styled(prefix, Style::default().fg(Theme::PINK)),
-                Span::styled(format!("{diff:<6} "), Style::default().fg(diff_color)),
-                Span::styled(
-                    format!("{:.2}   ", ex.quality_score),
-                    Style::default().fg(Theme::CYAN),
-                ),
-                Span::styled(truncate_width(&ex.sentence, sent_width), row_style),
-            ]));
+            if let Some(ex) = state.all_results.get(all_idx) {
+                lines.push(format_result_row(ex, vis_idx == state.cursor, sent_width));
+            }
         }
     }
     f.render_widget(Paragraph::new(lines), area);
+}
+
+fn build_detail_lines(ex: &SentenceExample) -> Vec<Line<'static>> {
+    let trans = ex
+        .translation_en
+        .as_deref()
+        .unwrap_or("(no English translation provided)");
+    let mt_tag = if ex.translation_is_mt { " [MT]" } else { "" };
+    let source = match (&ex.source_title, &ex.episode_label) {
+        (Some(t), Some(e)) => format!("{t} · {e}"),
+        (Some(t), None) => t.clone(),
+        (None, Some(e)) => e.clone(),
+        (None, None) => "Nadeshiko".to_string(),
+    };
+    let flag = |present: bool| if present { "Available" } else { "Missing" };
+    let unknowns = if ex.unknown_words.is_empty() {
+        "none".to_string()
+    } else {
+        ex.unknown_words.join(", ")
+    };
+    vec![
+        Line::from(vec![
+            Span::styled("Translation: ", Style::default().fg(Theme::SUBTEXT)),
+            Span::styled(format!("{trans}{mt_tag}"), Style::default().fg(Theme::TEXT)),
+        ]),
+        Line::from(vec![
+            Span::styled("Source:      ", Style::default().fg(Theme::SUBTEXT)),
+            Span::styled(source, Style::default().fg(Theme::CYAN)),
+        ]),
+        Line::from(vec![
+            Span::styled("Audio: ", Style::default().fg(Theme::SUBTEXT)),
+            Span::styled(
+                flag(ex.audio_url.is_some()),
+                Style::default().fg(Theme::GREEN),
+            ),
+            Span::styled("   Screenshot: ", Style::default().fg(Theme::SUBTEXT)),
+            Span::styled(
+                flag(ex.image_url.is_some()),
+                Style::default().fg(Theme::GREEN),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled("Unknowns:    ", Style::default().fg(Theme::SUBTEXT)),
+            Span::styled(unknowns, Style::default().fg(Theme::YELLOW)),
+        ]),
+    ]
 }
 
 fn render_selected_detail(f: &mut Frame<'_>, area: Rect, state: &OnlineBrowserState) {
@@ -273,53 +321,8 @@ fn render_selected_detail(f: &mut Frame<'_>, area: Rect, state: &OnlineBrowserSt
         );
         return;
     };
-
-    let trans = ex
-        .translation_en
-        .as_deref()
-        .unwrap_or("(no English translation provided)");
-    let mt_tag = if ex.translation_is_mt { " [MT]" } else { "" };
-    let source = match (&ex.source_title, &ex.episode_label) {
-        (Some(t), Some(e)) => format!("{t} · {e}"),
-        (Some(t), None) => t.clone(),
-        (None, Some(e)) => e.clone(),
-        (None, None) => "Nadeshiko".to_string(),
-    };
-    let audio_label = if ex.audio_url.is_some() {
-        "Available"
-    } else {
-        "Missing"
-    };
-    let img_label = if ex.image_url.is_some() {
-        "Available"
-    } else {
-        "Missing"
-    };
-    let unknowns = if ex.unknown_words.is_empty() {
-        "none".to_string()
-    } else {
-        ex.unknown_words.join(", ")
-    };
-
-    let lines = vec![
-        Line::from(vec![
-            Span::styled("Translation: ", Style::default().fg(Theme::SUBTEXT)),
-            Span::styled(format!("{trans}{mt_tag}"), Style::default().fg(Theme::TEXT)),
-        ]),
-        Line::from(vec![
-            Span::styled("Source:      ", Style::default().fg(Theme::SUBTEXT)),
-            Span::styled(source, Style::default().fg(Theme::CYAN)),
-        ]),
-        Line::from(vec![
-            Span::styled("Audio: ", Style::default().fg(Theme::SUBTEXT)),
-            Span::styled(audio_label, Style::default().fg(Theme::GREEN)),
-            Span::styled("   Screenshot: ", Style::default().fg(Theme::SUBTEXT)),
-            Span::styled(img_label, Style::default().fg(Theme::GREEN)),
-        ]),
-        Line::from(vec![
-            Span::styled("Unknowns:    ", Style::default().fg(Theme::SUBTEXT)),
-            Span::styled(unknowns, Style::default().fg(Theme::YELLOW)),
-        ]),
-    ];
-    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    f.render_widget(
+        Paragraph::new(build_detail_lines(ex)).wrap(Wrap { trim: false }),
+        inner,
+    );
 }

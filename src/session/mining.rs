@@ -22,6 +22,7 @@ use crate::ui::TerminalUi;
 
 mod actions;
 mod dict_resolve;
+mod handlers;
 mod save;
 
 use actions::run_card_turn;

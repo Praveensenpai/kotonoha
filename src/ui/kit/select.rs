@@ -64,6 +64,42 @@ pub fn run_select(spec: &SelectSpec<'_>) -> Result<Option<usize>> {
     run_select_with_tick(spec, None)
 }
 
+enum SelectKeyAction {
+    Continue,
+    Pick(Option<usize>),
+}
+
+fn handle_select_key(
+    key: crossterm::event::KeyEvent,
+    items: &[SelectItem],
+    selected: &mut usize,
+) -> SelectKeyAction {
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+        return SelectKeyAction::Pick(None);
+    }
+    match key.code {
+        KeyCode::Esc | KeyCode::Char('q') => SelectKeyAction::Pick(None),
+        KeyCode::Enter if !items[*selected].disabled => SelectKeyAction::Pick(Some(*selected)),
+        KeyCode::Up | KeyCode::Char('k') => {
+            *selected = selected.saturating_sub(1);
+            SelectKeyAction::Continue
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            *selected = (*selected + 1).min(items.len() - 1);
+            SelectKeyAction::Continue
+        }
+        KeyCode::Char(c @ '1'..='9') => {
+            let idx = c as usize - '1' as usize;
+            if idx < items.len() && !items[idx].disabled {
+                SelectKeyAction::Pick(Some(idx))
+            } else {
+                SelectKeyAction::Continue
+            }
+        }
+        _ => SelectKeyAction::Continue,
+    }
+}
+
 pub fn run_select_live<F>(spec: &SelectSpec<'_>, mut on_tick: F) -> Result<Option<usize>>
 where
     F: FnMut(&mut SelectItem),
@@ -81,9 +117,7 @@ where
 
     loop {
         if last_tick.elapsed() >= Duration::from_secs(1) {
-            for item in &mut items {
-                on_tick(item);
-            }
+            items.iter_mut().for_each(&mut on_tick);
             last_tick = std::time::Instant::now();
             dirty = true;
         }
@@ -107,21 +141,8 @@ where
             _ => continue,
         };
         dirty = true;
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            return Ok(None);
-        }
-        match key.code {
-            KeyCode::Esc | KeyCode::Char('q') => return Ok(None),
-            KeyCode::Enter if !items[selected].disabled => return Ok(Some(selected)),
-            KeyCode::Up | KeyCode::Char('k') => selected = selected.saturating_sub(1),
-            KeyCode::Down | KeyCode::Char('j') => selected = (selected + 1).min(items.len() - 1),
-            KeyCode::Char(c @ '1'..='9') if (c as usize - '0' as usize) <= items.len() => {
-                let idx = c as usize - '1' as usize;
-                if !items[idx].disabled {
-                    return Ok(Some(idx));
-                }
-            }
-            _ => {}
+        if let SelectKeyAction::Pick(res) = handle_select_key(key, &items, &mut selected) {
+            return Ok(res);
         }
     }
 }
@@ -152,25 +173,9 @@ fn run_select_with_tick(spec: &SelectSpec<'_>, _unused: Option<()>) -> Result<Op
             Event::Key(key) if key.kind == KeyEventKind::Press => key,
             _ => continue,
         };
-
         dirty = true;
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            return Ok(None);
-        }
-        match key.code {
-            KeyCode::Esc | KeyCode::Char('q') => return Ok(None),
-            KeyCode::Enter if !spec.items[selected].disabled => return Ok(Some(selected)),
-            KeyCode::Up | KeyCode::Char('k') => selected = selected.saturating_sub(1),
-            KeyCode::Down | KeyCode::Char('j') => {
-                selected = (selected + 1).min(spec.items.len() - 1);
-            }
-            KeyCode::Char(c @ '1'..='9') if (c as usize - '0' as usize) <= spec.items.len() => {
-                let idx = c as usize - '1' as usize;
-                if !spec.items[idx].disabled {
-                    return Ok(Some(idx));
-                }
-            }
-            _ => {}
+        if let SelectKeyAction::Pick(res) = handle_select_key(key, spec.items, &mut selected) {
+            return Ok(res);
         }
     }
 }

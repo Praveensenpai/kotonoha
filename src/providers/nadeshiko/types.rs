@@ -139,6 +139,24 @@ pub struct NadeshikoErrorBody {
     pub detail: Option<String>,
 }
 
+fn format_episode_label(seg: &NadeshikoSegment) -> Option<String> {
+    let trimmed = seg.episode_title.as_deref().map(str::trim).unwrap_or("");
+    if !trimmed.is_empty() {
+        Some(trimmed.to_string())
+    } else if seg.episode > 0 {
+        Some(format!("Episode {:02}", seg.episode))
+    } else {
+        None
+    }
+}
+
+fn non_empty_trimmed(opt: Option<&String>) -> Option<String> {
+    opt.map(String::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
 pub fn normalize_segment(
     seg: &NadeshikoSegment,
     target_word: &str,
@@ -152,20 +170,6 @@ pub fn normalize_segment(
     let media_title = media_map
         .and_then(|m| m.get(&seg.media_public_id))
         .and_then(NadeshikoMedia::display_title);
-    let episode_label = if let Some(ref ep_title) = seg.episode_title {
-        let trimmed = ep_title.trim();
-        if !trimmed.is_empty() {
-            Some(trimmed.to_string())
-        } else if seg.episode > 0 {
-            Some(format!("Episode {:02}", seg.episode))
-        } else {
-            None
-        }
-    } else if seg.episode > 0 {
-        Some(format!("Episode {:02}", seg.episode))
-    } else {
-        None
-    };
     let (translation_en, translation_is_mt) = match seg.text_en.as_ref() {
         Some(en) if !en.content.trim().is_empty() => (
             Some(en.content.trim().to_string()),
@@ -175,16 +179,8 @@ pub fn normalize_segment(
     };
     let (audio_url, image_url) = match seg.urls.as_ref() {
         Some(u) => (
-            u.audio_url
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string),
-            u.image_url
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string),
+            non_empty_trimmed(u.audio_url.as_ref()),
+            non_empty_trimmed(u.image_url.as_ref()),
         ),
         None => (None, None),
     };
@@ -201,7 +197,7 @@ pub fn normalize_segment(
         translation_en,
         translation_is_mt,
         source_title: media_title,
-        episode_label,
+        episode_label: format_episode_label(seg),
         speaker: None,
         cue_index: seg.position,
         start_ms: seg.start_time_ms,

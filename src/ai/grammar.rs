@@ -130,6 +130,32 @@ async fn try_cached_grammar(
     })
 }
 
+async fn store_cached_grammar(
+    db: &Database,
+    key: &str,
+    req: &GrammarRequest<'_>,
+    language: &str,
+    explanation: &GrammarBreakdown,
+    model_used: &str,
+) {
+    let Ok(json_str) = serde_json::to_string(explanation) else {
+        return;
+    };
+    let _ = db
+        .put_grammar_cache(
+            key,
+            GrammarCacheWrite {
+                sentence: req.sentence,
+                target_word: req.target_word,
+                language,
+                prompt_version: GRAMMAR_PROMPT_VERSION,
+                explanation_json: &json_str,
+                model_used,
+            },
+        )
+        .await;
+}
+
 pub async fn explain_grammar(
     client: &reqwest::Client,
     cfg: &AppConfig,
@@ -169,21 +195,7 @@ pub async fn explain_grammar(
     });
     let (explanation, model_used) = run_grammar_providers(client, cfg, &prompt_text).await?;
     if cfg.grammar.cache_enabled {
-        if let Ok(json_str) = serde_json::to_string(&explanation) {
-            let _ = db
-                .put_grammar_cache(
-                    &key,
-                    GrammarCacheWrite {
-                        sentence: req.sentence,
-                        target_word: req.target_word,
-                        language,
-                        prompt_version: GRAMMAR_PROMPT_VERSION,
-                        explanation_json: &json_str,
-                        model_used: &model_used,
-                    },
-                )
-                .await;
-        }
+        store_cached_grammar(db, &key, req, language, &explanation, &model_used).await;
     }
     Ok(GrammarExplanationOutcome {
         explanation,
