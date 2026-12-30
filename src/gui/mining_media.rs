@@ -301,6 +301,7 @@ pub fn start_single_word_session(
             };
             if let Some(c) = ctrl {
                 if let Ok(mut g) = st.lock() {
+                    g.active_identity = None;
                     g.session = Some(c);
                 }
                 crate::gui::mining_ctrl::load_active_card(&win, &st);

@@ -53,8 +53,9 @@ enabled = true
 language = "English"
 cache_enabled = true
 
-# Audio trimmer step sizes and minimum clip duration (press A in mining dashboard)
+# Preview selected cards and lines automatically in Mine, Queue and Explore
 [audio_editor]
+auto_audio = false
 step_ms = 100
 large_step_ms = 500
 minimum_duration_ms = 300

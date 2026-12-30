@@ -218,6 +218,8 @@ export component MainWindow inherits Window {
     callback mine-toggle-grammar();
     callback mine-regen-grammar();
     callback mine-sense-pick(int);
+    in property <bool> auto-audio;
+    callback toggle-auto();
     callback wave-toggle-play();
     callback wave-set-start(float);
     callback wave-set-end(float);
@@ -275,7 +277,7 @@ export component MainWindow inherits Window {
                 if root.active-view != 0 { root.nav-to(0); return accept; }
                 return reject;
             }
-            if root.active-view != 1 || !root.mine-has-card || root.edit-modal-open || root.sense-modal-open || root.nadeshiko-open {
+            if root.active-view != 1 || root.mine-loading || !root.mine-has-card || root.edit-modal-open || root.sense-modal-open || root.nadeshiko-open {
                 return reject;
             }
             if ev.text == "M" || (ev.text == "m" && ev.modifiers.shift) { root.mine-commit(); return accept; }
@@ -361,6 +363,8 @@ export component MainWindow inherits Window {
 
             if root.active-view == 1: PageFrame {
                 MiningView {
+                    auto-audio: root.auto-audio;
+                    toggle-auto => { root.toggle-auto(); }
                     has-card: root.mine-has-card;
                     loading: root.mine-loading;
                     status-notice: root.mine-notice;
@@ -429,6 +433,8 @@ export component MainWindow inherits Window {
 
             if root.active-view == 2: PageFrame {
                 ExploreView {
+                    auto-audio: root.auto-audio;
+                    toggle-auto => { root.toggle-auto(); }
                     is-narrow: root.width < 940px;
                     has-data: root.exp-has-data;
                     loading: root.exp-loading;
@@ -463,6 +469,8 @@ export component MainWindow inherits Window {
 
             if root.active-view == 3: PageFrame {
                 QueueView {
+                    auto-audio: root.auto-audio;
+                    toggle-auto => { root.toggle-auto(); }
                     has-entries: root.queue-has-entries;
                     active-index: root.queue-active-index;
                     entries: root.queue-entries;

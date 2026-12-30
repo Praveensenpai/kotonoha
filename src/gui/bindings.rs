@@ -13,6 +13,7 @@ use crate::gui::{
 use crate::ui_types::MainWindow;
 
 pub fn bind_all(ui: &MainWindow, state: &SharedState) {
+    super::audio::bind_auto_audio(ui, state);
     bind_nav(ui, state);
     bind_home_actions(ui, state);
     bind_mining_actions(ui, state);

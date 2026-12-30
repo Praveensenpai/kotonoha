@@ -241,6 +241,7 @@ fn apply_mine_ready(
             let empty = ctrl.is_empty();
             if let Ok(mut guard) = st.lock() {
                 guard.tokenizer = Some(tok);
+                guard.active_identity = None;
                 guard.session = Some(ctrl);
             }
             if empty {

@@ -20,7 +20,7 @@ use crate::ui_types::{DictOption, MainWindow};
 
 struct LoadedCardMedia {
     view: Option<ActiveCardView>,
-    audio_path: Option<PathBuf>,
+    changed: bool,
     raw_img: Option<(Vec<u8>, u32, u32)>,
     peaks: Vec<f32>,
     wave_range: (u64, u64),
@@ -76,7 +76,7 @@ pub fn load_active_card(ui: &MainWindow, state: &SharedState) {
             let Some(win) = weak.upgrade() else {
                 return;
             };
-            present_loaded_card(&win, loaded);
+            present_loaded_card(&win, loaded, &st);
         });
     });
 }
@@ -90,7 +90,7 @@ async fn load_card_payload(
     let Some(ref mut ctrl) = session else {
         return LoadedCardMedia {
             view: None,
-            audio_path: None,
+            changed: false,
             raw_img: None,
             peaks: Vec::new(),
             wave_range: (0, 1000),
@@ -118,10 +118,13 @@ async fn load_card_payload(
             .ok()
             .and_then(|g| g.grammar_cache_text.get(&v.example.identity).cloned())
     });
+    let mut changed = false;
     if let Ok(mut g) = st.lock() {
         g.session = session;
-        g.active_identity = view_opt.as_ref().map(|v| v.example.identity.clone());
-        g.active_audio_path = audio_path.clone();
+        let identity = view_opt.as_ref().map(|v| v.example.identity.clone());
+        changed = identity != g.active_identity;
+        g.active_identity = identity;
+        g.active_audio_path = audio_path;
         g.active_senses = view_opt
             .as_ref()
             .map(|v| v.senses.clone())
@@ -130,7 +133,7 @@ async fn load_card_payload(
     }
     LoadedCardMedia {
         view: view_opt,
-        audio_path,
+        changed,
         raw_img: img_p.as_deref().and_then(load_rgba_image),
         peaks,
         wave_range,
@@ -138,8 +141,7 @@ async fn load_card_payload(
     }
 }
 
-fn present_loaded_card(win: &MainWindow, loaded: LoadedCardMedia) {
-    let _ = loaded.audio_path;
+fn present_loaded_card(win: &MainWindow, loaded: LoadedCardMedia, state: &SharedState) {
     win.set_mine_loading(false);
     let Some(view) = loaded.view else {
         win.set_mine_has_card(false);
@@ -164,7 +166,9 @@ fn present_loaded_card(win: &MainWindow, loaded: LoadedCardMedia) {
         win.set_mine_grammar_open(false);
         win.set_mine_grammar_text(String::new().into());
     }
-    win.set_active_view(VIEW_MINE);
+    if loaded.changed {
+        super::audio::autoplay(win, state, VIEW_MINE);
+    }
 }
 
 fn apply_card_text(ui: &MainWindow, view: &ActiveCardView, frame: Option<Image>) {

@@ -1,5 +1,5 @@
 import { LineEdit, ListView } from "std-widgets.slint";
-import { Theme, PreviewButton, Icons, Badge, Panel, PillButton, EmptyState } from "theme.slint";
+import { Theme, AutoAudio, PreviewButton, Icons, Badge, Panel, PillButton, EmptyState } from "theme.slint";
 
 export struct ExploreRow {
     tier-label: string,
@@ -12,6 +12,8 @@ export struct ExploreRow {
 }
 
 export component ExploreView inherits Rectangle {
+    in property <bool> auto-audio;
+    callback toggle-auto();
     in property <bool> has-data: false;
     in property <bool> loading: false;
     in property <string> stats-label: "";
@@ -84,6 +86,7 @@ export component ExploreView inherits Rectangle {
                 compact: true;
                 clicked => { root.toggle-sort(); }
             }
+            AutoAudio { checked: root.auto-audio; y: (parent.height - self.height) / 2; clicked => { root.toggle-auto(); } }
             LineEdit {
                 horizontal-stretch: 1;
                 placeholder-text: "Search Japanese lines...";

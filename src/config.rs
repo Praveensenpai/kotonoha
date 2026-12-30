@@ -284,6 +284,13 @@ impl AppConfig {
         }
     }
 
+    pub fn save_auto_audio(enabled: bool) -> Result<()> {
+        let dir = default_config_dir();
+        let mut cfg = Self::load_disk_config_without_env_keys(&dir)?;
+        cfg.audio_editor.auto_audio = enabled;
+        cfg.save_to_dir(&dir)
+    }
+
     pub fn save(&self) -> Result<()> {
         self.save_to_dir(&default_config_dir())
     }

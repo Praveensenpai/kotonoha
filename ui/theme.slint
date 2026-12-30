@@ -296,3 +296,43 @@ export component EmptyState inherits Rectangle {
         }
     }
 }
+
+export component AutoAudio inherits Rectangle {
+    in property <bool> checked;
+    callback clicked();
+    width: 108px;
+    height: 30px;
+    accessible-role: checkbox;
+    accessible-label: "Auto audio";
+    accessible-checked: checked;
+    accessible-action-default => { root.clicked(); }
+    border-radius: Theme.radius-sm;
+    background: touch.pressed ? Theme.surface-4 : touch.has-hover ? Theme.surface-3 : transparent;
+    animate background { duration: Theme.fast; }
+    Rectangle {
+        x: 5px;
+        y: 7px;
+        width: 28px;
+        height: 16px;
+        border-radius: Theme.radius-pill;
+        background: root.checked ? Theme.primary : Theme.hairline-strong;
+        animate background { duration: Theme.motion; }
+        Rectangle {
+            x: root.checked ? 14px : 2px;
+            y: 2px;
+            width: 12px;
+            height: 12px;
+            border-radius: Theme.radius-pill;
+            background: Theme.ink;
+            animate x { duration: Theme.motion; easing: ease-out; }
+        }
+    }
+    Text {
+        x: 40px;
+        text: "Auto audio";
+        font-size: 12px;
+        color: root.checked ? Theme.ink : Theme.ink-muted;
+        vertical-alignment: center;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}

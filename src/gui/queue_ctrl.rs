@@ -73,25 +73,32 @@ async fn fetch_word_sets(cfg: &crate::config::AppConfig) -> (HashSet<String>, Ha
     (k, ig)
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum WindowChange {
+    Refresh,
+    Select,
+    Rebuild,
+}
+
 pub fn refresh_queue(ui: &MainWindow, state: &SharedState) {
-    load_window(ui, state, true, |_| {});
+    load_window(ui, state, WindowChange::Refresh, |_| {});
 }
 
 pub fn select_entry(ui: &MainWindow, state: &SharedState, idx: i32) {
     if let Ok(index) = usize::try_from(idx) {
-        load_window(ui, state, false, |q| q.entry_idx = index);
+        load_window(ui, state, WindowChange::Select, |q| q.entry_idx = index);
     }
 }
 
 pub fn window_changed(ui: &MainWindow, state: &SharedState, secs: f32) {
     let ms = (secs.round() as u64).clamp(5, 60) * 1000;
-    load_window(ui, state, false, |q| q.window_ms = ms);
+    load_window(ui, state, WindowChange::Rebuild, |q| q.window_ms = ms);
 }
 
 fn load_window(
     ui: &MainWindow,
     state: &SharedState,
-    refresh: bool,
+    change: WindowChange,
     update: impl FnOnce(&mut QueueState),
 ) {
     super::audio::stop(ui, state);
@@ -116,7 +123,7 @@ fn load_window(
     rt.spawn(async move {
         let (known, ignored) = fetch_word_sets(&cfg).await;
         let result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-            if refresh {
+            if change == WindowChange::Refresh {
                 read_subtitles(&mut q)?;
             }
             let tok = tok.or_else(|| {
@@ -127,7 +134,7 @@ fn load_window(
             });
             q.entry_idx = q.entry_idx.min(q.entries.len().saturating_sub(1));
             rebuild_lines_locked(&mut q, tok.as_deref(), &known, &ignored);
-            Ok((q, tok))
+            Ok((q, tok, change))
         })
         .await
         .map_err(anyhow::Error::from)
@@ -140,7 +147,7 @@ fn apply_window(
     win: &MainWindow,
     st: &SharedState,
     request: Arc<()>,
-    result: anyhow::Result<(QueueState, Option<Arc<JapaneseTokenizer>>)>,
+    result: anyhow::Result<(QueueState, Option<Arc<JapaneseTokenizer>>, WindowChange)>,
 ) {
     let Ok(mut g) = st.lock() else {
         return;
@@ -148,8 +155,10 @@ fn apply_window(
     if !Arc::ptr_eq(&request, &g.queue.request) {
         return;
     }
+    let mut play = false;
     match result {
-        Ok((mut q, tok)) => {
+        Ok((mut q, tok, change)) => {
+            play = change != WindowChange::Rebuild;
             q.show_all_tokens = g.queue.show_all_tokens;
             g.queue = q;
             if tok.is_some() {
@@ -161,6 +170,9 @@ fn apply_window(
     }
     drop(g);
     sync_ui(win, st);
+    if play {
+        super::audio::autoplay(win, st, VIEW_QUEUE);
+    }
 }
 
 pub fn remove_entry(ui: &MainWindow, state: &SharedState, idx: i32) {
@@ -192,7 +204,7 @@ pub fn remove_entry(ui: &MainWindow, state: &SharedState, idx: i32) {
         true
     };
     if removed {
-        load_window(ui, state, false, |_| {});
+        load_window(ui, state, WindowChange::Rebuild, |_| {});
     }
 }
 
@@ -216,10 +228,14 @@ pub fn select_line(ui: &MainWindow, state: &SharedState, idx: i32) {
         return;
     }
     if let Ok(mut g) = state.lock() {
+        if g.queue.line_idx == idx as usize {
+            return;
+        }
         g.queue.line_idx = (idx as usize).min(g.queue.lines.len().saturating_sub(1));
         g.queue.word_idx = 0;
     }
     sync_ui(ui, state);
+    super::audio::autoplay(ui, state, VIEW_QUEUE);
 }
 
 pub fn select_word(ui: &MainWindow, state: &SharedState, idx: i32) {

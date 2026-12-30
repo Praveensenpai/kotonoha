@@ -1,6 +1,8 @@
-import { Theme, PreviewButton } from "theme.slint";
+import { Theme, AutoAudio, PreviewButton } from "theme.slint";
 
 export component WaveformBar inherits Rectangle {
+    in property <bool> auto-audio;
+    callback toggle-auto();
     in property <[float]> peaks;
     in property <float> start-frac: 0.15;
     in property <float> end-frac: 0.85;
@@ -40,6 +42,7 @@ export component WaveformBar inherits Rectangle {
             clicked => { root.toggle-play(); }
         }
 
+        AutoAudio { checked: root.auto-audio; y: (parent.height - self.height) / 2; clicked => { root.toggle-auto(); } }
         // Start timestamp badge
         if parent.width >= 680px: Text {
             text: root.start-label;

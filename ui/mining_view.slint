@@ -84,6 +84,8 @@ export component MiningView inherits Rectangle {
     callback action-select-dict(int);
     callback action-toggle-grammar();
     callback action-regen-grammar();
+    in property <bool> auto-audio;
+    callback toggle-auto();
     callback wave-toggle-play();
     callback wave-set-start(float);
     callback wave-set-end(float);
@@ -603,6 +605,8 @@ export component MiningView inherits Rectangle {
 
         // Bottom waveform audio trim bar
         WaveformBar {
+            auto-audio: root.auto-audio;
+            toggle-auto => { root.toggle-auto(); }
             peaks: root.wave-peaks;
             start-frac: root.wave-start;
             end-frac: root.wave-end;

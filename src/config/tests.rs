@@ -89,3 +89,23 @@ fn preparation_defaults_to_two_and_bounds_parallelism() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn auto_audio_is_opt_in_and_survives_restart() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("config.toml");
+    std::fs::write(
+        &file,
+        "media_dir = 'media'\ndb_path = 'test.db'\n[audio_editor]\nstep_ms = 75",
+    )?;
+    let mut config = AppConfig::load_disk_config_without_env_keys(dir.path())?;
+    assert!(!config.audio_editor.auto_audio);
+    for enabled in [true, false] {
+        config.audio_editor.auto_audio = enabled;
+        config.save_to_dir(dir.path())?;
+        config = AppConfig::load_disk_config_without_env_keys(dir.path())?;
+        assert_eq!(config.audio_editor.auto_audio, enabled);
+        assert_eq!(config.audio_editor.step_ms, 75);
+    }
+    Ok(())
+}

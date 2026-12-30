@@ -107,6 +107,7 @@ impl Default for GrammarSettings {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AudioEditorSettings {
+    pub auto_audio: bool,
     pub step_ms: u64,
     pub large_step_ms: u64,
     pub minimum_duration_ms: u64,
@@ -115,6 +116,7 @@ pub struct AudioEditorSettings {
 impl Default for AudioEditorSettings {
     fn default() -> Self {
         Self {
+            auto_audio: false,
             step_ms: 100,
             large_step_ms: 500,
             minimum_duration_ms: 300,

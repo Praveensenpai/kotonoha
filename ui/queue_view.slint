@@ -1,5 +1,5 @@
 import { ListView, Slider } from "std-widgets.slint";
-import { Theme, PreviewButton, Icons, Badge, Panel, PillButton, EmptyState } from "theme.slint";
+import { Theme, AutoAudio, PreviewButton, Icons, Badge, Panel, PillButton, EmptyState } from "theme.slint";
 
 export struct QueueEntryRow {
     title: string,
@@ -24,6 +24,8 @@ export struct QueueWordChip {
 }
 
 export component QueueView inherits Rectangle {
+    in property <bool> auto-audio;
+    callback toggle-auto();
     in property <bool> has-entries: false;
     in property <int> active-index: 0;
     in property <[QueueEntryRow]> entries;
@@ -147,6 +149,7 @@ export component QueueView inherits Rectangle {
                         Text { text: root.active-title; color: Theme.ink; font-size: 14px; font-weight: 600; overflow: elide; }
                         Text { text: root.active-timestamp; color: Theme.ink-subtle; font-family: Theme.font-mono; font-size: 11px; }
                     }
+                    AutoAudio { checked: root.auto-audio; y: (parent.height - self.height) / 2; clicked => { root.toggle-auto(); } }
                     Text {
                         text: "±\{Math.round(root.window-secs)}s";
                         color: Theme.primary-hover;

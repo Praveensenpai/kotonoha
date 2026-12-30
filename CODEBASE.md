@@ -382,7 +382,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn promote_model (& mut self , winning_model : & str) -> bool
   ```
 
-### `src/config/card_quality.rs` (Role: general, Lines: 123)
+### `src/config/card_quality.rs` (Role: general, Lines: 125)
 - **Responsibility**: Core general logic in src/config/card_quality.rs
 - **Imports**: use serde :: { Deserialize , Serialize } 
 - **Types & Enums**:
@@ -402,11 +402,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn has_api_key (& self) -> bool
   ```
 
-### `src/config/tests.rs` (Role: general, Lines: 91)
+### `src/config/tests.rs` (Role: general, Lines: 111)
 - **Responsibility**: Core general logic in src/config/tests.rs
 - **Imports**: use super :: * 
 
-### `src/config.rs` (Role: general, Lines: 343)
+### `src/config.rs` (Role: general, Lines: 350)
 - **Responsibility**: Core general logic in src/config.rs
 - **Imports**: use anyhow :: Result , use serde :: { Deserialize , Serialize } , use std :: path :: PathBuf , pub (crate) use ai :: cli_in_path , pub use ai :: AiSettings , pub use card_quality :: { AudioEditorSettings , GrammarSettings , MiningSettings , NadeshikoSettings } 
 - **Types & Enums**:
@@ -424,6 +424,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn default_config_dir () -> PathBuf
   fn inspect () -> Result < Self >
   fn load () -> Result < Self >
+  fn save_auto_audio (enabled : bool) -> Result < () >
   fn save (& self) -> Result < () >
   fn persist_ai_model_order (winning_model : & str) -> Result < bool >
   ```
@@ -873,7 +874,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn confirm_cli (message : & str , default_yes : bool) -> io :: Result < bool >
   ```
 
-### `src/gui/audio.rs` (Role: tui, Lines: 248)
+### `src/gui/audio.rs` (Role: tui, Lines: 310)
 - **Responsibility**: Core tui logic in src/gui/audio.rs
 - **Imports**: use std :: future :: Future , use std :: path :: PathBuf , use std :: process :: Stdio , use std :: sync :: Arc , use slint :: ComponentHandle , use tokio :: process :: Command , use tokio :: sync :: oneshot , use tokio :: task :: Id , use super :: state :: SharedState , use crate :: ui_types :: MainWindow
 - **Types & Enums**:
@@ -888,9 +889,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn stop (ui : & MainWindow , state : & SharedState)
   fn toggle (ui : & MainWindow , state : & SharedState , source : Source , prepare : impl Future < Output = Result < Clip , String > > + Send + 'static ,)
   fn cue (ui : & MainWindow , state : & SharedState , source : Source , segment : Option < (PathBuf , u64 , u64) > ,)
+  fn bind_auto_audio (ui : & MainWindow , state : & SharedState)
+  fn autoplay (ui : & MainWindow , state : & SharedState , view : i32)
   ```
 
-### `src/gui/bindings.rs` (Role: tui, Lines: 365)
+### `src/gui/bindings.rs` (Role: tui, Lines: 366)
 - **Responsibility**: Core tui logic in src/gui/bindings.rs
 - **Imports**: use std :: sync :: Arc , use slint :: { ComponentHandle , Image } , use crate :: gui :: state :: { pick_media_dialog , SharedState , VIEW_BUNDLES , VIEW_DOCTOR , VIEW_HOME , VIEW_QUEUE , VIEW_REPORTS , VIEW_SETTINGS , VIEW_VOCAB , } , use crate :: gui :: { explore_ctrl , home_ctrl , manage_ctrl , mining_ctrl , mining_media , nadeshiko_ctrl , queue_ctrl , settings_ctrl , } , use crate :: ui_types :: MainWindow 
 - **Public Functions & Signatures**:
@@ -906,7 +909,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn bind_all (ui : & MainWindow , state : & SharedState)
   ```
 
-### `src/gui/explore_ctrl.rs` (Role: tui, Lines: 380)
+### `src/gui/explore_ctrl.rs` (Role: tui, Lines: 385)
 - **Responsibility**: Core tui logic in src/gui/explore_ctrl.rs
 - **Imports**: use std :: collections :: HashMap , use std :: path :: PathBuf , use std :: sync :: Arc , use slint :: ComponentHandle , use crate :: db :: Database , use crate :: dict :: { DictionaryService , LookupLimits } , use crate :: gui :: explore_item :: { build_explore_lines , filter_lines , sort_lines } , use crate :: gui :: explore_sync :: sync_ui , use crate :: gui :: mining_media :: start_single_word_session , use crate :: gui :: state :: { ExploreState , SharedState , VIEW_EXPLORE } , use crate :: miner :: { context , BuildCandidateParams , MiningEngine } , use crate :: nlp :: JapaneseTokenizer , use crate :: ui_types :: MainWindow
 - **Public Functions & Signatures**:
@@ -949,7 +952,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn sync_ui (ui : & MainWindow , state : & SharedState)
   ```
 
-### `src/gui/home_ctrl.rs` (Role: tui, Lines: 382)
+### `src/gui/home_ctrl.rs` (Role: tui, Lines: 383)
 - **Responsibility**: Core tui logic in src/gui/home_ctrl.rs
 - **Imports**: use std :: path :: PathBuf , use std :: sync :: Arc , use slint :: ComponentHandle , use crate :: anki , use crate :: commands , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: DictionaryService , use crate :: gui :: state :: { SharedState , VIEW_MINE } , use crate :: gui :: { explore_ctrl , mining_ctrl } , use crate :: miner :: MiningEngine , use crate :: nlp :: JapaneseTokenizer , use crate :: queue , use crate :: reports , use crate :: session :: controller :: SessionController , use crate :: srt :: SubtitleSentence , use crate :: ui_types :: MainWindow 
 - **Public Functions & Signatures**:
@@ -979,7 +982,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn clear_all_reports (ui : & MainWindow , state : & SharedState)
   ```
 
-### `src/gui/mining_ctrl.rs` (Role: tui, Lines: 395)
+### `src/gui/mining_ctrl.rs` (Role: tui, Lines: 399)
 - **Responsibility**: Core tui logic in src/gui/mining_ctrl.rs
 - **Imports**: use std :: path :: PathBuf , use std :: sync :: Arc , use slint :: { ComponentHandle , Image , ModelRc , VecModel } , use crate :: db :: Database , use crate :: domain :: DraftEditableFields , use crate :: format :: format_timestamp , use crate :: gui :: mining_media :: { apply_wave_bounds , finish_advance , run_session_transition , SessionOp , } , use crate :: gui :: state :: { build_pitch_morae , load_rgba_image , rgba_to_slint_image , split_sentence_highlight , SharedState , VIEW_MINE , } , use crate :: media :: { compute_waveform_peaks , DEFAULT_WAVEFORM_BUCKETS } , use crate :: session :: controller :: { ActiveCardView , AdvanceState } , use crate :: session :: controller_media :: ensure_preview_media , use crate :: ui_types :: { DictOption , MainWindow } 
 - **Public Functions & Signatures**:
@@ -998,7 +1001,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn select_dict_candidate (ui : & MainWindow , state : & SharedState , idx : i32)
   ```
 
-### `src/gui/mining_media.rs` (Role: tui, Lines: 313)
+### `src/gui/mining_media.rs` (Role: tui, Lines: 314)
 - **Responsibility**: Core tui logic in src/gui/mining_media.rs
 - **Imports**: use std :: sync :: Arc , use slint :: { ComponentHandle , Image , ModelRc , VecModel } , use crate :: ai :: grammar :: { explain_grammar , GrammarExplanationOutcome , GrammarRequest } , use crate :: db :: Database , use crate :: domain :: AudioBoundaries , use crate :: format :: format_ms_precise , use crate :: gui :: state :: { SharedState , VIEW_MINE } , use crate :: session :: controller :: { AdvanceState , SessionController } , use crate :: ui_types :: MainWindow 
 - **Types & Enums**:
@@ -1040,7 +1043,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn sync_ui (ui : & MainWindow , state : & SharedState)
   ```
 
-### `src/gui/queue_ctrl.rs` (Role: tui, Lines: 296)
+### `src/gui/queue_ctrl.rs` (Role: tui, Lines: 312)
 - **Responsibility**: Core tui logic in src/gui/queue_ctrl.rs
 - **Imports**: use std :: collections :: HashSet , use std :: sync :: Arc , use slint :: ComponentHandle , use super :: state :: QueueState , use crate :: commands , use crate :: db :: Database , use crate :: gui :: mining_media :: start_single_word_session , use crate :: gui :: queue_build :: { rebuild_lines_locked , sync_ui } , use crate :: gui :: state :: { SharedState , VIEW_QUEUE } , use crate :: miner :: { context , BuildCandidateParams , MiningEngine } , use crate :: nlp :: JapaneseTokenizer , use crate :: queue :: { self , QueueEntry } , use crate :: srt , use crate :: ui_types :: MainWindow
 - **Types & Enums**:

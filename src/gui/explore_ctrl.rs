@@ -49,6 +49,7 @@ pub fn start_explore(ui: &MainWindow, state: &SharedState, paths: Vec<PathBuf>) 
                     win.set_exp_status(String::new().into());
                     sync_ui(&win, &st);
                     lookup_active_word(&win, &st);
+                    super::audio::autoplay(&win, &st, VIEW_EXPLORE);
                 }
                 Err(e) => {
                     win.set_exp_has_data(false);
@@ -136,11 +137,15 @@ pub fn select_row(ui: &MainWindow, state: &SharedState, idx: i32) {
     }
     if let Ok(mut g) = state.lock() {
         if let Some(exp) = g.explore.as_mut() {
+            if exp.selected_row == idx as usize {
+                return;
+            }
             exp.selected_row = (idx as usize).min(exp.visible_indices.len().saturating_sub(1));
         }
     }
     sync_ui(ui, state);
     lookup_active_word(ui, state);
+    super::audio::autoplay(ui, state, VIEW_EXPLORE);
 }
 
 pub fn select_unknown(ui: &MainWindow, state: &SharedState, idx: i32) {

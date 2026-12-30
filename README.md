@@ -92,6 +92,8 @@ kotonoha --config               # Open in Settings
 
 In Queue, select a saved moment to see nearby dialogue. If the video is missing, restore it at the displayed path. For missing or unreadable subtitles, place a matching `.ja.srt` next to the video and click **Refresh Queue**. Widen the time window for a gap in dialogue.
 
+Turn on **Auto audio** in Mine, Queue or Explore to hear the current clip and each new card or selected line. The switch is shared across these views and saved between sessions. It defaults to off. Turn it off to stop playback. Manual Play remains available.
+
 Click **Play** in Queue, Explore, Mine, or Nadeshiko. Click again to stop, or choose another line to switch previews. Mine plays the range between the waveform handles. A moving line shows approximate playback progress. Drag a handle to stop playback and adjust the clip. Install mpv or ffplay for local clips.
 
 ### Headless CLI

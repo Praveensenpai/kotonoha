@@ -215,6 +215,68 @@ pub fn cue(
     });
 }
 
+pub fn bind_auto_audio(ui: &MainWindow, state: &SharedState) {
+    if let Ok(g) = state.lock() {
+        ui.set_auto_audio(g.cfg.audio_editor.auto_audio);
+    }
+    let (weak, st) = (ui.as_weak(), Arc::clone(state));
+    ui.on_toggle_auto(move || {
+        let Some(win) = weak.upgrade() else { return };
+        let enabled = !win.get_auto_audio();
+        win.set_auto_audio(enabled);
+        if let Ok(mut g) = st.lock() {
+            g.cfg.audio_editor.auto_audio = enabled;
+        }
+        if enabled {
+            autoplay(&win, &st, win.get_active_view());
+        } else {
+            stop(&win, &st);
+        }
+        if let Err(err) = crate::config::AppConfig::save_auto_audio(enabled) {
+            let msg = format!("Could not save Auto audio. {err}").into();
+            match win.get_active_view() {
+                super::state::VIEW_QUEUE => win.set_queue_status(msg),
+                super::state::VIEW_EXPLORE => win.set_exp_status(msg),
+                _ => win.set_mine_notice(msg),
+            }
+        }
+    });
+}
+
+pub fn autoplay(ui: &MainWindow, state: &SharedState, view: i32) {
+    use super::state::{VIEW_EXPLORE, VIEW_MINE, VIEW_QUEUE};
+    if !ui.get_auto_audio() || ui.get_active_view() != view {
+        return;
+    }
+    let Ok(g) = state.lock() else { return };
+    let source = match view {
+        VIEW_MINE
+            if ui.get_mine_has_card() && !ui.get_mine_loading() && !ui.get_nadeshiko_open() =>
+        {
+            Source::Mine
+        }
+        VIEW_QUEUE if !g.queue.lines.is_empty() => Source::Queue(g.queue.line_idx as i32),
+        VIEW_EXPLORE if ui.get_exp_has_data() && !ui.get_exp_loading() => {
+            let Some(exp) = &g.explore else { return };
+            if exp.visible_indices.is_empty() {
+                return;
+            }
+            Source::Explore(exp.selected_row as i32)
+        }
+        _ => return,
+    };
+    if g.audio.active.as_ref().is_some_and(|(s, ..)| *s == source) {
+        return;
+    }
+    drop(g);
+    match source {
+        Source::Mine => super::mining_media::wave_toggle_play(ui, state),
+        Source::Queue(i) => super::queue_ctrl::preview_line(ui, state, i),
+        Source::Explore(i) => super::explore_ctrl::preview_audio(ui, state, i),
+        Source::Online(_) => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
