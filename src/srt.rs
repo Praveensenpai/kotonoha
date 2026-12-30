@@ -3,22 +3,22 @@ use regex::Regex;
 use std::path::Path;
 use std::sync::LazyLock;
 
-static RE_HTML: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]*>").unwrap());
-static RE_ASS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{[^}]*\}").unwrap());
-static RE_FULL_PARENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"（[^）]*）").unwrap());
-static RE_HALF_PARENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\([^)]*\)").unwrap());
-static RE_SPACES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
-static RE_SRT: LazyLock<Regex> = LazyLock::new(|| {
+static RE_HTML: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"<[^>]*>").ok());
+static RE_ASS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\{[^}]*\}").ok());
+static RE_FULL_PARENS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"（[^）]*）").ok());
+static RE_HALF_PARENS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\([^)]*\)").ok());
+static RE_SPACES: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\s+").ok());
+static RE_SRT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
         r"(?s)(\d+)\s*\n(\d{2}:\d{2}:\d{2}[,\.]\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2}[,\.]\d{3})\s*\n(.*?)(?:\n\r?\n|\z)",
     )
-    .unwrap()
+    .ok()
 });
-static RE_ASS_LINE: LazyLock<Regex> = LazyLock::new(|| {
+static RE_ASS_LINE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
         r"(?i)Dialogue:\s*\d+,\s*(\d{1,2}:\d{2}:\d{2}[\.\,]\d{2,3}),\s*(\d{1,2}:\d{2}:\d{2}[\.\,]\d{2,3}),[^,]*,\s*([^,]*),\s*[^,]*,\s*[^,]*,\s*[^,]*,\s*[^,]*,\s*(.*)",
     )
-    .unwrap()
+    .ok()
 });
 
 mod ocr;
@@ -118,18 +118,28 @@ fn format_srt_timestamp(ms: u64) -> String {
     format!("{hours:02}:{mins:02}:{secs:02},{millis:03}")
 }
 
+fn strip_all(re: &LazyLock<Option<Regex>>, input: &str) -> String {
+    re.as_ref().map_or_else(
+        || input.to_string(),
+        |r| r.replace_all(input, "").into_owned(),
+    )
+}
+
 fn clean_text(text: &str) -> String {
-    let cleaned = RE_HTML.replace_all(text, "");
-    let cleaned = RE_ASS.replace_all(&cleaned, "");
-    let cleaned = RE_FULL_PARENS.replace_all(&cleaned, "");
-    let cleaned = RE_HALF_PARENS.replace_all(&cleaned, "");
+    let cleaned = strip_all(&RE_HTML, text);
+    let cleaned = strip_all(&RE_ASS, &cleaned);
+    let cleaned = strip_all(&RE_FULL_PARENS, &cleaned);
+    let cleaned = strip_all(&RE_HALF_PARENS, &cleaned);
     let flattened = cleaned
         .replace("\\N", " ")
         .replace("\\n", " ")
         .replace("\r\n", " ")
         .replace(['\n', '\r'], " ");
 
-    RE_SPACES.replace_all(flattened.trim(), " ").to_string()
+    RE_SPACES.as_ref().map_or_else(
+        || flattened.trim().to_string(),
+        |re| re.replace_all(flattened.trim(), " ").into_owned(),
+    )
 }
 
 fn parse_time_srt(s: &str) -> Option<u64> {
@@ -156,8 +166,11 @@ fn parse_time_srt(s: &str) -> Option<u64> {
 
 fn parse_srt(content: &str) -> Result<Vec<SubtitleSentence>> {
     let mut raw_cues = Vec::new();
+    let Some(re_srt) = RE_SRT.as_ref() else {
+        return Ok(Vec::new());
+    };
 
-    for cap in RE_SRT.captures_iter(content) {
+    for cap in re_srt.captures_iter(content) {
         let index: usize = cap[1].parse().unwrap_or(0);
         let start_str = &cap[2];
         let end_str = &cap[3];
@@ -299,9 +312,12 @@ fn flush_ended_lines(
 fn parse_ass(content: &str) -> Result<Vec<SubtitleSentence>> {
     let mut result = Vec::new();
     let mut idx = 1;
+    let Some(re_ass_line) = RE_ASS_LINE.as_ref() else {
+        return Ok(Vec::new());
+    };
 
     for line in content.lines() {
-        if let Some(cap) = RE_ASS_LINE.captures(line) {
+        if let Some(cap) = re_ass_line.captures(line) {
             let start_str = &cap[1];
             let end_str = &cap[2];
             let actor_raw = cap[3].trim();

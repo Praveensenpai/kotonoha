@@ -1542,7 +1542,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/srt/tests.rs
 - **Imports**: use super :: * 
 
-### `src/srt.rs` (Role: general, Lines: 337)
+### `src/srt.rs` (Role: general, Lines: 353)
 - **Responsibility**: Core general logic in src/srt.rs
 - **Imports**: use anyhow :: { Context , Result } , use regex :: Regex , use std :: path :: Path , use std :: sync :: LazyLock 
 - **Types & Enums**:
