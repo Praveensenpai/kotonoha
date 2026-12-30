@@ -317,7 +317,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn save_check_cache (cache_path : & Path , now_unix : u64 , latest_version : & str)
   ```
 
-### `src/commands/update/installer.rs` (Role: general, Lines: 196)
+### `src/commands/update/installer.rs` (Role: general, Lines: 200)
 - **Responsibility**: Core general logic in src/commands/update/installer.rs
 - **Imports**: use anyhow :: { bail , Context , Result } , use flate2 :: read :: GzDecoder , use indicatif :: { ProgressBar , ProgressStyle } , use std :: io :: { Cursor , Read , Write } , use std :: os :: unix :: fs :: PermissionsExt , use std :: path :: Path , use tar :: Archive 
 - **Types & Enums**:
@@ -329,10 +329,10 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn download_archive_bytes (client : & reqwest :: Client , url : & str , user_agent : & str , expected_size : u64 , quiet : bool ,) -> Result < Vec < u8 > >
   fn extract_release_archive (archive_bytes : & [u8]) -> Result < ExtractedArchive >
   fn install_binary_atomically (target_exe : & Path , binary_bytes : & [u8]) -> Result < () >
-  fn install_companion_files (extracted : & ExtractedArchive) -> Vec < String >
+  fn install_companion_files (extracted : & ExtractedArchive , target_exe : & Path) -> Vec < String >
   ```
 
-### `src/commands/update/tests.rs` (Role: general, Lines: 184)
+### `src/commands/update/tests.rs` (Role: general, Lines: 201)
 - **Responsibility**: Core general logic in src/commands/update/tests.rs
 - **Imports**: use super :: installer :: { extract_release_archive , install_binary_atomically } , use super :: * , use flate2 :: write :: GzEncoder , use flate2 :: Compression , use std :: os :: unix :: fs :: PermissionsExt , use tar :: Builder 
 

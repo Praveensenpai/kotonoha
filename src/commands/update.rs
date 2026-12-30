@@ -316,7 +316,7 @@ pub(super) async fn install_release_into_target(
     .await?;
     let extracted = extract_release_archive(&archive_bytes)?;
     install_binary_atomically(target_exe, &extracted.binary)?;
-    Ok(install_companion_files(&extracted))
+    Ok(install_companion_files(&extracted, target_exe))
 }
 
 async fn run_update_with_api(

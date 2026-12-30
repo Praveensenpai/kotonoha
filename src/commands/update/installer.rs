@@ -142,7 +142,7 @@ fn write_companion_file(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub fn install_companion_files(extracted: &ExtractedArchive) -> Vec<String> {
+pub fn install_companion_files(extracted: &ExtractedArchive, target_exe: &Path) -> Vec<String> {
     let mut installed = Vec::new();
     if let Some(bytes) = &extracted.bash_completion {
         if let Some(data_dir) = dirs::data_dir() {
@@ -160,11 +160,22 @@ pub fn install_companion_files(extracted: &ExtractedArchive) -> Vec<String> {
             }
         }
     }
-    install_desktop_assets(extracted, &mut installed);
+    install_desktop_assets(extracted, target_exe, &mut installed);
     installed
 }
 
-fn install_desktop_assets(extracted: &ExtractedArchive, installed: &mut Vec<String>) {
+pub(super) fn patch_desktop_exec(bytes: &[u8], target_exe: &Path) -> String {
+    let cleaned = target_exe.display().to_string();
+    let cleaned = cleaned.strip_suffix(" (deleted)").unwrap_or(&cleaned);
+    let exec_line = format!("Exec=\"{}\" %F", cleaned);
+    String::from_utf8_lossy(bytes).replace("Exec=kotonoha %F", &exec_line)
+}
+
+fn install_desktop_assets(
+    extracted: &ExtractedArchive,
+    target_exe: &Path,
+    installed: &mut Vec<String>,
+) {
     let Some(data_dir) = dirs::data_dir() else {
         return;
     };
@@ -179,14 +190,7 @@ fn install_desktop_assets(extracted: &ExtractedArchive, installed: &mut Vec<Stri
     };
     let apps_dir = data_dir.join("applications");
     let desktop_dest = apps_dir.join("kotonoha.desktop");
-    let exec_line = std::env::current_exe()
-        .ok()
-        .map(|p| format!("Exec=\"{}\" %F", p.display()));
-    let content = String::from_utf8_lossy(bytes);
-    let patched = match exec_line {
-        Some(line) => content.replace("Exec=kotonoha %F", &line),
-        None => content.into_owned(),
-    };
+    let patched = patch_desktop_exec(bytes, target_exe);
     if write_companion_file(&desktop_dest, patched.as_bytes()).is_ok() {
         let _ = std::process::Command::new("update-desktop-database")
             .arg(&apps_dir)

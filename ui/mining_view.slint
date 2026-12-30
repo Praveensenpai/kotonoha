@@ -152,12 +152,13 @@ export component MiningView inherits Rectangle {
                     if root.frame-timestamp != "": Rectangle {
                         x: parent.width - self.width - 10px;
                         y: parent.height - self.height - 10px;
+                        width: ts-layout.preferred-width;
                         height: 22px;
                         border-radius: Theme.radius-sm;
                         background: Theme.canvas.with-alpha(0.82);
                         border-width: 1px;
                         border-color: Theme.hairline;
-                        HorizontalLayout {
+                        ts-layout := HorizontalLayout {
                             padding-left: 7px;
                             padding-right: 7px;
                             Text {

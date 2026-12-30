@@ -182,3 +182,20 @@ fn auto_check_respects_24_hour_throttle_and_skip_flags() {
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
+
+#[test]
+fn patch_desktop_exec_strips_deleted_suffix() {
+    use super::installer::patch_desktop_exec;
+    use std::path::Path;
+
+    let template = b"[Desktop Entry]\nExec=kotonoha %F\nTerminal=false\n";
+    let normal = patch_desktop_exec(template, Path::new("/home/user/.local/bin/kotonoha"));
+    assert!(normal.contains("Exec=\"/home/user/.local/bin/kotonoha\" %F"));
+
+    let deleted = patch_desktop_exec(
+        template,
+        Path::new("/home/user/.local/bin/kotonoha (deleted)"),
+    );
+    assert!(deleted.contains("Exec=\"/home/user/.local/bin/kotonoha\" %F"));
+    assert!(!deleted.contains("(deleted)"));
+}
