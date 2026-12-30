@@ -38,6 +38,8 @@
 curl -fsSL https://raw.githubusercontent.com/Praveensenpai/kotonoha/main/install.sh | bash
 ```
 
+Installs the binary, desktop launcher entry, app icon, bash completion, and `mpv` script.
+
 Update anytime:
 
 ```bash

@@ -10,6 +10,8 @@ pub struct ExtractedArchive {
     pub binary: Vec<u8>,
     pub bash_completion: Option<Vec<u8>>,
     pub mpv_script: Option<Vec<u8>>,
+    pub desktop_entry: Option<Vec<u8>>,
+    pub icon_svg: Option<Vec<u8>>,
 }
 
 pub async fn download_archive_bytes(
@@ -65,6 +67,8 @@ pub fn extract_release_archive(archive_bytes: &[u8]) -> Result<ExtractedArchive>
     let mut binary: Option<Vec<u8>> = None;
     let mut bash_completion: Option<Vec<u8>> = None;
     let mut mpv_script: Option<Vec<u8>> = None;
+    let mut desktop_entry: Option<Vec<u8>> = None;
+    let mut icon_svg: Option<Vec<u8>> = None;
 
     for entry_res in archive
         .entries()
@@ -82,6 +86,8 @@ pub fn extract_release_archive(archive_bytes: &[u8]) -> Result<ExtractedArchive>
             "kotonoha" => binary = Some(content),
             "completions/kotonoha.bash" => bash_completion = Some(content),
             "scripts/kotonoha-queue.lua" => mpv_script = Some(content),
+            "assets/kotonoha.desktop" => desktop_entry = Some(content),
+            "assets/logo.svg" => icon_svg = Some(content),
             _ => {}
         }
     }
@@ -91,6 +97,8 @@ pub fn extract_release_archive(archive_bytes: &[u8]) -> Result<ExtractedArchive>
         binary,
         bash_completion,
         mpv_script,
+        desktop_entry,
+        icon_svg,
     })
 }
 
@@ -152,5 +160,37 @@ pub fn install_companion_files(extracted: &ExtractedArchive) -> Vec<String> {
             }
         }
     }
+    install_desktop_assets(extracted, &mut installed);
     installed
+}
+
+fn install_desktop_assets(extracted: &ExtractedArchive, installed: &mut Vec<String>) {
+    let Some(data_dir) = dirs::data_dir() else {
+        return;
+    };
+    if let Some(bytes) = &extracted.icon_svg {
+        let icon_dest = data_dir.join("icons/hicolor/scalable/apps/kotonoha.svg");
+        if write_companion_file(&icon_dest, bytes).is_ok() {
+            installed.push(icon_dest.display().to_string());
+        }
+    }
+    let Some(bytes) = &extracted.desktop_entry else {
+        return;
+    };
+    let apps_dir = data_dir.join("applications");
+    let desktop_dest = apps_dir.join("kotonoha.desktop");
+    let exec_line = std::env::current_exe()
+        .ok()
+        .map(|p| format!("Exec=\"{}\" %F", p.display()));
+    let content = String::from_utf8_lossy(bytes);
+    let patched = match exec_line {
+        Some(line) => content.replace("Exec=kotonoha %F", &line),
+        None => content.into_owned(),
+    };
+    if write_companion_file(&desktop_dest, patched.as_bytes()).is_ok() {
+        let _ = std::process::Command::new("update-desktop-database")
+            .arg(&apps_dir)
+            .output();
+        installed.push(desktop_dest.display().to_string());
+    }
 }

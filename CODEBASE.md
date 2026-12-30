@@ -317,7 +317,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn save_check_cache (cache_path : & Path , now_unix : u64 , latest_version : & str)
   ```
 
-### `src/commands/update/installer.rs` (Role: general, Lines: 156)
+### `src/commands/update/installer.rs` (Role: general, Lines: 196)
 - **Responsibility**: Core general logic in src/commands/update/installer.rs
 - **Imports**: use anyhow :: { bail , Context , Result } , use flate2 :: read :: GzDecoder , use indicatif :: { ProgressBar , ProgressStyle } , use std :: io :: { Cursor , Read , Write } , use std :: os :: unix :: fs :: PermissionsExt , use std :: path :: Path , use tar :: Archive 
 - **Types & Enums**:
@@ -356,7 +356,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_update_command (args : & [String]) -> Result < () >
   ```
 
-### `src/commands.rs` (Role: general, Lines: 208)
+### `src/commands.rs` (Role: general, Lines: 234)
 - **Responsibility**: Core general logic in src/commands.rs
 - **Imports**: pub use backfill :: * , pub use pairing :: * , use anyhow :: Result , use console :: style , use std :: path :: PathBuf , use crate :: anki , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: format :: format_duration , use crate :: gui :: LaunchMode 
 - **Public Functions & Signatures**:

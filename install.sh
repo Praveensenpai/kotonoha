@@ -81,6 +81,27 @@ else
     fi
 fi
 
+# Install desktop launcher and icon
+APPS_DIR="$HOME/.local/share/applications"
+ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
+mkdir -p "$APPS_DIR" "$ICON_DIR"
+if [ -f "$TMP_DIR/assets/logo.svg" ]; then
+    install -m 644 "$TMP_DIR/assets/logo.svg" "$ICON_DIR/kotonoha.svg"
+else
+    curl -sSL "https://raw.githubusercontent.com/$REPO/main/assets/logo.svg" -o "$ICON_DIR/kotonoha.svg" || true
+fi
+if [ -f "$TMP_DIR/assets/kotonoha.desktop" ]; then
+    install -m 644 "$TMP_DIR/assets/kotonoha.desktop" "$APPS_DIR/kotonoha.desktop"
+else
+    curl -sSL "https://raw.githubusercontent.com/$REPO/main/assets/kotonoha.desktop" -o "$APPS_DIR/kotonoha.desktop" || true
+fi
+if [ -f "$APPS_DIR/kotonoha.desktop" ]; then
+    sed -i "s|^Exec=kotonoha |Exec=\"$INSTALL_DIR/kotonoha\" |" "$APPS_DIR/kotonoha.desktop"
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
+    command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+    echo "Installed desktop launcher to $APPS_DIR/kotonoha.desktop"
+fi
+
 echo "✔ Successfully installed kotonoha to $INSTALL_DIR/kotonoha!"
 
 if [[ ":$PATH:" != *":$INSTALL_DIR:"* ]]; then

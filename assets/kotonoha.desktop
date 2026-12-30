@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Kotonoha
+GenericName=Japanese Sentence Miner
+Comment=Turn anime episodes into Anki flashcards with audio, screenshots, and pitch accents
+Icon=kotonoha
+Exec=kotonoha %F
+Terminal=false
+Categories=Education;Languages;
+StartupWMClass=kotonoha
