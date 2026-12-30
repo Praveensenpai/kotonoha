@@ -16,7 +16,21 @@
 ![UI](https://img.shields.io/badge/GUI-Slint_Native-5e6ad2?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-34343a?style=flat-square)
 
+<br />
+
+<img src="assets/mine.png" width="100%" alt="kotonoha mining view" />
+
 </div>
+
+---
+
+## <img src="https://api.iconify.design/lucide/layout-grid.svg?color=%23828fff" width="18" height="18" align="absmiddle" /> Showcase
+
+| Home Hub | Mining View |
+| :---: | :---: |
+| <img src="assets/home.png" width="100%" alt="kotonoha Home Hub" /> | <img src="assets/mine.png" width="100%" alt="kotonoha Mining View with waveform trim bar" /> |
+| **Explore Subtitles** | **Settings** |
+| <img src="assets/explore.png" width="100%" alt="kotonoha Explore Subtitles view" /> | <img src="assets/settings.png" width="100%" alt="kotonoha Settings view" /> |
 
 ---
 
