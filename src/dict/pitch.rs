@@ -18,6 +18,7 @@ pub fn split_morae(reading: &str) -> Vec<String> {
     morae
 }
 
+#[cfg(test)]
 pub fn format_pitch_accent(reading: &str, pitch_num: usize) -> (String, String, usize) {
     let morae = split_morae(reading);
     let total_morae = morae.len();

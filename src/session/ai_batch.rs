@@ -16,7 +16,6 @@ use worker::{spawn_ai_batch_task, AiTaskParams};
 
 pub enum AiCollectOutcome {
     Ready(HashMap<usize, ai::AiAnalysisResult>),
-    Cancelled,
 }
 
 pub struct AiBatchPreparation {
@@ -57,15 +56,6 @@ pub async fn prepare_ai_batch(
     http_client: &Arc<reqwest::Client>,
 ) -> AiBatchPreparation {
     prepare_ai_batch_with_mode(candidates_to_process, cfg, db, http_client, false).await
-}
-
-pub async fn prepare_ai_batch_background(
-    candidates_to_process: &[CandidateSentence],
-    cfg: &AppConfig,
-    db: &Database,
-    http_client: &Arc<reqwest::Client>,
-) -> AiBatchPreparation {
-    prepare_ai_batch_with_mode(candidates_to_process, cfg, db, http_client, true).await
 }
 
 async fn prepare_ai_batch_with_mode(
@@ -165,27 +155,6 @@ fn index_results(results: Vec<ai::AiAnalysisResult>) -> HashMap<usize, ai::AiAna
     results.into_iter().map(|r| (r.card_index, r)).collect()
 }
 
-pub async fn finalize_or_abort_prefetched(
-    prep: AiBatchPreparation,
-    candidates: &[CandidateSentence],
-    cfg: &mut AppConfig,
-    db: &Database,
-) {
-    let Some(handle) = prep.task_handle else {
-        return;
-    };
-    if !handle.is_finished() {
-        handle.abort();
-        return;
-    }
-    if let Ok(Ok(outcome)) = handle.await {
-        record_provider_state(cfg, &outcome);
-        if !outcome.results.is_empty() {
-            cache_fresh_ai_results(candidates, &outcome.results, &outcome.model_used, db).await;
-        }
-    }
-}
-
 struct OutcomePrintArgs<'a> {
     cached_count: usize,
     prefetched: bool,
@@ -277,18 +246,5 @@ pub async fn collect_ai_results(
             eprintln!(" ⚠️ AI task join error: {e}\n");
             AiCollectOutcome::Ready(index_results(prep.cached_results))
         }
-        WaitOutcome::Skipped => {
-            println!(
-                " ⏭ Skipped AI analysis — continuing with dictionary definitions ({cached_count} from cache).\n"
-            );
-            AiCollectOutcome::Ready(index_results(prep.cached_results))
-        }
-        WaitOutcome::Cancelled => {
-            println!(" 🚫 Cancelled AI analysis. Finishing mining session...\n");
-            AiCollectOutcome::Cancelled
-        }
     }
 }
-
-#[cfg(test)]
-mod tests;

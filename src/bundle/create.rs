@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::format::format_duration;
 use crate::srt::{parse_subtitle, SubtitleSentence};
-use crate::ui::format_duration;
 
 use super::archive::{
     find_matching_bundle, package_bundle_archive, print_bundle_summary, BundleDurations,

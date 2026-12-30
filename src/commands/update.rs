@@ -3,8 +3,6 @@ mod installer;
 #[cfg(test)]
 mod tests;
 
-pub use auto_check::maybe_auto_check_for_updates;
-
 use anyhow::{bail, Context, Result};
 use console::style;
 use installer::{

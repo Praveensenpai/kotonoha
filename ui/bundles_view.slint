@@ -1,0 +1,102 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons, Badge, Panel, PillButton, EmptyState } from "theme.slint";
+
+export struct BundleRow {
+    name: string,
+    size-label: string,
+    detail: string,
+    missing: bool,
+    has-source: bool,
+}
+
+export component BundlesView inherits Rectangle {
+    in property <[BundleRow]> rows;
+    in property <string> status-text: "";
+    callback refresh();
+    callback clean-source(int);
+    callback delete-bundle(int);
+    callback prune-missing();
+    callback create-bundle();
+
+    background: Theme.canvas;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: "Bundles";
+                color: Theme.ink;
+                font-size: 20px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            PillButton { label: "Prune Missing"; compact: true; clicked => { root.prune-missing(); } }
+            PillButton { label: "Refresh"; icon: Icons.refresh; compact: true; clicked => { root.refresh(); } }
+            PillButton { label: "New Bundle"; primary: true; compact: true; clicked => { root.create-bundle(); } }
+        }
+
+        if root.status-text != "": Text {
+            text: root.status-text;
+            color: Theme.brand-secure;
+            font-size: 12px;
+        }
+
+        if root.rows.length == 0: EmptyState {
+            vertical-stretch: 1;
+            icon: Icons.layers;
+            title: "No .koto bundles recorded";
+            body: "Pack a video and subtitle into a compact ~18 MB .koto archive for fast mining.";
+            action-label: "Create Bundle";
+            action => { root.create-bundle(); }
+        }
+
+        if root.rows.length > 0: Panel {
+            vertical-stretch: 1;
+            ListView {
+                for row[idx] in root.rows: Rectangle {
+                    height: 58px;
+                    background: bta.has-hover ? Theme.surface-2 : Theme.surface-1;
+                    border-width: 1px;
+                    border-color: Theme.hairline;
+                    border-radius: Theme.radius-sm;
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 3px;
+                            horizontal-stretch: 1;
+                            Text { text: row.name; color: Theme.ink; font-size: 13px; font-weight: 600; overflow: elide; }
+                            Text { text: row.detail; color: Theme.ink-subtle; font-size: 11px; overflow: elide; }
+                        }
+                        Badge {
+                            text: row.missing ? "MISSING" : row.size-label;
+                            fg: row.missing ? Theme.ink-muted : Theme.success;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        if row.has-source: PillButton {
+                            label: "Clean Source";
+                            compact: true;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.clean-source(idx); }
+                        }
+                        PillButton {
+                            icon: Icons.trash;
+                            compact: true;
+                            ghost: true;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.delete-bundle(idx); }
+                        }
+                    }
+                    bta := TouchArea {}
+                }
+            }
+        }
+    }
+}

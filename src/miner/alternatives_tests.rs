@@ -44,7 +44,7 @@ fn retains_bounded_deduped_alternatives_without_multiplying_card_count() {
         &sentences, &tokenized, &known, &ignored, 5,
     );
     assert_eq!(groups.len(), 1);
-    assert_eq!(groups[0].target_word, "諦める");
+    assert_eq!(groups[0].primary_candidate().target_word, "諦める");
     assert_eq!(groups[0].local_count(), 5);
 
     let keys: HashSet<_> = groups[0]

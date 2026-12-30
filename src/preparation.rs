@@ -2,6 +2,7 @@ mod cache;
 mod codex;
 mod progress;
 mod provider;
+mod provider_prompt;
 mod review;
 mod runner;
 mod schedule;
@@ -27,14 +28,6 @@ use std::path::{Path, PathBuf};
 
 const BATCH: usize = 50;
 const MIN_BATCH: usize = 24;
-
-pub fn reuse(input: &Path, cues: &mut [SubtitleSentence]) {
-    if let Some(ep) = Episode::detect(input) {
-        if let Err(err) = Progress::load(&ep, cues) {
-            eprintln!(" Could not load corrections: {err:#}");
-        }
-    }
-}
 
 pub async fn open_batch(
     items: &mut [(PathBuf, Vec<SubtitleSentence>)],
@@ -120,7 +113,7 @@ struct BatchCtx<'a> {
     client: &'a reqwest::Client,
     parallelism: usize,
     reviewer: Option<Option<Provider>>,
-    codex_disabled: Option<crate::ui::prompts::CodexDisabledInfo>,
+    codex_disabled: Option<provider_prompt::CodexDisabledInfo>,
 }
 
 impl BatchCtx<'_> {
@@ -129,7 +122,7 @@ impl BatchCtx<'_> {
             return choice;
         }
         let numbers = pending_numbers(self.episodes, pending);
-        let choice = crate::ui::prompts::choose_provider(&numbers, self.codex_disabled.as_ref());
+        let choice = provider_prompt::choose_provider(&numbers, self.codex_disabled.as_ref());
         self.reviewer = Some(choice);
         choice
     }
@@ -138,7 +131,7 @@ impl BatchCtx<'_> {
         &mut self,
         pending: Vec<usize>,
         provider: Provider,
-    ) -> Result<Option<crate::ui::prompts::CodexDisabledInfo>> {
+    ) -> Result<Option<provider_prompt::CodexDisabledInfo>> {
         for idx in pending {
             let Some(ep) = self.episodes[idx].as_ref() else {
                 continue;
@@ -156,7 +149,7 @@ impl BatchCtx<'_> {
             let Some(q) = err.downcast_ref::<codex::CodexQuotaExhausted>() else {
                 return Err(err);
             };
-            return Ok(Some(crate::ui::prompts::CodexDisabledInfo {
+            return Ok(Some(provider_prompt::CodexDisabledInfo {
                 remaining: q.remaining,
                 resets_at: q.resets_at,
             }));

@@ -1,0 +1,306 @@
+import { LineEdit, ListView, TextEdit } from "std-widgets.slint";
+import { Theme, Icons, Badge, Panel, PillButton } from "theme.slint";
+
+export struct OnlineRow {
+    sentence: string,
+    translation: string,
+    source: string,
+    difficulty: string,
+    score: string,
+    has-audio: bool,
+    has-image: bool,
+}
+
+export component NadeshikoDrawer inherits Rectangle {
+    in property <string> target-word: "";
+    in property <string> filter-label: "Recommended";
+    in property <bool> loading: false;
+    in property <bool> stale-cache: false;
+    in property <bool> has-more: false;
+    in property <string> error-text: "";
+    in property <[OnlineRow]> rows;
+    in-out property <int> selected-index: 0;
+    in property <bool> previewing: false;
+    callback close();
+    callback cycle-filter();
+    callback load-more();
+    callback preview-row(int);
+    callback select-row(int);
+    callback mine-row(int);
+
+    background: Theme.canvas.with-alpha(0.76);
+    TouchArea {}
+
+    Panel {
+        x: Math.max(24px, (parent.width - 820px) / 2);
+        y: Math.max(24px, (parent.height - 540px) / 2);
+        width: Math.min(820px, parent.width - 48px);
+        height: Math.min(540px, parent.height - 48px);
+        elevated: true;
+
+        VerticalLayout {
+            padding: 18px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    text: "Nadeshiko · " + root.target-word;
+                    color: Theme.ink;
+                    font-family: Theme.font-jp;
+                    font-size: 18px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                if root.stale-cache: Badge { text: "Cached offline"; fg: Theme.brand-secure; }
+                PillButton {
+                    label: "Filter: " + root.filter-label;
+                    compact: true;
+                    clicked => { root.cycle-filter(); }
+                }
+                PillButton {
+                    icon: Icons.close;
+                    compact: true;
+                    ghost: true;
+                    clicked => { root.close(); }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.hairline; }
+
+            if root.loading && root.rows.length == 0: Text {
+                text: "Searching Nadeshiko...";
+                color: Theme.ink-subtle;
+                font-size: 13px;
+                vertical-stretch: 1;
+            }
+            if root.error-text != "": Text {
+                text: root.error-text;
+                color: Theme.ink-muted;
+                font-size: 13px;
+            }
+            if !root.loading && root.rows.length == 0 && root.error-text == "": Text {
+                text: "No matching results for filter '" + root.filter-label + "'.";
+                color: Theme.ink-subtle;
+                font-size: 13px;
+                vertical-stretch: 1;
+            }
+
+            if root.rows.length > 0: ListView {
+                vertical-stretch: 1;
+                for row[idx] in root.rows: Rectangle {
+                    height: 62px;
+                    background: idx == root.selected-index ? Theme.surface-3 : (rta.has-hover ? Theme.surface-2 : Theme.surface-1);
+                    border-width: 1px;
+                    border-color: idx == root.selected-index ? Theme.primary : Theme.hairline;
+                    border-radius: Theme.radius-sm;
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            width: 48px;
+                            Text {
+                                text: row.difficulty;
+                                color: Theme.primary-hover;
+                                font-family: Theme.font-mono;
+                                font-size: 11px;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: row.score;
+                                color: Theme.ink-tertiary;
+                                font-family: Theme.font-mono;
+                                font-size: 10px;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: row.sentence;
+                                color: Theme.ink;
+                                font-family: Theme.font-jp;
+                                font-size: 14px;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: row.translation != "" ? row.translation + " · " + row.source : row.source;
+                                color: Theme.ink-subtle;
+                                font-size: 11px;
+                                overflow: elide;
+                            }
+                        }
+                        PillButton {
+                            icon: Icons.play;
+                            compact: true;
+                            ghost: true;
+                            y: (parent.height - self.height) / 2;
+                            disabled: !row.has-audio;
+                            clicked => { root.selected-index = idx; root.preview-row(idx); }
+                        }
+                    }
+                    rta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.selected-index = idx; }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.hairline; }
+
+            HorizontalLayout {
+                spacing: 8px;
+                if root.has-more: PillButton {
+                    label: "Load more";
+                    compact: true;
+                    disabled: root.loading;
+                    clicked => { root.load-more(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                PillButton {
+                    label: "Cancel";
+                    clicked => { root.close(); }
+                }
+                PillButton {
+                    label: "Use Example";
+                    disabled: root.rows.length == 0;
+                    clicked => { root.select-row(root.selected-index); }
+                }
+                PillButton {
+                    label: "Mine Directly";
+                    primary: true;
+                    disabled: root.rows.length == 0;
+                    clicked => { root.mine-row(root.selected-index); }
+                }
+            }
+        }
+    }
+}
+
+export component SensePickerModal inherits Rectangle {
+    in property <string> target-word: "";
+    in property <[string]> senses;
+    callback pick(int);
+    callback cancel();
+
+    background: Theme.canvas.with-alpha(0.76);
+    TouchArea {}
+
+    Panel {
+        x: Math.max(24px, (parent.width - 520px) / 2);
+        y: Math.max(24px, (parent.height - 380px) / 2);
+        width: Math.min(520px, parent.width - 48px);
+        height: Math.min(380px, parent.height - 48px);
+        elevated: true;
+
+        VerticalLayout {
+            padding: 18px;
+            spacing: 12px;
+            HorizontalLayout {
+                Text {
+                    text: "Pick sense · " + root.target-word;
+                    color: Theme.ink;
+                    font-family: Theme.font-jp;
+                    font-size: 16px;
+                    font-weight: 600;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                PillButton { icon: Icons.close; compact: true; ghost: true; clicked => { root.cancel(); } }
+            }
+            ListView {
+                vertical-stretch: 1;
+                for sense[idx] in root.senses: Rectangle {
+                    height: 46px;
+                    background: sta.has-hover ? Theme.surface-3 : Theme.surface-1;
+                    border-width: 1px;
+                    border-color: sta.has-hover ? Theme.primary : Theme.hairline;
+                    border-radius: Theme.radius-sm;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        Text {
+                            text: sense;
+                            color: Theme.ink;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    sta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.pick(idx); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                PillButton { label: "Cancel"; clicked => { root.cancel(); } }
+                PillButton { label: "Keep All Senses"; primary: true; clicked => { root.pick(-1); } }
+            }
+        }
+    }
+}
+
+export component EditCardModal inherits Rectangle {
+    in property <string> target-word: "";
+    in-out property <string> definition-text: "";
+    in-out property <string> eng-natural-text: "";
+    in-out property <string> eng-literal-text: "";
+    in-out property <string> kan-natural-text: "";
+    in-out property <string> kan-literal-text: "";
+    callback save();
+    callback cancel();
+
+    background: Theme.canvas.with-alpha(0.76);
+    TouchArea {}
+
+    Panel {
+        x: Math.max(24px, (parent.width - 580px) / 2);
+        y: Math.max(24px, (parent.height - 480px) / 2);
+        width: Math.min(580px, parent.width - 48px);
+        height: Math.min(480px, parent.height - 48px);
+        elevated: true;
+
+        VerticalLayout {
+            padding: 18px;
+            spacing: 10px;
+            HorizontalLayout {
+                Text {
+                    text: "Edit card · " + root.target-word;
+                    color: Theme.ink;
+                    font-family: Theme.font-jp;
+                    font-size: 16px;
+                    font-weight: 600;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                PillButton { icon: Icons.close; compact: true; ghost: true; clicked => { root.cancel(); } }
+            }
+            Text { text: "Definition"; color: Theme.ink-subtle; font-size: 11px; }
+            TextEdit { text <=> root.definition-text; height: 96px; font-size: 13px; }
+            Text { text: "Natural English"; color: Theme.ink-subtle; font-size: 11px; }
+            LineEdit { text <=> root.eng-natural-text; font-size: 13px; }
+            Text { text: "Literal English"; color: Theme.ink-subtle; font-size: 11px; }
+            LineEdit { text <=> root.eng-literal-text; font-size: 13px; }
+            Text { text: "Natural Kannada"; color: Theme.ink-subtle; font-size: 11px; }
+            LineEdit { text <=> root.kan-natural-text; font-size: 13px; }
+            Text { text: "Literal Kannada"; color: Theme.ink-subtle; font-size: 11px; }
+            LineEdit { text <=> root.kan-literal-text; font-size: 13px; }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                padding-top: 6px;
+                PillButton { label: "Cancel"; clicked => { root.cancel(); } }
+                PillButton { label: "Apply Changes"; primary: true; clicked => { root.save(); } }
+            }
+        }
+    }
+}

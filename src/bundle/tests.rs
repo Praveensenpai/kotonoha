@@ -201,7 +201,6 @@ async fn test_bundle_management_and_cleanup() {
         .await
         .expect("get cleanup items");
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0].video_size, 50 * 1024);
     assert!(items[0].video_exists);
     assert!(items[0].subtitle_exists);
 

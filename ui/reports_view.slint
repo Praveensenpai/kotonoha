@@ -1,0 +1,134 @@
+import { LineEdit, ListView } from "std-widgets.slint";
+import { Theme, Icons, Panel, PillButton, EmptyState } from "theme.slint";
+
+export struct ReportRow {
+    word: string,
+    reading: string,
+    timestamp: string,
+    sentence: string,
+    source: string,
+    detail: string,
+    selected: bool,
+}
+
+export component ReportsView inherits Rectangle {
+    in property <[ReportRow]> rows;
+    in-out property <string> query: "";
+    in property <string> active-word: "";
+    in property <string> active-detail: "";
+    in property <string> status-text: "";
+    callback search-changed(string);
+    callback select-row(int);
+    callback delete-selected();
+    callback clear-all();
+    callback refresh();
+
+    background: Theme.canvas;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: "Reports";
+                color: Theme.ink;
+                font-size: 20px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            LineEdit {
+                horizontal-stretch: 1;
+                placeholder-text: "Filter reported cards...";
+                text <=> root.query;
+                edited(v) => { root.search-changed(v); }
+            }
+            PillButton { label: "Refresh"; icon: Icons.refresh; compact: true; clicked => { root.refresh(); } }
+            PillButton { label: "Clear All"; compact: true; disabled: root.rows.length == 0; clicked => { root.clear-all(); } }
+        }
+
+        if root.status-text != "": Text {
+            text: root.status-text;
+            color: Theme.brand-secure;
+            font-size: 12px;
+        }
+
+        if root.rows.length == 0: EmptyState {
+            vertical-stretch: 1;
+            icon: Icons.flag;
+            title: "No reported cards";
+            body: "Flag problematic cards during mining to inspect tokenizer or dictionary issues here.";
+        }
+
+        if root.rows.length > 0: HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 12px;
+
+            Panel {
+                horizontal-stretch: 40;
+                ListView {
+                    for row[idx] in root.rows: Rectangle {
+                        height: 52px;
+                        background: row.selected ? Theme.surface-3 : (rta.has-hover ? Theme.surface-2 : transparent);
+                        border-width: row.selected ? 1px : 0px;
+                        border-color: Theme.primary;
+                        border-radius: Theme.radius-sm;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 10px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Text { text: row.word + "  " + row.reading; color: Theme.ink; font-family: Theme.font-jp; font-size: 13px; font-weight: 600; overflow: elide; }
+                                Text { text: row.source + " · " + row.timestamp; color: Theme.ink-subtle; font-family: Theme.font-mono; font-size: 10px; overflow: elide; }
+                            }
+                        }
+                        rta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.select-row(idx); }
+                        }
+                    }
+                }
+            }
+
+            Panel {
+                horizontal-stretch: 60;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        Text {
+                            text: root.active-word;
+                            color: Theme.ink;
+                            font-family: Theme.font-jp;
+                            font-size: 20px;
+                            font-weight: 600;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        PillButton {
+                            label: "Delete Report";
+                            icon: Icons.trash;
+                            compact: true;
+                            clicked => { root.delete-selected(); }
+                        }
+                    }
+                    Flickable {
+                        vertical-stretch: 1;
+                        content-height: rep-text.preferred-height;
+                        rep-text := Text {
+                            width: parent.width;
+                            text: root.active-detail;
+                            color: Theme.ink-muted;
+                            font-family: Theme.font-jp;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

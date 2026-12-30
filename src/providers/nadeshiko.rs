@@ -50,10 +50,6 @@ impl NadeshikoProvider {
         }
     }
 
-    pub fn timeout(&self) -> Duration {
-        self.timeout
-    }
-
     pub fn cache_key(req: &SearchRequest) -> String {
         let cursor = req.cursor.as_deref().unwrap_or("");
         format!(

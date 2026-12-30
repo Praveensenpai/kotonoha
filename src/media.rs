@@ -5,11 +5,13 @@ use std::process::{Command, Stdio};
 pub mod cache;
 pub mod title;
 pub mod trim;
+pub mod waveform;
 pub use title::extract_clean_show_context;
 pub use trim::{
     clean_abandoned_temp_media, extract_audio_exact, inspect_media_duration_ms,
     normalize_audio_to_opus, normalize_image_to_jpeg,
 };
+pub use waveform::{compute_waveform_peaks, DEFAULT_WAVEFORM_BUCKETS};
 
 pub struct MediaExtractor;
 
@@ -26,36 +28,6 @@ fn strip_cache_hash_suffix(name: &str) -> &str {
     } else {
         name
     }
-}
-
-fn run_ffmpeg_audio_extract(
-    video_path: &Path,
-    start_sec: f64,
-    duration_sec: f64,
-    output_path: &Path,
-    copy_codec: bool,
-) -> Result<std::process::ExitStatus> {
-    let mut cmd = Command::new("ffmpeg");
-    cmd.args([
-        "-y",
-        "-ss",
-        &format!("{start_sec:.3}"),
-        "-i",
-        &video_path.to_string_lossy(),
-        "-t",
-        &format!("{duration_sec:.3}"),
-        "-vn",
-    ]);
-    if copy_codec {
-        cmd.args(["-c:a", "copy"]);
-    } else {
-        cmd.args(["-c:a", "libopus", "-b:a", "64k", "-ar", "48000"]);
-    }
-    cmd.arg(output_path)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .context("Failed to spawn ffmpeg for audio extraction")
 }
 
 impl MediaExtractor {
@@ -77,6 +49,7 @@ impl MediaExtractor {
             .to_string()
     }
 
+    #[cfg(test)]
     pub fn card_media_stem(
         target_word: &str,
         video_path: &Path,
@@ -96,54 +69,6 @@ impl MediaExtractor {
             .collect();
         let trimmed_source: String = clean_source.chars().take(30).collect();
         format!("{}_{}_{}_{}", target_word, trimmed_source, index, start_ms)
-    }
-
-    pub fn ensure_preview_audio(
-        video_path: &Path,
-        start_ms: u64,
-        end_ms: u64,
-        output_path: &Path,
-    ) -> Result<()> {
-        if video_path.as_os_str().is_empty() {
-            return Ok(());
-        }
-        if !cache::preview_needs_refresh(output_path, start_ms, end_ms) {
-            return Ok(());
-        }
-        Self::extract_preview_audio(video_path, start_ms, end_ms, output_path)
-    }
-
-    pub fn extract_preview_audio(
-        video_path: &Path,
-        start_ms: u64,
-        end_ms: u64,
-        output_path: &Path,
-    ) -> Result<()> {
-        if let Some(parent) = output_path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-
-        let start_sec = (start_ms as f64 / 1000.0 - 0.25).max(0.0);
-        let duration_sec = ((end_ms.saturating_sub(start_ms)) as f64 / 1000.0 + 0.5).max(0.5);
-        let is_opus = video_path
-            .extension()
-            .and_then(|s| s.to_str())
-            .is_some_and(|s| s.eq_ignore_ascii_case("opus"));
-
-        let status =
-            run_ffmpeg_audio_extract(video_path, start_sec, duration_sec, output_path, is_opus)?;
-        if status.success() {
-            return Ok(());
-        }
-        if !is_opus {
-            anyhow::bail!("ffmpeg failed to extract preview audio");
-        }
-        let retry =
-            run_ffmpeg_audio_extract(video_path, start_sec, duration_sec, output_path, false)?;
-        if !retry.success() {
-            anyhow::bail!("ffmpeg failed to extract preview audio from opus source");
-        }
-        Ok(())
     }
 
     pub fn extract_screenshot_with_index(

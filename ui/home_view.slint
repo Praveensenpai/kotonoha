@@ -1,0 +1,355 @@
+import { Theme, Icons, Glyph, Badge, Panel, PillButton } from "theme.slint";
+
+component StatTile inherits Panel {
+    in property <string> label;
+    in property <string> value;
+    in property <color> value-color: Theme.ink;
+    height: 74px;
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 4px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: Theme.ink-subtle;
+            font-size: 11px;
+            font-weight: 500;
+            letter-spacing: 0.4px;
+        }
+        Text {
+            text: root.value;
+            color: root.value-color;
+            font-size: 22px;
+            font-weight: 600;
+            letter-spacing: -0.4px;
+        }
+    }
+}
+
+component ActionCard inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <string> icon;
+    in property <string> badge-text;
+    in property <bool> featured: false;
+    callback clicked();
+
+    height: 124px;
+    background: ta.has-hover ? Theme.surface-2 : Theme.surface-1;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.hairline-strong : (featured ? Theme.primary.with-alpha(0.55) : Theme.hairline);
+    border-radius: Theme.radius-lg;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: Theme.radius-sm;
+                background: root.featured ? Theme.primary : Theme.surface-2;
+                border-width: 1px;
+                border-color: root.featured ? Theme.primary : Theme.hairline-strong;
+                Glyph {
+                    icon: root.icon;
+                    tint: root.featured ? Theme.on-primary : Theme.ink-muted;
+                    width: 16px;
+                    height: 16px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+            Text {
+                text: root.title;
+                color: Theme.ink;
+                font-size: 15px;
+                font-weight: 600;
+                letter-spacing: -0.2px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            if root.badge-text != "": VerticalLayout {
+                alignment: center;
+                Badge {
+                    text: root.badge-text;
+                    fg: root.featured ? Theme.on-primary : Theme.ink-muted;
+                    bg: root.featured ? Theme.primary : Theme.surface-3;
+                    border-tint: root.featured ? Theme.primary : Theme.hairline-strong;
+                }
+            }
+        }
+        Text {
+            text: root.description;
+            color: Theme.ink-subtle;
+            font-size: 12px;
+            wrap: word-wrap;
+            vertical-stretch: 1;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ToolChip inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <string> count-text;
+    callback clicked();
+
+    height: 44px;
+    background: ta.has-hover ? Theme.surface-2 : Theme.surface-1;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.hairline-strong : Theme.hairline;
+    border-radius: Theme.radius-md;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+        Glyph {
+            icon: root.icon;
+            tint: Theme.ink-subtle;
+            width: 15px;
+            height: 15px;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.label;
+            color: Theme.ink;
+            font-size: 13px;
+            font-weight: 500;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if root.count-text != "": Text {
+            text: root.count-text;
+            color: Theme.ink-subtle;
+            font-family: Theme.font-mono;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component HomeView inherits Flickable {
+    in property <string> version-label: "v0.8.6";
+    in property <string> ai-label: "Disabled";
+    in property <int> known-count: 0;
+    in property <int> mined-count: 0;
+    in property <int> unsynced-count: 0;
+    in property <int> queue-count: 0;
+    in property <int> bundle-count: 0;
+    in property <int> reports-count: 0;
+    in property <bool> anki-connected: false;
+    in property <bool> busy: false;
+    in property <bool> is-narrow: false;
+    in property <string> status-text: "";
+    callback pick-mine();
+    callback pick-explore();
+    callback open-queue();
+    callback open-bundles();
+    callback open-vocab();
+    callback open-reports();
+    callback open-settings();
+    callback open-doctor();
+    callback run-sync();
+    callback check-update();
+
+    content-width: root.width;
+    content-height: content.preferred-height;
+
+    content := VerticalLayout {
+        width: root.width;
+        padding: root.is-narrow ? 16px : 28px;
+        spacing: root.is-narrow ? 14px : 22px;
+
+        if !root.is-narrow: HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                spacing: 4px;
+                horizontal-stretch: 1;
+                Text {
+                    text: "Japanese i+1 sentence mining";
+                    color: Theme.ink;
+                    font-size: 26px;
+                    font-weight: 600;
+                    letter-spacing: -0.6px;
+                }
+                Text {
+                    text: "Open an episode, subtitle, or .koto bundle to start mining. Heavy NLP loads only during active sessions.";
+                    color: Theme.ink-subtle;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Badge { text: root.version-label; fg: Theme.ink-subtle; bg: Theme.surface-1; border-tint: Theme.hairline; }
+                    if root.ai-label != "": Badge { text: root.ai-label; fg: Theme.brand-secure; bg: Theme.surface-1; border-tint: Theme.hairline; }
+                    PillButton { label: "Sync Anki"; icon: Icons.sync; disabled: root.busy || !root.anki-connected; clicked => { root.run-sync(); } }
+                }
+            }
+        }
+
+        if root.is-narrow: VerticalLayout {
+            spacing: 10px;
+            Text {
+                text: "Japanese i+1 sentence mining";
+                color: Theme.ink;
+                font-size: 20px;
+                font-weight: 600;
+                letter-spacing: -0.4px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Badge { text: root.version-label; fg: Theme.ink-subtle; bg: Theme.surface-1; border-tint: Theme.hairline; }
+                PillButton { label: "Sync Anki"; icon: Icons.sync; compact: true; disabled: root.busy || !root.anki-connected; clicked => { root.run-sync(); } }
+            }
+        }
+
+        if !root.is-narrow: HorizontalLayout {
+            spacing: 12px;
+            StatTile { horizontal-stretch: 1; label: "MINED CARDS"; value: "\{root.mined-count}"; }
+            StatTile { horizontal-stretch: 1; label: "KNOWN WORDS"; value: "\{root.known-count}"; }
+            StatTile { horizontal-stretch: 1; label: "UNSYNCED"; value: "\{root.unsynced-count}"; value-color: root.unsynced-count > 0 ? Theme.primary-hover : Theme.ink; }
+            StatTile { horizontal-stretch: 1; label: "MPV QUEUE"; value: "\{root.queue-count}"; value-color: root.queue-count > 0 ? Theme.primary-hover : Theme.ink; }
+        }
+        if root.is-narrow: VerticalLayout {
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 10px;
+                StatTile { horizontal-stretch: 1; label: "MINED CARDS"; value: "\{root.mined-count}"; }
+                StatTile { horizontal-stretch: 1; label: "KNOWN WORDS"; value: "\{root.known-count}"; }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                StatTile { horizontal-stretch: 1; label: "UNSYNCED"; value: "\{root.unsynced-count}"; value-color: root.unsynced-count > 0 ? Theme.primary-hover : Theme.ink; }
+                StatTile { horizontal-stretch: 1; label: "MPV QUEUE"; value: "\{root.queue-count}"; value-color: root.queue-count > 0 ? Theme.primary-hover : Theme.ink; }
+            }
+        }
+
+        if !root.is-narrow: HorizontalLayout {
+            spacing: 12px;
+            ActionCard {
+                horizontal-stretch: 1;
+                title: "Mine Episode";
+                description: "Pick video, subtitle, or .koto files to extract i+1 candidates with screenshot, pitch contour, and audio.";
+                icon: Icons.leaf;
+                featured: true;
+                badge-text: "Primary";
+                clicked => { root.pick-mine(); }
+            }
+            ActionCard {
+                horizontal-stretch: 1;
+                title: "Explore Subtitles";
+                description: "Sort every line from i+0 to i+3+, filter and search, preview audio, and hand-pick words to mine.";
+                icon: Icons.search;
+                clicked => { root.pick-explore(); }
+            }
+            ActionCard {
+                horizontal-stretch: 1;
+                title: "MPV Queue";
+                description: "Review Shift+Q moments saved from mpv with an adjustable window and keep-in-queue mining.";
+                icon: Icons.inbox;
+                badge-text: root.queue-count > 0 ? "\{root.queue-count} pending" : "";
+                clicked => { root.open-queue(); }
+            }
+        }
+        if root.is-narrow: VerticalLayout {
+            spacing: 10px;
+            ActionCard {
+                title: "Mine Episode";
+                description: "Pick video, subtitle, or .koto files to extract i+1 candidates with screenshot, pitch contour, and audio.";
+                icon: Icons.leaf;
+                featured: true;
+                badge-text: "Primary";
+                clicked => { root.pick-mine(); }
+            }
+            ActionCard {
+                title: "Explore Subtitles";
+                description: "Sort every line from i+0 to i+3+, filter and search, preview audio, and hand-pick words to mine.";
+                icon: Icons.search;
+                clicked => { root.pick-explore(); }
+            }
+            ActionCard {
+                title: "MPV Queue";
+                description: "Review Shift+Q moments saved from mpv with an adjustable window and keep-in-queue mining.";
+                icon: Icons.inbox;
+                badge-text: root.queue-count > 0 ? "\{root.queue-count} pending" : "";
+                clicked => { root.open-queue(); }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 10px;
+            Text {
+                text: "WORKSPACE";
+                color: Theme.ink-tertiary;
+                font-size: 11px;
+                font-weight: 600;
+                letter-spacing: 0.8px;
+            }
+            if !root.is-narrow: HorizontalLayout {
+                spacing: 10px;
+                ToolChip { horizontal-stretch: 1; label: "Bundles"; icon: Icons.layers; count-text: root.bundle-count > 0 ? "\{root.bundle-count}" : ""; clicked => { root.open-bundles(); } }
+                ToolChip { horizontal-stretch: 1; label: "Vocabulary"; icon: Icons.book; count-text: "\{root.known-count + root.mined-count}"; clicked => { root.open-vocab(); } }
+                ToolChip { horizontal-stretch: 1; label: "Reports"; icon: Icons.flag; count-text: root.reports-count > 0 ? "\{root.reports-count}" : ""; clicked => { root.open-reports(); } }
+            }
+            if !root.is-narrow: HorizontalLayout {
+                spacing: 10px;
+                ToolChip { horizontal-stretch: 1; label: "Settings"; icon: Icons.settings; clicked => { root.open-settings(); } }
+                ToolChip { horizontal-stretch: 1; label: "Doctor"; icon: Icons.pulse; clicked => { root.open-doctor(); } }
+                ToolChip { horizontal-stretch: 1; label: "Check Updates"; icon: Icons.download; clicked => { root.check-update(); } }
+            }
+            if root.is-narrow: VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    ToolChip { horizontal-stretch: 1; label: "Bundles"; icon: Icons.layers; count-text: root.bundle-count > 0 ? "\{root.bundle-count}" : ""; clicked => { root.open-bundles(); } }
+                    ToolChip { horizontal-stretch: 1; label: "Vocabulary"; icon: Icons.book; count-text: "\{root.known-count + root.mined-count}"; clicked => { root.open-vocab(); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    ToolChip { horizontal-stretch: 1; label: "Reports"; icon: Icons.flag; count-text: root.reports-count > 0 ? "\{root.reports-count}" : ""; clicked => { root.open-reports(); } }
+                    ToolChip { horizontal-stretch: 1; label: "Settings"; icon: Icons.settings; clicked => { root.open-settings(); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    ToolChip { horizontal-stretch: 1; label: "Doctor"; icon: Icons.pulse; clicked => { root.open-doctor(); } }
+                    ToolChip { horizontal-stretch: 1; label: "Updates"; icon: Icons.download; clicked => { root.check-update(); } }
+                }
+            }
+        }
+
+        if root.status-text != "": Panel {
+            height: 40px;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                Text {
+                    text: root.status-text;
+                    color: Theme.ink-muted;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

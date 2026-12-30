@@ -4,14 +4,17 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 const MEDIA_EXTENSIONS: &[&str] = &["opus", "jpg", "jpeg", "png", "mp3", "wav", "webm"];
+#[cfg(test)]
 const STALE_AUDIO_TOLERANCE_MS: u64 = 350;
 const OPUS_SAMPLE_RATE_HZ: u64 = 48_000;
 
+#[cfg(test)]
 pub fn expected_preview_duration_ms(start_ms: u64, end_ms: u64) -> u64 {
     let pre_roll_ms = start_ms.min(250);
     (end_ms.saturating_sub(start_ms) + pre_roll_ms + 250).max(500)
 }
 
+#[cfg(test)]
 pub fn preview_needs_refresh(audio_path: &Path, start_ms: u64, end_ms: u64) -> bool {
     if !audio_path.exists() {
         return true;

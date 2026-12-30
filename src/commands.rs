@@ -1,6 +1,5 @@
 mod backfill;
 mod pairing;
-pub mod queue;
 pub mod reports;
 pub mod update;
 pub use backfill::*;
@@ -8,44 +7,60 @@ pub use pairing::*;
 
 use anyhow::Result;
 use console::style;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::anki;
 use crate::config::AppConfig;
 use crate::db::Database;
-use crate::nlp::JapaneseTokenizer;
-use crate::srt::parse_subtitle;
-use crate::ui::TerminalUi;
+use crate::format::format_duration;
+use crate::gui::LaunchMode;
 
 fn print_help() {
     println!(
-        "kotonoha {}   Japanese i+1 Sentence Miner\n\n\
+        "kotonoha {}   Japanese i+1 Sentence Miner (Desktop GUI + CLI)\n\n\
         USAGE:\n  \
-          kotonoha                           Open the Home Hub\n  \
-          kotonoha <MEDIA_FILE>              Parse specific subtitle/video/koto file\n  \
-          kotonoha --bundle         | -b     Pre-save video into lightweight .koto package (~18MB)\n  \
-          kotonoha --bundles        | -B     View, inspect and manage saved .koto bundles\n  \
-          kotonoha --clean-bundled  | -C     Select & remove original source files of bundled media\n  \
-          kotonoha --config         | -c     Interactive TUI configuration manager\n  \
-          kotonoha --show-config    | -S     Display active configuration settings\n  \
-          kotonoha --inspect [FILE] | -i     Inspect sentences (Space plays selected audio; ★=i+1)\n  \
-          kotonoha --explore [FILE] | -e     Explore sentences sorted by difficulty (i+0 → i+n)\n  \
-          kotonoha --manage-known   | -k     View & remove words from the known database\n  \
-          kotonoha --manage-mined   | -m     View & remove words from the mined list\n  \
-          kotonoha --manage-ignored | -I     View & remove words from the ignore list\n  \
-          kotonoha --backfill-translations | -T Generate missing translations for mined cards\n  \
-          kotonoha --sync           | -s     Push locally mined cards to Anki\n  \
-          kotonoha --queue          | -q     Review & mine queued mpv moments (Shift+Q in mpv)\n  \
+          kotonoha                           Open the desktop GUI Home Hub\n  \
+          kotonoha <MEDIA_FILE>...           Open GUI directly in Mining mode\n  \
+          kotonoha --explore [FILE] | -e     Open GUI in subtitle Explore mode\n  \
+          kotonoha --queue          | -q     Open GUI in MPV Queue mode\n  \
+          kotonoha --bundles        | -B     Open GUI in Bundle Manager\n  \
+          kotonoha --config         | -c     Open GUI in Settings\n  \
+          kotonoha --manage-known   | -k     Open GUI in Known Words list\n  \
+          kotonoha --manage-mined   | -m     Open GUI in Mined Words list\n  \
+          kotonoha --manage-ignored | -I     Open GUI in Ignored Words list\n  \
+          kotonoha --bundle [FILE]  | -b     Create .koto bundle (headless CLI)\n  \
+          kotonoha --clean-bundled  | -C     Open GUI Bundle Manager to clean sources\n  \
+          kotonoha --show-config    | -S     Print active configuration (headless)\n  \
+          kotonoha --sync           | -s     Push locally mined cards to Anki (headless)\n  \
+          kotonoha --backfill-translations | -T Generate missing translations (headless)\n  \
           kotonoha --doctor [--json]         Check setup without changing files (alias: doctor)\n  \
-          kotonoha --reports [--json|--clear] Inspect or clear reported mining cards\n  \
+          kotonoha --reports [--json|--clear] Inspect or clear reported mining cards (headless)\n  \
           kotonoha --completions [SHELL]     Generate shell completions (bash, zsh, fish)\n  \
           kotonoha --replace-sub <KOTO> <SRT> Hot-swap subtitle inside an existing .koto bundle\n  \
           kotonoha update           | -u     Check for and install the latest release\n  \
           kotonoha --version        | -v     Print version information\n  \
-          kotonoha --help           | -h     Show help information\n  \
-          Flags:   --force          | -f     Force re-bundling or overwriting",
+          kotonoha --help           | -h     Show help information",
         env!("CARGO_PKG_VERSION")
     );
+}
+
+fn show_config_stdout(cfg: &AppConfig) {
+    println!("kotonoha {} config", env!("CARGO_PKG_VERSION"));
+    println!(
+        "  config_dir:         {}",
+        crate::config::default_config_dir().display()
+    );
+    println!("  db_path:            {}", cfg.db_path.display());
+    println!("  media_dir:          {}", cfg.media_dir.display());
+    println!("  bundles_dir:        {}", cfg.bundles_dir.display());
+    println!("  default_card_limit: {}", cfg.default_card_limit);
+    println!("  max_cached_cards:   {}", cfg.max_cached_cards);
+    println!("  anki.connect_url:   {}", cfg.anki.connect_url);
+    println!("  anki.deck_name:     {}", cfg.anki.deck_name);
+    println!("  ai.enable_ai:       {}", cfg.ai.enable_ai);
+    println!("  ai.gemini_model:    {}", cfg.ai.gemini_model);
+    println!("  nadeshiko.enabled:  {}", cfg.nadeshiko.enabled);
+    println!("  grammar.enabled:    {}", cfg.grammar.enabled);
 }
 
 async fn run_replace_sub(
@@ -70,62 +85,6 @@ fn print_completions() {
     }
 }
 
-async fn bundle_batch(
-    selected_files: &[PathBuf],
-    force: bool,
-    cfg: &AppConfig,
-    db: Option<&Database>,
-) {
-    let total = selected_files.len();
-    let batch_start = std::time::Instant::now();
-    let mut completed = 0;
-    for (idx, input_path) in selected_files.iter().enumerate() {
-        if total > 1 {
-            println!(
-                "\n--- [Batch Item {}/{}] Processing: {} ---",
-                idx + 1,
-                total,
-                input_path.display()
-            );
-        }
-        let Ok((sub_path, vid_path)) = find_paired_media_for_bundling(input_path) else {
-            eprintln!(" ✖ Skipping {}: failed to pair media", input_path.display());
-            continue;
-        };
-        let options = crate::bundle::CreateBundleOptions {
-            output_path: None,
-            force,
-            db,
-            storage_strategy: cfg.bundle_storage,
-            bundles_dir: &cfg.bundles_dir,
-        };
-        if crate::bundle::create_bundle(&vid_path, &sub_path, options)
-            .await
-            .is_ok()
-        {
-            completed += 1;
-        }
-    }
-    if total > 1 {
-        let batch_dur = batch_start.elapsed();
-        let avg_dur = if completed > 0 {
-            batch_dur / (completed as u32)
-        } else {
-            std::time::Duration::ZERO
-        };
-        println!(
-            "\n {}",
-            style(format!(
-                "✨ Batch completed: {completed}/{total} bundles processed in {} (avg {}/bundle)",
-                crate::ui::format_duration(batch_dur),
-                crate::ui::format_duration(avg_dur),
-            ))
-            .green()
-            .bold()
-        );
-    }
-}
-
 async fn run_bundle_command() -> Result<()> {
     let cfg = AppConfig::load().unwrap_or_default();
     let db = Database::open(&cfg.db_path).await.ok();
@@ -136,232 +95,140 @@ async fn run_bundle_command() -> Result<()> {
         .filter(|a| a != "--force" && a != "-f")
         .map(PathBuf::from)
         .collect();
-    if let Some(input_path) = non_flag_args.first() {
-        let (sub_path, vid_path) = find_paired_media_for_bundling(input_path)?;
-        let options = crate::bundle::CreateBundleOptions {
-            output_path: non_flag_args.get(1).map(PathBuf::as_path),
-            force,
-            db: db.as_ref(),
-            storage_strategy: cfg.bundle_storage,
-            bundles_dir: &cfg.bundles_dir,
-        };
-        crate::bundle::create_bundle(&vid_path, &sub_path, options).await?;
-    } else {
-        let selected = TerminalUi::select_bundle_source_files()?;
-        bundle_batch(&selected, force, &cfg, db.as_ref()).await;
-    }
+    let Some(input_path) = non_flag_args.first() else {
+        if let Some(db) = db {
+            let _ = db.close().await;
+        }
+        anyhow::bail!("Usage: kotonoha --bundle <MEDIA_FILE> [OUTPUT.koto] [--force]");
+    };
+    let start = std::time::Instant::now();
+    let (sub_path, vid_path) = find_paired_media_for_bundling(input_path)?;
+    let options = crate::bundle::CreateBundleOptions {
+        output_path: non_flag_args.get(1).map(PathBuf::as_path),
+        force,
+        db: db.as_ref(),
+        storage_strategy: cfg.bundle_storage,
+        bundles_dir: &cfg.bundles_dir,
+    };
+    crate::bundle::create_bundle(&vid_path, &sub_path, options).await?;
+    println!(
+        " {}",
+        style(format!(
+            "Bundle created in {}.",
+            format_duration(start.elapsed())
+        ))
+        .green()
+    );
     if let Some(db) = db {
         db.close().await?;
     }
     Ok(())
 }
 
-pub fn resolve_inspect_pair(input_path: &Path) -> (PathBuf, Option<PathBuf>) {
-    if let Ok((sub, vid)) = find_paired_media(input_path) {
-        return (sub, Some(vid));
-    }
-    let ext = input_path
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_lowercase();
-    let sub = if crate::srt::is_subtitle_extension(&ext) {
-        input_path.to_path_buf()
-    } else {
-        let srt = input_path.with_extension("ja.srt");
-        if srt.exists() {
-            srt
-        } else {
-            input_path.to_path_buf()
-        }
-    };
-    (sub, None)
-}
-
-async fn run_inspect_command() -> Result<()> {
-    let cfg = AppConfig::load()?;
-    let db = Database::open(&cfg.db_path).await?;
-    let input_path = match std::env::args().nth(2) {
-        Some(p) => PathBuf::from(p),
-        None => TerminalUi::select_media_file()?,
-    };
-    let (subtitle_path, video_path) = resolve_inspect_pair(&input_path);
-    let mut sentences = parse_subtitle(&subtitle_path)?;
-    crate::preparation::reuse(&input_path, &mut sentences);
-    let tokenizer = JapaneseTokenizer::for_cues(&sentences, None)?;
-    let known_words = db.get_known_words().await?;
-    let ignored_words = db.get_ignored_words().await?;
-    let res = TerminalUi::inspect_sentences(crate::ui::InspectSentencesParams {
-        sentences: &sentences,
-        tokenizer: &tokenizer,
-        known_words: &known_words,
-        ignored_words: &ignored_words,
-        video_path: video_path.as_deref(),
-    });
-    db.close().await?;
-    res
-}
-
-async fn run_explore_command() -> Result<()> {
-    let cfg = AppConfig::load()?;
-    let mut db = Database::open(&cfg.db_path).await?;
-    let http_client = crate::ai::build_http_client();
-    let _ =
-        crate::dict::DictionaryService::ensure_offline_dictionaries_ready(&http_client, &mut db)
-            .await;
-    let raw_paths: Vec<PathBuf> = std::env::args()
-        .skip(2)
-        .filter(|a| !a.starts_with('-'))
-        .map(PathBuf::from)
-        .collect();
-    let input_paths = if raw_paths.is_empty() {
-        TerminalUi::select_media_files()?
-    } else {
-        raw_paths
-    };
-    let mut loaded = Vec::new();
-    for p in &input_paths {
-        let (sub_path, vid_path) = find_paired_media(p)
-            .map(|(s, v)| (s, Some(v)))
-            .unwrap_or_else(|_| (p.clone(), None));
-        let Ok(mut parsed) = parse_subtitle(&sub_path) else {
-            continue;
-        };
-        if let Some(ref vid) = vid_path {
-            parsed
-                .iter_mut()
-                .for_each(|s| s.video_path = Some(vid.clone()));
-        }
-        loaded.push((p.clone(), parsed));
-    }
-    crate::preparation::open_batch(&mut loaded, &http_client, &cfg.preparation).await;
-    let sentences: Vec<_> = loaded.into_iter().flat_map(|(_, cues)| cues).collect();
-    let dict = crate::session::resolve_show_user_dict(&http_client, &sentences).await;
-    let tokenizer = JapaneseTokenizer::for_cues(&sentences, dict.as_deref())?;
-    let mut known_words = db.get_known_words().await?;
-    let mut ignored_words = db.get_ignored_words().await?;
-    let video_path = sentences.iter().find_map(|s| s.video_path.as_deref());
-    let selected = TerminalUi::run_explorer(crate::ui::explorer::ExplorerParams {
-        sentences: &sentences,
-        tokenizer: &tokenizer,
-        known_words: &mut known_words,
-        ignored_words: &mut ignored_words,
-        video_path,
-        cfg: &cfg,
-        db: &db,
-        http_client: &http_client,
-    })
-    .await?;
-    if !selected.is_empty() {
-        crate::session::mining::run_mining_loop(selected, &cfg, &mut db, http_client).await?;
-    }
-    db.close().await
-}
-
-pub async fn run_manage_words_command(mode: &str) -> Result<()> {
-    let cfg = AppConfig::load()?;
-    let db = Database::open(&cfg.db_path).await?;
-    let tokenizer = JapaneseTokenizer::new_without_normalizer()?;
-    let (to_remove, label, is_ignored) = match mode {
-        "ignored" => {
-            let words = words_with_readings(&tokenizer, db.get_ignored_words_sorted().await?);
-            (TerminalUi::manage_ignored_words(&words)?, "ignore", true)
-        }
-        "known" => {
-            let words = words_with_readings(
-                &tokenizer,
-                db.get_known_words_sorted_by_source("known").await?,
-            );
-            (TerminalUi::manage_known_words(&words)?, "known", false)
-        }
-        _ => {
-            let words = words_with_readings(
-                &tokenizer,
-                db.get_known_words_sorted_by_source("mined").await?,
-            );
-            (TerminalUi::manage_mined_words(&words)?, "mined", false)
-        }
-    };
-    if to_remove.is_empty() {
-        println!(" ℹ No changes made.");
-    } else {
-        let count = if is_ignored {
-            db.remove_ignored_words(&to_remove).await?
-        } else {
-            db.remove_known_words(&to_remove).await?
-        };
-        println!(" ✔ Removed {count} word(s) from the {label} list.");
-    }
-    db.close().await
-}
-
 async fn run_db_command(kind: &str) -> Result<()> {
     let cfg = AppConfig::load()?;
-    let mut db = Database::open(&cfg.db_path).await?;
+    let db = Database::open(&cfg.db_path).await?;
     let res = match kind {
-        "bundles" => TerminalUi::manage_bundles_interactive(&db).await,
-        "clean" => TerminalUi::clean_bundled_sources_interactive(&db).await,
         "sync" => anki::sync_to_anki(&cfg, &db).await,
-        "backfill" => run_backfill_translations_command(&cfg, &db).await,
-        _ => {
-            let http_client = crate::ai::build_http_client();
-            queue::run_queue_command(&cfg, &mut db, http_client)
-                .await
-                .map(|_| ())
-        }
+        _ => run_backfill_translations_command(&cfg, &db).await,
     };
     db.close().await?;
     res
 }
 
-/// Dispatches command-line flags and returns Ok(true) if handled, or Ok(false) to continue.
-pub async fn handle_cli_flag(arg: &str) -> Result<bool> {
-    match arg {
-        "--version" | "-v" | "-V" => println!("kotonoha {}", env!("CARGO_PKG_VERSION")),
-        "update" | "--update" | "-u" => {
-            let extra_args: Vec<String> = std::env::args().skip(2).collect();
-            update::run_update_command(&extra_args).await?;
+fn parse_gui_mode(args: &[String]) -> Option<LaunchMode> {
+    let first = args.first().map(String::as_str)?;
+    match first {
+        "--reports" | "reports" if args.len() == 1 => Some(LaunchMode::Reports),
+        "--bundles" | "-B" | "--manage-bundles" | "bundles" | "--clean-bundled" | "-C" => {
+            Some(LaunchMode::Bundles)
         }
+        "--config" | "-c" => Some(LaunchMode::Settings),
+        "--queue" | "-q" | "queue" => Some(LaunchMode::Queue),
+        "--manage-known" | "-k" | "--known" => Some(LaunchMode::Vocab(0)),
+        "--manage-mined" | "-m" | "--mined" => Some(LaunchMode::Vocab(1)),
+        "--manage-ignored" | "-I" | "--ignored" => Some(LaunchMode::Vocab(2)),
+        "--explore" | "-e" | "explore" => Some(LaunchMode::Explore(
+            args[1..]
+                .iter()
+                .filter(|a| !a.starts_with('-'))
+                .map(PathBuf::from)
+                .collect(),
+        )),
+        _ => None,
+    }
+}
+
+fn maybe_handle_headless_empty_queue(first: &str) -> bool {
+    if !matches!(first, "--queue" | "-q" | "queue") {
+        return false;
+    }
+    let has_display =
+        std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some();
+    if has_display {
+        return false;
+    }
+    let entries = crate::queue::read_queue(&crate::queue::queue_file_path()).unwrap_or_default();
+    if !entries.is_empty() {
+        return false;
+    }
+    if crate::queue::companion_path().is_file() {
+        println!("Queue is empty. Press Shift+Q in mpv to save a moment.");
+    } else {
+        println!(
+            "Queue is empty. Install scripts/kotonoha-queue.lua in your mpv scripts directory."
+        );
+    }
+    true
+}
+
+/// Dispatch CLI flags: returns `Ok(None)` if handled headlessly, or `Ok(Some(mode))` to open GUI.
+pub async fn handle_cli_args(args: &[String]) -> Result<Option<LaunchMode>> {
+    let Some(first) = args.first().map(String::as_str) else {
+        return Ok(Some(LaunchMode::Home));
+    };
+    if maybe_handle_headless_empty_queue(first) {
+        return Ok(None);
+    }
+    if let Some(mode) = parse_gui_mode(args) {
+        return Ok(Some(mode));
+    }
+    match first {
+        "--version" | "-v" | "-V" => println!("kotonoha {}", env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "--h" => print_help(),
+        "update" | "--update" | "-u" => update::run_update_command(&args[1..]).await?,
         "--replace-sub" => {
             run_replace_sub(
-                std::env::args().nth(2),
-                std::env::args().nth(3),
+                args.get(1).cloned(),
+                args.get(2).cloned(),
                 "Usage: kotonoha --replace-sub <bundle.koto> <new_sub.srt>",
             )
             .await?;
         }
-        "bundle" if std::env::args().nth(2).as_deref() == Some("replace") => {
+        "bundle" if args.get(1).map(String::as_str) == Some("replace") => {
             run_replace_sub(
-                std::env::args().nth(3),
-                std::env::args().nth(4),
+                args.get(2).cloned(),
+                args.get(3).cloned(),
                 "Usage: kotonoha bundle replace <bundle.koto> <new_sub.srt>",
             )
             .await?;
         }
         "--completions" | "completions" => print_completions(),
         "--bundle" | "-b" | "bundle" | "--presave" => run_bundle_command().await?,
-        "--bundles" | "-B" | "--manage-bundles" | "bundles" => run_db_command("bundles").await?,
-        "--clean-bundled" | "-C" | "--clean-sources" | "--clean" => {
-            run_db_command("clean").await?;
-        }
-        "--config" | "-c" => TerminalUi::configure_interactive(&mut AppConfig::load()?)?,
-        "--show-config" | "-S" => TerminalUi::show_config(&AppConfig::load()?),
+        "--show-config" | "-S" => show_config_stdout(&AppConfig::load()?),
         "--sync" | "-s" => run_db_command("sync").await?,
-        "--inspect" | "-i" => run_inspect_command().await?,
-        "--explore" | "-e" | "explore" => run_explore_command().await?,
-        "--manage-ignored" | "-I" | "--ignored" => run_manage_words_command("ignored").await?,
-        "--manage-known" | "-k" | "--known" => run_manage_words_command("known").await?,
-        "--manage-mined" | "-m" | "--mined" => run_manage_words_command("mined").await?,
         "--backfill-translations" | "-T" | "backfill-translations" => {
             run_db_command("backfill").await?;
         }
-        "--queue" | "-q" | "queue" => run_db_command("queue").await?,
-        "--reports" | "reports" => {
-            let extra_args: Vec<String> = std::env::args().skip(2).collect();
-            reports::run_reports_command(&extra_args)?;
+        "--reports" | "reports" => reports::run_reports_command(&args[1..])?,
+        other if other.starts_with('-') => {
+            anyhow::bail!("Unknown option '{other}'. Run 'kotonoha --help' for usage.");
         }
-        _ => return Ok(false),
+        _ => {
+            return Ok(Some(LaunchMode::Mine(
+                args.iter().map(PathBuf::from).collect(),
+            )))
+        }
     }
-    Ok(true)
+    Ok(None)
 }

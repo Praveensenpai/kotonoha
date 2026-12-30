@@ -268,7 +268,6 @@ pub enum SelectedExample {
 
 #[derive(Debug, Clone)]
 pub struct CandidateGroup {
-    pub target_word: String,
     pub local_examples: Vec<CandidateSentence>,
     pub online_selection: Option<SentenceExample>,
     pub selected: SelectedExample,
@@ -278,7 +277,6 @@ pub struct CandidateGroup {
 impl CandidateGroup {
     pub fn from_single(cand: CandidateSentence) -> Self {
         Self {
-            target_word: cand.target_word.clone(),
             local_examples: vec![cand],
             online_selection: None,
             selected: SelectedExample::Local(0),
@@ -287,9 +285,8 @@ impl CandidateGroup {
     }
 
     pub fn from_local_examples(examples: Vec<CandidateSentence>) -> Option<Self> {
-        let target_word = examples.first()?.target_word.clone();
+        let _ = examples.first()?;
         Some(Self {
-            target_word,
             local_examples: examples,
             online_selection: None,
             selected: SelectedExample::Local(0),

@@ -1,0 +1,150 @@
+import { CheckBox, LineEdit } from "std-widgets.slint";
+import { Theme, Icons, Panel, PillButton } from "theme.slint";
+
+export component SettingsView inherits Flickable {
+    in-out property <string> card-limit: "25";
+    in-out property <string> max-cached-cards: "50";
+    in-out property <string> max-alternatives: "5";
+    in-out property <string> bundle-storage: "colocated";
+    in-out property <bool> enable-ai: true;
+    in-out property <string> gemini-model: "";
+    in-out property <string> gemini-api-key: "";
+    in-out property <string> ai-batch-size: "10";
+    in-out property <string> anki-url: "http://127.0.0.1:8765";
+    in-out property <string> anki-deck: "日本語::Mining";
+    in-out property <bool> nadeshiko-enabled: true;
+    in-out property <string> nadeshiko-api-key: "";
+    in-out property <bool> nadeshiko-prefer-i1: true;
+    in-out property <bool> grammar-enabled: true;
+    in-out property <string> grammar-language: "English";
+    in-out property <bool> grammar-cache: true;
+    in property <string> status-text: "";
+    in property <bool> is-narrow: false;
+
+    callback save-settings();
+    callback reset-defaults();
+
+    content-width: root.width;
+    content-height: scol.preferred-height;
+
+    scol := VerticalLayout {
+        width: root.width;
+        padding: root.is-narrow ? 14px : 20px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: "Settings";
+                color: Theme.ink;
+                font-size: 20px;
+                font-weight: 600;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            PillButton { label: "Reset Defaults"; compact: true; clicked => { root.reset-defaults(); } }
+            PillButton { label: "Save Settings"; icon: Icons.check; primary: true; compact: true; clicked => { root.save-settings(); } }
+        }
+
+        if root.status-text != "": Text {
+            text: root.status-text;
+            color: Theme.success;
+            font-size: 12px;
+        }
+
+        Panel {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text { text: "MINING & STORAGE"; color: Theme.ink-tertiary; font-size: 11px; font-weight: 600; letter-spacing: 0.6px; }
+                if !root.is-narrow: HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout { spacing: 4px; horizontal-stretch: 1; Text { text: "Card limit per session"; color: Theme.ink-subtle; font-size: 12px; } LineEdit { text <=> root.card-limit; } }
+                    VerticalLayout { spacing: 4px; horizontal-stretch: 1; Text { text: "Max cached media cards"; color: Theme.ink-subtle; font-size: 12px; } LineEdit { text <=> root.max-cached-cards; } }
+                    VerticalLayout { spacing: 4px; horizontal-stretch: 1; Text { text: "Local examples per word"; color: Theme.ink-subtle; font-size: 12px; } LineEdit { text <=> root.max-alternatives; } }
+                }
+                if root.is-narrow: VerticalLayout {
+                    spacing: 8px;
+                    VerticalLayout { spacing: 4px; Text { text: "Card limit per session"; color: Theme.ink-subtle; font-size: 12px; } LineEdit { text <=> root.card-limit; } }
+                    VerticalLayout { spacing: 4px; Text { text: "Max cached media cards"; color: Theme.ink-subtle; font-size: 12px; } LineEdit { text <=> root.max-cached-cards; } }
+                    VerticalLayout { spacing: 4px; Text { text: "Local examples per word"; color: Theme.ink-subtle; font-size: 12px; } LineEdit { text <=> root.max-alternatives; } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "Bundle storage:"; color: Theme.ink-subtle; font-size: 12px; vertical-alignment: center; }
+                    PillButton { label: "Colocated"; compact: true; active: root.bundle-storage == "colocated"; clicked => { root.bundle-storage = "colocated"; } }
+                    PillButton { label: "Central"; compact: true; active: root.bundle-storage == "central"; clicked => { root.bundle-storage = "central"; } }
+                    PillButton { label: "Subfolder"; compact: true; active: root.bundle-storage == "subfolder"; clicked => { root.bundle-storage = "subfolder"; } }
+                }
+            }
+        }
+
+        Panel {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text { text: "ANKI CONNECT"; color: Theme.ink-tertiary; font-size: 11px; font-weight: 600; letter-spacing: 0.6px; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout { spacing: 4px; horizontal-stretch: 1; Text { text: "AnkiConnect URL"; color: Theme.ink-subtle; font-size: 12px; } LineEdit { text <=> root.anki-url; } }
+                    VerticalLayout { spacing: 4px; horizontal-stretch: 1; Text { text: "Target deck name"; color: Theme.ink-subtle; font-size: 12px; } LineEdit { text <=> root.anki-deck; } }
+                }
+            }
+        }
+
+        Panel {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text { text: "AI & GRAMMAR"; color: Theme.ink-tertiary; font-size: 11px; font-weight: 600; letter-spacing: 0.6px; }
+                if !root.is-narrow: HorizontalLayout {
+                    spacing: 16px;
+                    CheckBox { text: "Enable AI disambiguation"; checked <=> root.enable-ai; }
+                    CheckBox { text: "Enable grammar breakdown"; checked <=> root.grammar-enabled; }
+                    CheckBox { text: "Cache grammar locally"; checked <=> root.grammar-cache; }
+                }
+                if root.is-narrow: VerticalLayout {
+                    spacing: 6px;
+                    CheckBox { text: "Enable AI disambiguation"; checked <=> root.enable-ai; }
+                    CheckBox { text: "Enable grammar breakdown"; checked <=> root.grammar-enabled; }
+                    CheckBox { text: "Cache grammar locally"; checked <=> root.grammar-cache; }
+                }
+                if !root.is-narrow: HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout { spacing: 4px; horizontal-stretch: 1; Text { text: "Gemini model"; color: Theme.ink-subtle; font-size: 12px; } LineEdit { text <=> root.gemini-model; } }
+                    VerticalLayout { spacing: 4px; horizontal-stretch: 1; Text { text: "AI batch size"; color: Theme.ink-subtle; font-size: 12px; } LineEdit { text <=> root.ai-batch-size; } }
+                    VerticalLayout { spacing: 4px; horizontal-stretch: 1; Text { text: "Grammar language"; color: Theme.ink-subtle; font-size: 12px; } LineEdit { text <=> root.grammar-language; } }
+                }
+                if root.is-narrow: VerticalLayout {
+                    spacing: 8px;
+                    VerticalLayout { spacing: 4px; Text { text: "Gemini model"; color: Theme.ink-subtle; font-size: 12px; } LineEdit { text <=> root.gemini-model; } }
+                    VerticalLayout { spacing: 4px; Text { text: "AI batch size"; color: Theme.ink-subtle; font-size: 12px; } LineEdit { text <=> root.ai-batch-size; } }
+                    VerticalLayout { spacing: 4px; Text { text: "Grammar language"; color: Theme.ink-subtle; font-size: 12px; } LineEdit { text <=> root.grammar-language; } }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    Text { text: "Gemini API key (leave unchanged to keep saved key)"; color: Theme.ink-subtle; font-size: 12px; }
+                    LineEdit { text <=> root.gemini-api-key; input-type: InputType.password; placeholder-text: "Paste key or leave blank..."; }
+                }
+            }
+        }
+
+        Panel {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text { text: "NADESHIKO ONLINE SEARCH"; color: Theme.ink-tertiary; font-size: 11px; font-weight: 600; letter-spacing: 0.6px; }
+                HorizontalLayout {
+                    spacing: 16px;
+                    CheckBox { text: "Enable Nadeshiko search"; checked <=> root.nadeshiko-enabled; }
+                    CheckBox { text: "Prefer i+1 examples"; checked <=> root.nadeshiko-prefer-i1; }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    Text { text: "Nadeshiko API key"; color: Theme.ink-subtle; font-size: 12px; }
+                    LineEdit { text <=> root.nadeshiko-api-key; input-type: InputType.password; placeholder-text: "Optional API key..."; }
+                }
+            }
+        }
+    }
+}

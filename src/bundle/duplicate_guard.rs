@@ -154,12 +154,8 @@ pub fn prompt_duplicate_subtitle_warning(
         return Ok(true);
     }
 
-    let proceed = crate::ui::kit::run_confirm(&crate::ui::kit::ConfirmSpec {
-        title: "Duplicate Subtitle",
-        message: "Proceed with this duplicate subtitle anyway?",
-        default_yes: false,
-    })
-    .with_context(|| "Failed to read confirmation prompt")?;
+    let proceed = crate::format::confirm_cli("Proceed with this duplicate subtitle anyway?", false)
+        .with_context(|| "Failed to read confirmation prompt")?;
 
     Ok(proceed)
 }

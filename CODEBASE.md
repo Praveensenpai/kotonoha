@@ -162,7 +162,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 
 ### `src/bundle/archive.rs` (Role: general, Lines: 150)
 - **Responsibility**: Core general logic in src/bundle/archive.rs
-- **Imports**: use anyhow :: { Context , Result } , use console :: style , use indicatif :: { ProgressBar , ProgressStyle } , use std :: fs :: File , use std :: path :: { Path , PathBuf } , use std :: time :: { Duration , Instant } , use tar :: Builder , use walkdir :: WalkDir , use zstd :: Encoder , use super :: unpack :: read_bundle_manifest , use super :: CreateBundleOptions , use crate :: ui :: format_duration 
+- **Imports**: use anyhow :: { Context , Result } , use console :: style , use indicatif :: { ProgressBar , ProgressStyle } , use std :: fs :: File , use std :: path :: { Path , PathBuf } , use std :: time :: { Duration , Instant } , use tar :: Builder , use walkdir :: WalkDir , use zstd :: Encoder , use super :: unpack :: read_bundle_manifest , use super :: CreateBundleOptions , use crate :: format :: format_duration 
 - **Types & Enums**:
   ```rust
   pub struct BundleDurations
@@ -176,7 +176,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 
 ### `src/bundle/create.rs` (Role: general, Lines: 317)
 - **Responsibility**: Core general logic in src/bundle/create.rs
-- **Imports**: use anyhow :: { Context , Result } , use console :: style , use indicatif :: { ProgressBar , ProgressStyle } , use std :: path :: { Path , PathBuf } , use std :: process :: { Command , Stdio } , use std :: time :: { Duration , Instant } , use crate :: srt :: { parse_subtitle , SubtitleSentence } , use crate :: ui :: format_duration , use super :: archive :: { find_matching_bundle , package_bundle_archive , print_bundle_summary , BundleDurations , } , use super :: destination :: resolve_bundle_destination , use super :: fingerprint :: { compute_subtitle_fingerprint , compute_video_fingerprint } , use super :: { BundleManifest , CreateBundleOptions } 
+- **Imports**: use anyhow :: { Context , Result } , use console :: style , use indicatif :: { ProgressBar , ProgressStyle } , use std :: path :: { Path , PathBuf } , use std :: process :: { Command , Stdio } , use std :: time :: { Duration , Instant } , use crate :: format :: format_duration , use crate :: srt :: { parse_subtitle , SubtitleSentence } , use super :: archive :: { find_matching_bundle , package_bundle_archive , print_bundle_summary , BundleDurations , } , use super :: destination :: resolve_bundle_destination , use super :: fingerprint :: { compute_subtitle_fingerprint , compute_video_fingerprint } , use super :: { BundleManifest , CreateBundleOptions } 
 - **Public Functions & Signatures**:
   ```rust
   async fn create_bundle (video_path : & Path , subtitle_path : & Path , options : CreateBundleOptions < '_ > ,) -> Result < PathBuf >
@@ -191,7 +191,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn resolve_bundle_destination (source_path : & Path , clean_stem : & str , strategy : BundleStorageStrategy , central_dir : & Path ,) -> Result < PathBuf >
   ```
 
-### `src/bundle/duplicate_guard.rs` (Role: general, Lines: 165)
+### `src/bundle/duplicate_guard.rs` (Role: general, Lines: 161)
 - **Responsibility**: Core general logic in src/bundle/duplicate_guard.rs
 - **Imports**: use anyhow :: { Context , Result } , use console :: style , use std :: path :: PathBuf , use super :: unpack :: read_bundle_manifest , use crate :: db :: Database 
 - **Types & Enums**:
@@ -213,7 +213,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn compute_video_fingerprint (video_path : & Path) -> Result < String >
   ```
 
-### `src/bundle/manage.rs` (Role: general, Lines: 214)
+### `src/bundle/manage.rs` (Role: general, Lines: 130)
 - **Responsibility**: Core general logic in src/bundle/manage.rs
 - **Imports**: use anyhow :: { Context , Result } , use std :: path :: { Path , PathBuf } , use crate :: db :: Database 
 - **Types & Enums**:
@@ -222,8 +222,6 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   ```
 - **Public Functions & Signatures**:
   ```rust
-  fn total_source_size (& self) -> u64
-  fn display_name (& self) -> String
   fn format_size (bytes : u64) -> String
   async fn get_bundled_items_with_existing_sources (db : & Database ,) -> Result < Vec < BundledSourceCleanupItem > >
   fn delete_source_media_files (items : & [BundledSourceCleanupItem]) -> Result < u64 >
@@ -248,7 +246,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn extract_bundle_screenshots (video_path : & Path , sentences : & [SubtitleSentence] , dest_dir : & Path , pb : & ProgressBar ,) -> Result < () >
   ```
 
-### `src/bundle/tests.rs` (Role: general, Lines: 346)
+### `src/bundle/tests.rs` (Role: general, Lines: 345)
 - **Responsibility**: Core general logic in src/bundle/tests.rs
 - **Imports**: use super :: fingerprint :: * , use super :: * , use std :: fs :: File , use std :: io :: Write , use zip :: write :: SimpleFileOptions , use zip :: ZipWriter 
 
@@ -285,40 +283,27 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_backfill_translations_command (cfg : & AppConfig , db : & Database) -> Result < () >
   ```
 
-### `src/commands/pairing.rs` (Role: general, Lines: 339)
+### `src/commands/pairing.rs` (Role: general, Lines: 313)
 - **Responsibility**: Core general logic in src/commands/pairing.rs
-- **Imports**: use anyhow :: Result , use std :: path :: { Path , PathBuf } , use crate :: nlp :: JapaneseTokenizer 
+- **Imports**: use anyhow :: Result , use std :: path :: { Path , PathBuf } 
 - **Public Functions & Signatures**:
   ```rust
-  fn words_with_readings (tokenizer : & JapaneseTokenizer , words : Vec < String > ,) -> Vec < (String , String) >
   fn find_paired_subtitle_for_video (vid_path : & Path) -> Option < PathBuf >
   fn find_paired_media (input_path : & Path) -> Result < (PathBuf , PathBuf) >
   fn find_paired_media_for_bundling (input_path : & Path) -> Result < (PathBuf , PathBuf) >
   ```
 
-### `src/commands/queue/tests.rs` (Role: general, Lines: 219)
-- **Responsibility**: Core general logic in src/commands/queue/tests.rs
-- **Imports**: use super :: * , use crate :: ui :: queue :: render :: render_queue_browser , use crate :: ui :: queue :: state :: { filter_window_lines , format_offset , pick_initial_line , QueueFocus , WordStatus , } , use crate :: ui :: queue :: words :: cue_offset_ms , use crossterm :: event :: { KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { backend :: TestBackend , Terminal } 
-
-### `src/commands/queue.rs` (Role: general, Lines: 280)
-- **Responsibility**: Core general logic in src/commands/queue.rs
-- **Imports**: use anyhow :: Result , use console :: style , use std :: collections :: { HashMap , HashSet } , use std :: path :: { Path , PathBuf } , use crate :: commands , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: miner :: { context , BuildCandidateParams , CandidateSentence , MiningEngine } , use crate :: nlp :: JapaneseTokenizer , use crate :: queue :: { self , QueueEntry } , use crate :: srt :: { self , SubtitleSentence } , use crate :: ui :: queue :: { run_queue_browser , QueueAction , QueueBrowserContext , QueueBrowserState , QueueCursor , QueueViewMeta , WordFilterContext , } 
-- **Public Functions & Signatures**:
-  ```rust
-  async fn run_queue_command (cfg : & AppConfig , db : & mut Database , http_client : reqwest :: Client ,) -> Result < Option < String > >
-  ```
-
 ### `src/commands/reports.rs` (Role: general, Lines: 139)
 - **Responsibility**: Core general logic in src/commands/reports.rs
-- **Imports**: use anyhow :: Result , use console :: style , use std :: path :: Path , use crate :: reports :: { clear_reports , read_reports , reports_file_path , ReportEntry } , use crate :: ui :: helpers :: format_timestamp 
+- **Imports**: use anyhow :: Result , use console :: style , use std :: path :: Path , use crate :: format :: format_timestamp , use crate :: reports :: { clear_reports , read_reports , reports_file_path , ReportEntry } 
 - **Public Functions & Signatures**:
   ```rust
   fn run_reports_command (args : & [String]) -> Result < () >
   ```
 
-### `src/commands/update/auto_check.rs` (Role: general, Lines: 170)
+### `src/commands/update/auto_check.rs` (Role: general, Lines: 70)
 - **Responsibility**: Core general logic in src/commands/update/auto_check.rs
-- **Imports**: use console :: style , use serde :: { Deserialize , Serialize } , use std :: io :: IsTerminal , use std :: os :: unix :: process :: CommandExt , use std :: path :: { Path , PathBuf } , use std :: time :: { Duration , SystemTime , UNIX_EPOCH } , use super :: { fetch_latest_release , install_release_into_target , is_outdated , resolve_target_binary_path , CURRENT_VERSION , LATEST_RELEASE_API , } 
+- **Imports**: use serde :: { Deserialize , Serialize } , use std :: path :: { Path , PathBuf } , use std :: time :: { SystemTime , UNIX_EPOCH } 
 - **Types & Enums**:
   ```rust
   pub struct UpdateCheckCache
@@ -330,7 +315,6 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn should_skip_auto_update_check (first_arg : Option < & str >) -> bool
   fn is_check_due (cache_path : & Path , now_unix : u64) -> bool
   fn save_check_cache (cache_path : & Path , now_unix : u64 , latest_version : & str)
-  async fn maybe_auto_check_for_updates (first_arg : Option < & str >)
   ```
 
 ### `src/commands/update/installer.rs` (Role: general, Lines: 156)
@@ -352,9 +336,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/commands/update/tests.rs
 - **Imports**: use super :: installer :: { extract_release_archive , install_binary_atomically } , use super :: * , use flate2 :: write :: GzEncoder , use flate2 :: Compression , use std :: os :: unix :: fs :: PermissionsExt , use tar :: Builder 
 
-### `src/commands/update.rs` (Role: general, Lines: 366)
+### `src/commands/update.rs` (Role: general, Lines: 364)
 - **Responsibility**: Core general logic in src/commands/update.rs
-- **Imports**: pub use auto_check :: maybe_auto_check_for_updates , use anyhow :: { bail , Context , Result } , use console :: style , use installer :: { download_archive_bytes , extract_release_archive , install_binary_atomically , install_companion_files , } , use serde :: { Deserialize , Serialize } , use std :: path :: PathBuf 
+- **Imports**: use anyhow :: { bail , Context , Result } , use console :: style , use installer :: { download_archive_bytes , extract_release_archive , install_binary_atomically , install_companion_files , } , use serde :: { Deserialize , Serialize } , use std :: path :: PathBuf 
 - **Types & Enums**:
   ```rust
   pub struct UpdateOptions
@@ -372,14 +356,12 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run_update_command (args : & [String]) -> Result < () >
   ```
 
-### `src/commands.rs` (Role: general, Lines: 367)
+### `src/commands.rs` (Role: general, Lines: 208)
 - **Responsibility**: Core general logic in src/commands.rs
-- **Imports**: pub use backfill :: * , pub use pairing :: * , use anyhow :: Result , use console :: style , use std :: path :: { Path , PathBuf } , use crate :: anki , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: parse_subtitle , use crate :: ui :: TerminalUi 
+- **Imports**: pub use backfill :: * , pub use pairing :: * , use anyhow :: Result , use console :: style , use std :: path :: PathBuf , use crate :: anki , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: format :: format_duration , use crate :: gui :: LaunchMode 
 - **Public Functions & Signatures**:
   ```rust
-  fn resolve_inspect_pair (input_path : & Path) -> (PathBuf , Option < PathBuf >)
-  async fn run_manage_words_command (mode : & str) -> Result < () >
-  async fn handle_cli_flag (arg : & str) -> Result < bool >
+  async fn handle_cli_args (args : & [String]) -> Result < Option < LaunchMode > >
   ```
 
 ### `src/config/ai.rs` (Role: general, Lines: 228)
@@ -400,7 +382,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn promote_model (& mut self , winning_model : & str) -> bool
   ```
 
-### `src/config/card_quality.rs` (Role: general, Lines: 154)
+### `src/config/card_quality.rs` (Role: general, Lines: 123)
 - **Responsibility**: Core general logic in src/config/card_quality.rs
 - **Imports**: use serde :: { Deserialize , Serialize } 
 - **Types & Enums**:
@@ -418,10 +400,6 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn effective_timeout_secs (& self) -> u64
   fn resolved_api_key (& self) -> Option < String >
   fn has_api_key (& self) -> bool
-  fn key_source_label (& self) -> & 'static str
-  fn effective_step_ms (& self) -> u64
-  fn effective_large_step_ms (& self) -> u64
-  fn effective_min_duration_ms (& self) -> u64
   ```
 
 ### `src/config/tests.rs` (Role: general, Lines: 91)
@@ -662,7 +640,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn is_media_path_referenced_by_other_card (& self , path : & str , exclude_card_id : Option < i64 > ,) -> Result < bool >
   ```
 
-### `src/db/words.rs` (Role: general, Lines: 196)
+### `src/db/words.rs` (Role: general, Lines: 188)
 - **Responsibility**: Core general logic in src/db/words.rs
 - **Imports**: use anyhow :: Result , use sea_orm :: { sea_query :: OnConflict , ColumnTrait , EntityTrait , PaginatorTrait , QueryFilter , QueryOrder , Set , TransactionTrait , } , use std :: collections :: HashSet , use super :: entities :: * , use super :: Database 
 - **Public Functions & Signatures**:
@@ -670,7 +648,6 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn word_counts (& self) -> Result < (usize , usize , usize) >
   async fn bundle_count (& self) -> Result < usize >
   async fn get_known_words (& self) -> Result < HashSet < String > >
-  async fn get_known_words_by_source (& self , source : & str) -> Result < HashSet < String > >
   async fn add_known_words (& self , words : & [String]) -> Result < usize >
   async fn add_known_words_with_source (& self , words : & [String] , source : & str ,) -> Result < usize >
   async fn get_known_words_sorted_by_source (& self , source : & str) -> Result < Vec < String > >
@@ -723,7 +700,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn extract_text_from_yomitan_json (v : & serde_json :: Value , out : & mut Vec < String >)
   ```
 
-### `src/dict/pitch.rs` (Role: general, Lines: 63)
+### `src/dict/pitch.rs` (Role: general, Lines: 64)
 - **Responsibility**: Core general logic in src/dict/pitch.rs
 - **Public Functions & Signatures**:
   ```rust
@@ -785,7 +762,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn run (args : & [String]) -> Result < i32 >
   ```
 
-### `src/domain/audio.rs` (Role: domain, Lines: 118)
+### `src/domain/audio.rs` (Role: domain, Lines: 110)
 - **Responsibility**: Core domain logic in src/domain/audio.rs
 - **Imports**: use serde :: { Deserialize , Serialize } 
 - **Types & Enums**:
@@ -797,8 +774,6 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn for_local_cue (cue_start_ms : u64 , cue_end_ms : u64 , padding_secs : f64) -> Self
   fn for_sentence_clip (duration_ms : u64) -> Self
   fn duration_ms (& self) -> u64
-  fn start_offset_ms (& self) -> i64
-  fn end_offset_ms (& self) -> i64
   fn is_custom (& self) -> bool
   fn effective_min_duration (& self , configured_min_ms : u64) -> u64
   fn adjust_start (& mut self , delta_ms : i64 , min_duration_ms : u64)
@@ -808,7 +783,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn media_stem (& self , base_stem : & str) -> String
   ```
 
-### `src/domain/draft.rs` (Role: domain, Lines: 306)
+### `src/domain/draft.rs` (Role: domain, Lines: 270)
 - **Responsibility**: Core domain logic in src/domain/draft.rs
 - **Imports**: use std :: path :: PathBuf , use crate :: ai :: AiAnalysisResult , use crate :: dict :: LookupResult , use super :: audio :: AudioBoundaries , use super :: example :: SentenceExample 
 - **Types & Enums**:
@@ -819,11 +794,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   ```
 - **Public Functions & Signatures**:
   ```rust
-  fn label (self) -> & 'static str
   fn new (example : & SentenceExample , source_dict : LookupResult , padding_secs : f64) -> Self
   fn set_ai_analysis (& mut self , analysis : AiAnalysisResult)
   fn select_dict_candidate (& mut self , cand : LookupResult)
-  fn set_reading (& mut self , reading : String)
   fn effective_dict_base (& self) -> & LookupResult
   fn effective_reading (& self) -> & str
   fn effective_pitch_accent (& self) -> & str
@@ -835,14 +808,13 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn effective_kan_literal (& self) -> Option < String >
   fn effective_lookup (& self) -> LookupResult
   fn has_manual_definition (& self) -> bool
-  fn is_field_modified (& self , field : TranslationField) -> bool
   fn editable_snapshot (& self) -> DraftEditableFields
   fn baseline_field_value (& self , field : TranslationField) -> String
   fn apply_edited_fields (& mut self , edited : & DraftEditableFields)
   fn reset_field (& mut self , field : TranslationField)
   ```
 
-### `src/domain/example.rs` (Role: domain, Lines: 400)
+### `src/domain/example.rs` (Role: domain, Lines: 397)
 - **Responsibility**: Core domain logic in src/domain/example.rs
 - **Imports**: use serde :: { Deserialize , Serialize } , use std :: path :: PathBuf , use crate :: miner :: CandidateSentence 
 - **Types & Enums**:
@@ -881,27 +853,251 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn restore_local (& mut self)
   ```
 
-### `src/domain/tests.rs` (Role: domain, Lines: 166)
+### `src/domain/tests.rs` (Role: domain, Lines: 167)
 - **Responsibility**: Core domain logic in src/domain/tests.rs
-- **Imports**: use std :: path :: PathBuf , use super :: * , use crate :: ai :: AiAnalysisResult , use crate :: dict :: LookupResult , use crate :: miner :: CandidateSentence , use crate :: srt :: SubtitleSentence 
+- **Imports**: use std :: path :: PathBuf , use super :: * , use crate :: ai :: AiAnalysisResult , use crate :: dict :: LookupResult , use crate :: domain :: draft :: TranslationField , use crate :: miner :: CandidateSentence , use crate :: srt :: SubtitleSentence 
 
 ### `src/domain.rs` (Role: domain, Lines: 12)
 - **Responsibility**: Core domain logic in src/domain.rs
-- **Imports**: pub use audio :: AudioBoundaries , pub use draft :: { CardDraft , DraftEditableFields , TranslationField } , pub use example :: { CandidateGroup , ExampleIdentity , SelectedExample , SentenceExample , SentenceSource , } 
+- **Imports**: pub use audio :: AudioBoundaries , pub use draft :: { CardDraft , DraftEditableFields } , pub use example :: { CandidateGroup , ExampleIdentity , SelectedExample , SentenceExample , SentenceSource , } 
 
-### `src/hub.rs` (Role: general, Lines: 197)
-- **Responsibility**: Core general logic in src/hub.rs
-- **Imports**: use anyhow :: Result , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: DictionaryService , use crate :: ui :: home :: { run_home_hub , HomeAction , HomeStats } , use crate :: ui :: kit :: { run_select , SelectItem , SelectSpec } , use crate :: ui :: theme :: Theme , use crate :: ui :: TerminalUi , use crate :: { ai , anki , commands , queue , reports , session } 
+### `src/format.rs` (Role: general, Lines: 135)
+- **Responsibility**: Core general logic in src/format.rs
+- **Imports**: use std :: cmp :: Ordering , use std :: io :: { self , IsTerminal , Write } , use std :: time :: Duration 
 - **Public Functions & Signatures**:
   ```rust
-  async fn run_home_loop () -> Result < () >
+  fn natural_cmp (left : & str , right : & str) -> Ordering
+  fn format_timestamp (start_ms : u64) -> String
+  fn format_ms_precise (ms : u64) -> String
+  fn format_duration (d : Duration) -> String
+  fn confirm_cli (message : & str , default_yes : bool) -> io :: Result < bool >
   ```
 
-### `src/main.rs` (Role: general, Lines: 399)
-- **Responsibility**: Core general logic in src/main.rs
-- **Imports**: use anyhow :: Result , use config :: AppConfig , use console :: style , use db :: Database , use dict :: DictionaryService , use srt :: parse_subtitle , use std :: path :: { Path , PathBuf } , use ui :: TerminalUi 
+### `src/gui/bindings.rs` (Role: tui, Lines: 349)
+- **Responsibility**: Core tui logic in src/gui/bindings.rs
+- **Imports**: use std :: sync :: Arc , use slint :: { ComponentHandle , Image } , use crate :: gui :: state :: { pick_media_dialog , SharedState , VIEW_BUNDLES , VIEW_DOCTOR , VIEW_HOME , VIEW_QUEUE , VIEW_REPORTS , VIEW_SETTINGS , VIEW_VOCAB , } , use crate :: gui :: { explore_ctrl , home_ctrl , manage_ctrl , mining_ctrl , mining_media , nadeshiko_ctrl , queue_ctrl , settings_ctrl , } , use crate :: ui_types :: MainWindow 
+- **Public Functions & Signatures**:
+  ```rust
+  fn bind_all (ui : & MainWindow , state : & SharedState)
+  ```
 
-### `src/media/cache.rs` (Role: general, Lines: 148)
+### `src/gui/bindings_manage.rs` (Role: tui, Lines: 124)
+- **Responsibility**: Core tui logic in src/gui/bindings_manage.rs
+- **Imports**: use std :: sync :: Arc , use slint :: ComponentHandle , use crate :: gui :: state :: SharedState , use crate :: gui :: { manage_ctrl , settings_ctrl } , use crate :: ui_types :: MainWindow 
+- **Public Functions & Signatures**:
+  ```rust
+  fn bind_all (ui : & MainWindow , state : & SharedState)
+  ```
+
+### `src/gui/explore_ctrl.rs` (Role: tui, Lines: 395)
+- **Responsibility**: Core tui logic in src/gui/explore_ctrl.rs
+- **Imports**: use std :: collections :: HashMap , use std :: path :: PathBuf , use std :: sync :: Arc , use slint :: ComponentHandle , use crate :: commands , use crate :: db :: Database , use crate :: dict :: { DictionaryService , LookupLimits } , use crate :: gui :: explore_item :: { build_explore_lines , filter_lines , sort_lines } , use crate :: gui :: explore_sync :: sync_ui , use crate :: gui :: mining_media :: start_single_word_session , use crate :: gui :: state :: { ExploreState , SharedState , VIEW_EXPLORE } , use crate :: miner :: { context , BuildCandidateParams , MiningEngine } , use crate :: nlp :: JapaneseTokenizer , use crate :: ui_types :: MainWindow 
+- **Public Functions & Signatures**:
+  ```rust
+  fn start_explore (ui : & MainWindow , state : & SharedState , paths : Vec < PathBuf >)
+  fn set_filter (ui : & MainWindow , state : & SharedState , tier : i32)
+  fn toggle_sort (ui : & MainWindow , state : & SharedState)
+  fn set_search (ui : & MainWindow , state : & SharedState , query : String)
+  fn select_row (ui : & MainWindow , state : & SharedState , idx : i32)
+  fn select_unknown (ui : & MainWindow , state : & SharedState , idx : i32)
+  fn toggle_row_mine (ui : & MainWindow , state : & SharedState , idx : i32)
+  fn preview_audio (state : & SharedState , idx : i32)
+  fn mark_word (ui : & MainWindow , state : & SharedState , ignore : bool)
+  fn mine_selected (ui : & MainWindow , state : & SharedState)
+  ```
+
+### `src/gui/explore_item.rs` (Role: tui, Lines: 115)
+- **Responsibility**: Core tui logic in src/gui/explore_item.rs
+- **Imports**: use std :: collections :: HashSet , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence 
+- **Types & Enums**:
+  ```rust
+  pub struct UnknownEntry
+  pub struct ExploreLine
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn tier_rank (& self) -> i32
+  fn tier_label (& self) -> & 'static str
+  fn refresh_unknowns (& mut self , known : & HashSet < String > , ignored : & HashSet < String >)
+  fn build_explore_lines (subs : & [SubtitleSentence] , tokenizer : & JapaneseTokenizer , known : & HashSet < String > , ignored : & HashSet < String > ,) -> Vec < ExploreLine >
+  fn sort_lines (lines : & mut [ExploreLine] , by_timeline : bool)
+  fn filter_lines (lines : & [ExploreLine] , tier_filter : i32 , query : & str) -> Vec < usize >
+  ```
+
+### `src/gui/explore_sync.rs` (Role: tui, Lines: 100)
+- **Responsibility**: Core tui logic in src/gui/explore_sync.rs
+- **Imports**: use slint :: { ModelRc , SharedString , VecModel } , use crate :: format :: format_timestamp , use crate :: gui :: state :: SharedState , use crate :: ui_types :: { ExploreRow , MainWindow } 
+- **Public Functions & Signatures**:
+  ```rust
+  fn sync_ui (ui : & MainWindow , state : & SharedState)
+  ```
+
+### `src/gui/home_ctrl.rs` (Role: tui, Lines: 345)
+- **Responsibility**: Core tui logic in src/gui/home_ctrl.rs
+- **Imports**: use std :: path :: PathBuf , use std :: sync :: Arc , use slint :: ComponentHandle , use crate :: anki , use crate :: commands , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: DictionaryService , use crate :: gui :: state :: { SharedState , VIEW_MINE } , use crate :: gui :: { explore_ctrl , mining_ctrl } , use crate :: miner :: MiningEngine , use crate :: nlp :: JapaneseTokenizer , use crate :: queue , use crate :: reports , use crate :: session :: controller :: SessionController , use crate :: srt :: SubtitleSentence , use crate :: ui_types :: MainWindow 
+- **Public Functions & Signatures**:
+  ```rust
+  fn refresh_home_stats (ui : & MainWindow , state : & SharedState)
+  fn sync_anki_action (ui : & MainWindow , state : & SharedState)
+  fn check_update_action (ui : & MainWindow , state : & SharedState)
+  fn load_inputs_for_mine (ui : & MainWindow , state : & SharedState , paths : Vec < PathBuf >)
+  fn load_inputs_for_explore (ui : & MainWindow , state : & SharedState , paths : Vec < PathBuf >)
+  ```
+
+### `src/gui/manage_ctrl.rs` (Role: tui, Lines: 341)
+- **Responsibility**: Core tui logic in src/gui/manage_ctrl.rs
+- **Imports**: use std :: path :: Path , use std :: sync :: Arc , use slint :: { ComponentHandle , ModelRc , VecModel } , use crate :: bundle :: { create_bundle , delete_bundle_archive , delete_source_media_files , format_size , get_bundled_items_with_existing_sources , read_bundle_manifest , CreateBundleOptions , } , use crate :: commands , use crate :: db :: Database , use crate :: format :: format_timestamp , use crate :: gui :: state :: { pick_media_dialog , SharedState } , use crate :: reports , use crate :: ui_types :: { BundleRow , MainWindow , ReportRow } 
+- **Public Functions & Signatures**:
+  ```rust
+  fn refresh_bundles (ui : & MainWindow , state : & SharedState)
+  fn create_bundle_dialog (ui : & MainWindow , state : & SharedState)
+  fn clean_bundle_source (ui : & MainWindow , state : & SharedState , idx : i32)
+  fn delete_bundle (ui : & MainWindow , state : & SharedState , idx : i32)
+  fn prune_bundles (ui : & MainWindow , state : & SharedState)
+  fn refresh_reports (ui : & MainWindow , state : & SharedState)
+  fn filter_reports (ui : & MainWindow , state : & SharedState , query : String)
+  fn select_report (ui : & MainWindow , state : & SharedState , idx : i32)
+  fn delete_selected_report (ui : & MainWindow , state : & SharedState)
+  fn clear_all_reports (ui : & MainWindow , state : & SharedState)
+  ```
+
+### `src/gui/mining_ctrl.rs` (Role: tui, Lines: 392)
+- **Responsibility**: Core tui logic in src/gui/mining_ctrl.rs
+- **Imports**: use std :: path :: PathBuf , use std :: sync :: Arc , use slint :: { ComponentHandle , Image , ModelRc , VecModel } , use crate :: db :: Database , use crate :: domain :: DraftEditableFields , use crate :: format :: format_timestamp , use crate :: gui :: mining_media :: { apply_wave_bounds , finish_advance , run_session_transition , SessionOp , } , use crate :: gui :: state :: { build_pitch_morae , load_rgba_image , rgba_to_slint_image , split_sentence_highlight , SharedState , VIEW_MINE , } , use crate :: media :: { compute_waveform_peaks , DEFAULT_WAVEFORM_BUCKETS } , use crate :: session :: controller :: { ActiveCardView , AdvanceState } , use crate :: session :: controller_media :: ensure_preview_media , use crate :: ui_types :: { DictOption , MainWindow } 
+- **Public Functions & Signatures**:
+  ```rust
+  fn load_active_card (ui : & MainWindow , state : & SharedState)
+  fn trigger_mine (ui : & MainWindow , state : & SharedState)
+  fn commit_mine_with_sense (ui : & MainWindow , state : & SharedState , idx : Option < i32 >)
+  fn trigger_known (ui : & MainWindow , state : & SharedState)
+  fn trigger_ignore (ui : & MainWindow , state : & SharedState)
+  fn trigger_skip (ui : & MainWindow , state : & SharedState)
+  fn trigger_undo (ui : & MainWindow , state : & SharedState)
+  fn trigger_report (ui : & MainWindow , state : & SharedState)
+  fn open_edit_modal (ui : & MainWindow , state : & SharedState)
+  fn save_edit_modal (ui : & MainWindow , state : & SharedState)
+  fn cycle_example (ui : & MainWindow , state : & SharedState , forward : bool)
+  fn select_dict_candidate (ui : & MainWindow , state : & SharedState , idx : i32)
+  ```
+
+### `src/gui/mining_media.rs` (Role: tui, Lines: 301)
+- **Responsibility**: Core tui logic in src/gui/mining_media.rs
+- **Imports**: use std :: sync :: Arc , use slint :: { ComponentHandle , Image , ModelRc , VecModel } , use crate :: ai :: grammar :: { explain_grammar , GrammarExplanationOutcome , GrammarRequest } , use crate :: db :: Database , use crate :: domain :: AudioBoundaries , use crate :: format :: format_ms_precise , use crate :: gui :: state :: { SharedState , VIEW_MINE } , use crate :: session :: controller :: { AdvanceState , SessionController } , use crate :: ui_types :: MainWindow 
+- **Types & Enums**:
+  ```rust
+  pub enum SessionOp
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn apply_wave_bounds (ui : & MainWindow , bounds : & AudioBoundaries , peaks : & [f32] , range : (u64 , u64) ,)
+  fn toggle_grammar (ui : & MainWindow , state : & SharedState , force_refresh : bool)
+  fn wave_toggle_play (ui : & MainWindow , state : & SharedState)
+  fn wave_set_bound (ui : & MainWindow , state : & SharedState , is_start : bool , frac : f32)
+  fn wave_reset (ui : & MainWindow , state : & SharedState)
+  fn run_session_transition (ui : & MainWindow , state : & SharedState , op : SessionOp)
+  fn finish_advance (ui : & MainWindow , state : & SharedState , adv : AdvanceState)
+  fn start_single_word_session (ui : & MainWindow , state : & SharedState , candidates : Vec < crate :: miner :: CandidateSentence > ,)
+  ```
+
+### `src/gui/nadeshiko_ctrl.rs` (Role: tui, Lines: 314)
+- **Responsibility**: Core tui logic in src/gui/nadeshiko_ctrl.rs
+- **Imports**: use std :: collections :: HashSet , use std :: sync :: Arc , use slint :: { ComponentHandle , ModelRc , VecModel } , use crate :: db :: Database , use crate :: gui :: mining_ctrl , use crate :: gui :: state :: SharedState , use crate :: providers :: nadeshiko :: media :: fetch_and_normalize_audio , use crate :: providers :: nadeshiko :: rank :: { analyze_and_rank_examples , RankContext } , use crate :: providers :: nadeshiko :: NadeshikoProvider , use crate :: providers :: { SearchRequest , SentenceProvider } , use crate :: ui_types :: { MainWindow , OnlineRow } 
+- **Public Functions & Signatures**:
+  ```rust
+  fn open_drawer (ui : & MainWindow , state : & SharedState)
+  fn close_drawer (ui : & MainWindow , state : & SharedState)
+  fn cycle_filter (ui : & MainWindow , state : & SharedState)
+  fn load_more (ui : & MainWindow , state : & SharedState)
+  fn preview_row (ui : & MainWindow , state : & SharedState , idx : i32)
+  fn select_row (ui : & MainWindow , state : & SharedState , idx : i32 , mine_now : bool)
+  ```
+
+### `src/gui/queue_build.rs` (Role: tui, Lines: 162)
+- **Responsibility**: Core tui logic in src/gui/queue_build.rs
+- **Imports**: use std :: collections :: HashSet , use slint :: { ModelRc , VecModel } , use crate :: format :: format_timestamp , use crate :: gui :: queue_ctrl :: { visible_words , GuiQueueLine , GuiQueueWord } , use crate :: gui :: state :: { QueueState , SharedState } , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use crate :: ui_types :: { MainWindow , QueueEntryRow , QueueLineRow , QueueWordChip } 
+- **Public Functions & Signatures**:
+  ```rust
+  fn compute_offset_label (s : & SubtitleSentence , ts_ms : u64) -> String
+  fn rebuild_lines_locked (q : & mut QueueState , tok : Option < & JapaneseTokenizer > , known : & HashSet < String > , ignored : & HashSet < String > ,)
+  fn sync_ui (ui : & MainWindow , state : & SharedState)
+  ```
+
+### `src/gui/queue_ctrl.rs` (Role: tui, Lines: 286)
+- **Responsibility**: Core tui logic in src/gui/queue_ctrl.rs
+- **Imports**: use std :: collections :: { HashMap , HashSet } , use std :: path :: PathBuf , use std :: sync :: Arc , use slint :: ComponentHandle , use crate :: commands , use crate :: db :: Database , use crate :: gui :: mining_media :: start_single_word_session , use crate :: gui :: queue_build :: { rebuild_lines_locked , sync_ui } , use crate :: gui :: state :: { SharedState , VIEW_QUEUE } , use crate :: miner :: { context , BuildCandidateParams , MiningEngine } , use crate :: nlp :: JapaneseTokenizer , use crate :: queue :: { self , QueueEntry } , use crate :: srt :: { self , SubtitleSentence } , use crate :: ui_types :: MainWindow 
+- **Types & Enums**:
+  ```rust
+  pub struct GuiQueueWord
+  pub struct GuiQueueLine
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn refresh_queue (ui : & MainWindow , state : & SharedState)
+  fn select_entry (ui : & MainWindow , state : & SharedState , idx : i32)
+  fn window_changed (ui : & MainWindow , state : & SharedState , secs : f32)
+  fn remove_entry (ui : & MainWindow , state : & SharedState , idx : i32)
+  fn select_line (ui : & MainWindow , state : & SharedState , idx : i32)
+  fn select_word (ui : & MainWindow , state : & SharedState , idx : i32)
+  fn toggle_all_tokens (ui : & MainWindow , state : & SharedState)
+  fn preview_line (state : & SharedState , idx : i32)
+  fn mine_selected_word (ui : & MainWindow , state : & SharedState)
+  fn visible_words (line : & GuiQueueLine , show_all : bool) -> Vec < & GuiQueueWord >
+  ```
+
+### `src/gui/settings_ctrl.rs` (Role: tui, Lines: 221)
+- **Responsibility**: Core tui logic in src/gui/settings_ctrl.rs
+- **Imports**: use std :: sync :: Arc , use slint :: { ComponentHandle , ModelRc , VecModel } , use crate :: config :: { AppConfig , BundleStorageStrategy } , use crate :: db :: Database , use crate :: doctor , use crate :: gui :: state :: SharedState , use crate :: ui_types :: { DoctorRow , MainWindow , VocabRow } 
+- **Public Functions & Signatures**:
+  ```rust
+  fn refresh_vocab (ui : & MainWindow , state : & SharedState , mode : i32)
+  fn filter_vocab (ui : & MainWindow , state : & SharedState , query : String)
+  fn remove_vocab_word (ui : & MainWindow , state : & SharedState , word : String)
+  fn load_settings_into_ui (ui : & MainWindow , state : & SharedState)
+  fn save_settings_from_ui (ui : & MainWindow , state : & SharedState)
+  fn reset_settings (ui : & MainWindow , state : & SharedState)
+  fn run_doctor_ui (ui : & MainWindow , state : & SharedState)
+  ```
+
+### `src/gui/state.rs` (Role: tui, Lines: 323)
+- **Responsibility**: Core tui logic in src/gui/state.rs
+- **Imports**: use std :: collections :: HashMap , use std :: path :: { Path , PathBuf } , use std :: process :: Child , use std :: sync :: { Arc , Mutex } , use slint :: { Image , Rgba8Pixel , SharedPixelBuffer } , use crate :: config :: AppConfig , use crate :: dict :: pitch :: split_morae , use crate :: domain :: { ExampleIdentity , SentenceExample } , use crate :: media :: MediaExtractor , use crate :: nlp :: JapaneseTokenizer , use crate :: providers :: nadeshiko :: rank :: OnlineFilter , use crate :: queue :: QueueEntry , use crate :: reports :: ReportEntry , use crate :: session :: controller :: SessionController , use crate :: srt :: SubtitleSentence , use crate :: ui_types :: PitchMora 
+- **Types & Enums**:
+  ```rust
+  pub enum LaunchMode
+  pub struct AudioPlayer
+  pub struct NadeshikoState
+  pub struct ExploreState
+  pub struct QueueState
+  pub struct GuiState
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn stop (& mut self)
+  fn is_playing (& mut self) -> bool
+  fn play_file (& mut self , path : & Path) -> bool
+  fn play_segment (& mut self , video : & Path , start_ms : u64 , end_ms : u64) -> bool
+  fn new (runtime : tokio :: runtime :: Handle , cfg : AppConfig) -> Self
+  fn release_heavy_state (& mut self)
+  fn load_rgba_image (path : & Path) -> Option < (Vec < u8 > , u32 , u32) >
+  fn rgba_to_slint_image (raw : (Vec < u8 > , u32 , u32)) -> Image
+  fn split_sentence_highlight (text : & str , surface : & str , lemma : & str ,) -> (String , String , String)
+  fn build_pitch_morae (reading : & str , pitch_str : & str) -> (String , Vec < PitchMora >)
+  fn pick_media_dialog () -> Vec < PathBuf >
+  ```
+
+### `src/gui.rs` (Role: tui, Lines: 77)
+- **Responsibility**: Core tui logic in src/gui.rs
+- **Imports**: use anyhow :: Result , use slint :: ComponentHandle , use std :: sync :: { Arc , Mutex } , use crate :: config :: AppConfig , use crate :: ui_types :: MainWindow , pub use state :: LaunchMode , use state :: { GuiState , SharedState , VIEW_BUNDLES , VIEW_EXPLORE , VIEW_HOME , VIEW_MINE , VIEW_QUEUE , VIEW_REPORTS , VIEW_SETTINGS , VIEW_VOCAB , } 
+- **Public Functions & Signatures**:
+  ```rust
+  fn run_gui (mode : LaunchMode , runtime : tokio :: runtime :: Handle) -> Result < () >
+  ```
+
+### `src/main.rs` (Role: general, Lines: 46)
+- **Responsibility**: Core general logic in src/main.rs
+- **Imports**: use anyhow :: Result 
+
+### `src/media/cache.rs` (Role: general, Lines: 151)
 - **Responsibility**: Core general logic in src/media/cache.rs
 - **Imports**: use anyhow :: Result , use std :: collections :: { HashMap , HashSet } , use std :: path :: { Path , PathBuf } , use std :: time :: SystemTime 
 - **Public Functions & Signatures**:
@@ -937,9 +1133,18 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn clean_abandoned_temp_media (media_dir : & Path , max_age_secs : u64) -> usize
   ```
 
-### `src/media.rs` (Role: general, Lines: 322)
+### `src/media/waveform.rs` (Role: general, Lines: 107)
+- **Responsibility**: Core general logic in src/media/waveform.rs
+- **Imports**: use std :: path :: Path , use std :: process :: { Command , Stdio } 
+- **Public Functions & Signatures**:
+  ```rust
+  fn bucket_pcm_peaks (pcm_bytes : & [u8] , buckets : usize) -> Vec < f32 >
+  fn compute_waveform_peaks (source_path : & Path , start_ms : u64 , end_ms : u64 , buckets : usize ,) -> Vec < f32 >
+  ```
+
+### `src/media.rs` (Role: general, Lines: 247)
 - **Responsibility**: Core general logic in src/media.rs
-- **Imports**: use anyhow :: { Context , Result } , use std :: path :: Path , use std :: process :: { Command , Stdio } , pub use title :: extract_clean_show_context , pub use trim :: { clean_abandoned_temp_media , extract_audio_exact , inspect_media_duration_ms , normalize_audio_to_opus , normalize_image_to_jpeg , } 
+- **Imports**: use anyhow :: { Context , Result } , use std :: path :: Path , use std :: process :: { Command , Stdio } , pub use title :: extract_clean_show_context , pub use trim :: { clean_abandoned_temp_media , extract_audio_exact , inspect_media_duration_ms , normalize_audio_to_opus , normalize_image_to_jpeg , } , pub use waveform :: { compute_waveform_peaks , DEFAULT_WAVEFORM_BUCKETS } 
 - **Types & Enums**:
   ```rust
   pub struct MediaExtractor
@@ -948,8 +1153,6 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   ```rust
   fn media_source_stem (video_path : & Path) -> String
   fn card_media_stem (target_word : & str , video_path : & Path , start_ms : u64 , index : usize ,) -> String
-  fn ensure_preview_audio (video_path : & Path , start_ms : u64 , end_ms : u64 , output_path : & Path ,) -> Result < () >
-  fn extract_preview_audio (video_path : & Path , start_ms : u64 , end_ms : u64 , output_path : & Path ,) -> Result < () >
   fn extract_screenshot_with_index (video_path : & Path , timestamp_ms : u64 , sentence_index : Option < usize > , output_path : & Path ,) -> Result < () >
   fn extract_screenshot (video_path : & Path , timestamp_ms : u64 , output_path : & Path ,) -> Result < () >
   fn play_preview_audio (audio_path : & Path) -> Option < std :: process :: Child >
@@ -973,13 +1176,12 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/miner/bucket_tests.rs
 - **Imports**: use super :: * , use crate :: srt :: SubtitleSentence 
 
-### `src/miner/context.rs` (Role: general, Lines: 86)
+### `src/miner/context.rs` (Role: general, Lines: 59)
 - **Responsibility**: Core general logic in src/miner/context.rs
 - **Imports**: use crate :: srt :: SubtitleSentence 
 - **Public Functions & Signatures**:
   ```rust
   fn extract_dialogue_context (sentences : & [SubtitleSentence] , target_idx : usize , max_lines_before : usize , max_lines_after : usize , max_gap_ms : u64 ,) -> (Vec < String > , Vec < String >)
-  fn extract_dialogue_context_for_sentence (sentences : & [SubtitleSentence] , target : & SubtitleSentence , max_lines_before : usize , max_lines_after : usize , max_gap_ms : u64 ,) -> (Vec < String > , Vec < String >)
   ```
 
 ### `src/miner/quality/tests.rs` (Role: general, Lines: 308)
@@ -1210,6 +1412,18 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   pub enum Provider
   ```
 
+### `src/preparation/provider_prompt.rs` (Role: general, Lines: 43)
+- **Responsibility**: Core general logic in src/preparation/provider_prompt.rs
+- **Imports**: use super :: provider :: Provider , use std :: io :: { self , IsTerminal , Write } 
+- **Types & Enums**:
+  ```rust
+  pub struct CodexDisabledInfo
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn choose_provider (numbers : & [u32] , codex_disabled : Option < & CodexDisabledInfo > ,) -> Option < Provider >
+  ```
+
 ### `src/preparation/review.rs` (Role: general, Lines: 214)
 - **Responsibility**: Core general logic in src/preparation/review.rs
 - **Imports**: use crate :: nlp :: { has_japanese_char , JapaneseTokenizer , TokenInfo } , use crate :: srt :: SubtitleSentence , use anyhow :: { ensure , Result } , use serde :: { Deserialize , Serialize } , use serde_json :: json 
@@ -1247,12 +1461,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/preparation/tests.rs
 - **Imports**: use super :: * , use crate :: nlp :: JapaneseTokenizer , use anyhow :: Result , use serde_json :: json 
 
-### `src/preparation.rs` (Role: general, Lines: 197)
+### `src/preparation.rs` (Role: general, Lines: 190)
 - **Responsibility**: Core general logic in src/preparation.rs
 - **Imports**: use cache :: Progress , pub (crate) use provider :: Provider , pub (crate) use review :: Decision , use season :: Episode , use crate :: { config , srt :: SubtitleSentence } , use anyhow :: Result , use std :: collections :: BTreeMap , use std :: io :: IsTerminal , use std :: path :: { Path , PathBuf } 
 - **Public Functions & Signatures**:
   ```rust
-  fn reuse (input : & Path , cues : & mut [SubtitleSentence])
   async fn open_batch (items : & mut [(PathBuf , Vec < SubtitleSentence >)] , client : & reqwest :: Client , settings : & config :: PreparationSettings ,)
   ```
 
@@ -1310,7 +1523,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn normalize_segment (seg : & NadeshikoSegment , target_word : & str , media_map : Option < & HashMap < String , NadeshikoMedia > > , from_stale_cache : bool ,) -> Option < SentenceExample >
   ```
 
-### `src/providers/nadeshiko.rs` (Role: general, Lines: 315)
+### `src/providers/nadeshiko.rs` (Role: general, Lines: 311)
 - **Responsibility**: Core general logic in src/providers/nadeshiko.rs
 - **Imports**: use std :: future :: Future , use std :: pin :: Pin , use std :: time :: Duration , use crate :: config :: NadeshikoSettings , use crate :: db :: Database , use super :: { redact_secret , ProviderError , SearchPage , SearchRequest , SegmentContext , SentenceProvider , } , use types :: { normalize_segment , NadeshikoContextResponse , NadeshikoErrorBody , NadeshikoQuery , NadeshikoSearchBody , NadeshikoSearchResponse , } 
 - **Types & Enums**:
@@ -1320,7 +1533,6 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Public Functions & Signatures**:
   ```rust
   fn from_settings (client : reqwest :: Client , settings : & NadeshikoSettings , db : Option < Database > ,) -> Self
-  fn timeout (& self) -> Duration
   fn cache_key (req : & SearchRequest) -> String
   ```
 
@@ -1364,9 +1576,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/reports/tests.rs
 - **Imports**: use super :: * , use crate :: srt :: SubtitleSentence 
 
-### `src/reports.rs` (Role: general, Lines: 253)
+### `src/reports.rs` (Role: general, Lines: 256)
 - **Responsibility**: Core general logic in src/reports.rs
-- **Imports**: use anyhow :: Result , use chrono :: Utc , use serde :: { Deserialize , Serialize } , use std :: fs :: { File , OpenOptions } , use std :: io :: { BufRead , BufReader , Write } , use std :: path :: { Path , PathBuf } , use crate :: dict :: LookupResult , use crate :: miner :: CandidateSentence , use crate :: preparation :: Decision 
+- **Imports**: use anyhow :: Result , use chrono :: Utc , use serde :: { Deserialize , Serialize } , use std :: fs :: { File , OpenOptions } , use std :: io :: { BufRead , BufReader , Write } , use std :: path :: { Path , PathBuf } , use crate :: dict :: LookupResult , # [cfg (test)] use crate :: miner :: CandidateSentence , use crate :: preparation :: Decision 
 - **Types & Enums**:
   ```rust
   pub struct ReportEntry
@@ -1384,19 +1596,15 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn clear_reports (path : & Path) -> Result < usize >
   ```
 
-### `src/session/ai_batch/tests.rs` (Role: general, Lines: 266)
-- **Responsibility**: Core general logic in src/session/ai_batch/tests.rs
-- **Imports**: use std :: path :: PathBuf , use std :: sync :: Arc , use std :: time :: { Duration , Instant } , use super :: { collect_ai_results , finalize_or_abort_prefetched , prepare_ai_batch_background , waiter :: { classify_wait_key , WaitKeyAction } , AiBatchPreparation , AiCollectOutcome , } , use crate :: ai :: { AiAnalysisResult , BatchAnalysisOutcome } , use crate :: config :: AppConfig , use crate :: db :: { Database , GetCachedAiParams } , use crate :: miner :: CandidateSentence , use crate :: srt :: SubtitleSentence , use crossterm :: event :: { KeyCode , KeyModifiers } 
-
-### `src/session/ai_batch/waiter.rs` (Role: general, Lines: 148)
+### `src/session/ai_batch/waiter.rs` (Role: general, Lines: 15)
 - **Responsibility**: Core general logic in src/session/ai_batch/waiter.rs
-- **Imports**: use crossterm :: event :: { self , Event , KeyCode , KeyEventKind , KeyModifiers } , use crossterm :: terminal :: { disable_raw_mode , enable_raw_mode , size as terminal_size } , use std :: io :: { IsTerminal , Write } , use std :: time :: { Duration , Instant } , use tokio :: task :: JoinHandle , use unicode_width :: UnicodeWidthChar , use crate :: ai 
+- **Imports**: use tokio :: task :: JoinHandle , use crate :: ai 
 
 ### `src/session/ai_batch/worker.rs` (Role: general, Lines: 223)
 - **Responsibility**: Core general logic in src/session/ai_batch/worker.rs
 - **Imports**: use anyhow :: Result , use std :: sync :: Arc , use tokio :: task :: JoinHandle , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , DictionaryService , LookupLimits } 
 
-### `src/session/ai_batch.rs` (Role: general, Lines: 294)
+### `src/session/ai_batch.rs` (Role: general, Lines: 250)
 - **Responsibility**: Core general logic in src/session/ai_batch.rs
 - **Imports**: use anyhow :: Result , use std :: collections :: HashMap , use std :: sync :: Arc , use tokio :: task :: JoinHandle , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: miner :: CandidateSentence , use waiter :: { wait_for_ai_task , WaitOutcome } , use worker :: { spawn_ai_batch_task , AiTaskParams } 
 - **Types & Enums**:
@@ -1407,90 +1615,59 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Public Functions & Signatures**:
   ```rust
   async fn prepare_ai_batch (candidates_to_process : & [CandidateSentence] , cfg : & AppConfig , db : & Database , http_client : & Arc < reqwest :: Client > ,) -> AiBatchPreparation
-  async fn prepare_ai_batch_background (candidates_to_process : & [CandidateSentence] , cfg : & AppConfig , db : & Database , http_client : & Arc < reqwest :: Client > ,) -> AiBatchPreparation
-  async fn finalize_or_abort_prefetched (prep : AiBatchPreparation , candidates : & [CandidateSentence] , cfg : & mut AppConfig , db : & Database ,)
   async fn collect_ai_results (prep : AiBatchPreparation , candidates : & [CandidateSentence] , cfg : & mut AppConfig , db : & Database ,) -> AiCollectOutcome
   ```
 
-### `src/session/media_preload.rs` (Role: general, Lines: 207)
-- **Responsibility**: Core general logic in src/session/media_preload.rs
-- **Imports**: use indicatif :: { ProgressBar , ProgressStyle } , use std :: sync :: Arc , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , DictionaryService , LookupLimits } , use crate :: media :: MediaExtractor , use crate :: miner :: CandidateSentence 
+### `src/session/controller.rs` (Role: general, Lines: 383)
+- **Responsibility**: Core general logic in src/session/controller.rs
+- **Imports**: use anyhow :: Result , use std :: collections :: { HashMap , HashSet } , use std :: sync :: Arc , use super :: controller_media :: { prepare_media_for_commit , save_mined_card } , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , LookupResult } , use crate :: domain :: { CandidateGroup , CardDraft , DraftEditableFields , ExampleIdentity , SelectedExample , SentenceExample , } , use crate :: media :: clean_abandoned_temp_media , use crate :: reports :: { self , ReportAiMeta , ReportEntry } , use crate :: session :: dict_resolve :: resolve_card_dict , use crate :: session :: undo :: { revert_undo_entry , SessionCounters , UndoEntry , UndoKind , UndoStack } 
+- **Types & Enums**:
+  ```rust
+  pub enum AdvanceState
+  pub struct ActiveCardView
+  pub struct SessionController
+  ```
 - **Public Functions & Signatures**:
   ```rust
-  async fn preload_batch_media (candidates_to_process : & [CandidateSentence] , cfg : & AppConfig , db : & mut Database , http_client : & Arc < reqwest :: Client > ,)
+  async fn new (groups : Vec < CandidateGroup > , db : & Database) -> Self
+  fn is_empty (& self) -> bool
+  fn current_group (& self) -> Option < & CandidateGroup >
+  fn current_group_mut (& mut self) -> Option < & mut CandidateGroup >
+  fn active_example (& self) -> Option < SentenceExample >
+  fn set_ai_results (& mut self , map : HashMap < usize , ai :: AiAnalysisResult >)
+  async fn ensure_active_draft (& mut self , cfg : & AppConfig , db : & mut Database , client : & Arc < reqwest :: Client > ,) -> Result < Option < ActiveCardView > >
+  fn cycle_example (& mut self , forward : bool) -> bool
+  fn select_online_example (& mut self , ex : SentenceExample)
+  fn apply_edits (& mut self , identity : & ExampleIdentity , fields : & DraftEditableFields)
+  fn select_dict_candidate (& mut self , identity : & ExampleIdentity , cand : LookupResult)
+  fn advance (& mut self) -> AdvanceState
+  async fn commit_mine (& mut self , chosen_sense : Option < String > , cfg : & AppConfig , db : & Database , client : & Arc < reqwest :: Client > ,) -> Result < AdvanceState >
+  async fn commit_known (& mut self , db : & Database , mark_known : bool) -> Result < AdvanceState >
+  async fn commit_ignore (& mut self , db : & Database) -> Result < AdvanceState >
+  fn commit_skip (& mut self) -> AdvanceState
+  async fn undo (& mut self , db : & Database)
+  fn report_active (& mut self) -> String
   ```
 
-### `src/session/mining/actions.rs` (Role: general, Lines: 286)
-- **Responsibility**: Core general logic in src/session/mining/actions.rs
-- **Imports**: use anyhow :: Result , use std :: sync :: Arc , use super :: dict_resolve :: resolve_card_dict , use super :: handlers :: { commit_ignore_action , commit_known_action , commit_skip_action , cycle_example , handle_mine_action , open_audio_editor , open_online_search , perform_undo , ActionDeps , } , use super :: save :: ensure_example_preview_audio , use super :: { BatchExit , SessionState } , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: domain :: { CandidateGroup , CardDraft , DraftEditableFields , SelectedExample , SentenceExample , TranslationField , } , use crate :: nlp :: JapaneseTokenizer , use crate :: session :: overlays :: { run_grammar_overlay , DashboardTerminal } , use crate :: ui :: card_dashboard :: { run_card_dashboard_on , DashboardAction , DashboardParams , ExampleViewMeta , } 
+### `src/session/controller_media.rs` (Role: general, Lines: 204)
+- **Responsibility**: Core general logic in src/session/controller_media.rs
+- **Imports**: use anyhow :: Result , use std :: path :: { Path , PathBuf } , use std :: sync :: Arc , use crate :: config :: AppConfig , use crate :: db :: { CardSourceMeta , Database , SaveMinedCardParams , WordSnapshot } , use crate :: domain :: { CardDraft , SentenceExample } , use crate :: media :: { extract_audio_exact , inspect_media_duration_ms , MediaExtractor } , use crate :: providers :: nadeshiko :: media :: { fetch_and_normalize_audio , fetch_and_normalize_image } 
+- **Types & Enums**:
+  ```rust
+  pub struct PreparedCardMedia
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  async fn ensure_preview_media (example : & SentenceExample , draft : & mut CardDraft , cfg : & AppConfig , client : & Arc < reqwest :: Client > ,) -> (Option < PathBuf > , Option < PathBuf >)
+  async fn prepare_media_for_commit (example : & SentenceExample , draft : & mut CardDraft , cfg : & AppConfig , client : & Arc < reqwest :: Client > ,) -> Result < Option < PreparedCardMedia > >
+  async fn save_mined_card (example : & SentenceExample , draft : & CardDraft , final_def : & str , media : (Option < & Path > , Option < & Path >) , db : & Database ,) -> Result < (i64 , Option < WordSnapshot >) >
+  ```
 
-### `src/session/mining/dict_resolve.rs` (Role: general, Lines: 192)
-- **Responsibility**: Core general logic in src/session/mining/dict_resolve.rs
+### `src/session/dict_resolve.rs` (Role: general, Lines: 192)
+- **Responsibility**: Core general logic in src/session/dict_resolve.rs
 - **Imports**: use anyhow :: Result , use std :: sync :: Arc , use crate :: ai , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: { self , DictionaryService , LookupLimits , LookupResult } , use crate :: miner :: CandidateSentence 
 
-### `src/session/mining/handlers.rs` (Role: general, Lines: 298)
-- **Responsibility**: Core general logic in src/session/mining/handlers.rs
-- **Imports**: use anyhow :: Result , use std :: sync :: Arc , use super :: save :: prepare_media_for_mine , use super :: save :: save_draft_card , use super :: { BatchExit , SessionState } , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: domain :: { CardDraft , SentenceExample } , use crate :: media :: inspect_media_duration_ms , use crate :: nlp :: JapaneseTokenizer , use crate :: session :: overlays :: { run_audio_editor_overlay , run_online_browser_overlay , DashboardTerminal , OnlineOverlayDeps , OnlineOverlayResult , } , use crate :: session :: undo :: { revert_undo_entry , UndoEntry , UndoKind } 
-
-### `src/session/mining/save.rs` (Role: general, Lines: 241)
-- **Responsibility**: Core general logic in src/session/mining/save.rs
-- **Imports**: use anyhow :: Result , use std :: path :: { Path , PathBuf } , use std :: sync :: Arc , use crate :: config :: AppConfig , use crate :: db :: { CardSourceMeta , Database , SaveMinedCardParams , WordSnapshot } , use crate :: dict , use crate :: domain :: { CardDraft , SentenceExample } , use crate :: media :: { extract_audio_exact , inspect_media_duration_ms , MediaExtractor } , use crate :: providers :: nadeshiko :: media :: { fetch_and_normalize_audio , fetch_and_normalize_image } , use crate :: ui :: TerminalUi 
-
-### `src/session/mining.rs` (Role: general, Lines: 302)
-- **Responsibility**: Core general logic in src/session/mining.rs
-- **Imports**: use anyhow :: Result , use console :: style , use std :: collections :: { HashMap , HashSet } , use std :: sync :: Arc , use super :: ai_batch :: { collect_ai_results , finalize_or_abort_prefetched , prepare_ai_batch , prepare_ai_batch_background , AiBatchPreparation , AiCollectOutcome , } , use super :: media_preload :: preload_batch_media , use super :: undo :: { SessionCounters , UndoStack } , use crate :: ai , use crate :: anki , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: domain :: { CandidateGroup , CardDraft , ExampleIdentity } , use crate :: media :: clean_abandoned_temp_media , use crate :: miner :: CandidateSentence , use crate :: nlp :: JapaneseTokenizer , use crate :: ui :: card_dashboard :: enter_dashboard_terminal , use crate :: ui :: TerminalUi , use actions :: run_card_turn 
-- **Types & Enums**:
-  ```rust
-  pub struct MiningSessionOutcome
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  async fn run_mining_loop (all_candidates : Vec < CandidateSentence > , cfg : & AppConfig , db : & mut Database , http_client : reqwest :: Client ,) -> Result < usize >
-  async fn run_mining_groups_loop (all_groups : Vec < CandidateGroup > , cfg : & AppConfig , db : & mut Database , http_client : reqwest :: Client ,) -> Result < MiningSessionOutcome >
-  ```
-
-### `src/session/overlays/audio.rs` (Role: general, Lines: 136)
-- **Responsibility**: Core general logic in src/session/overlays/audio.rs
-- **Imports**: use anyhow :: Result , use crossterm :: event :: { self , Event , KeyEventKind } , use std :: path :: { Path , PathBuf } , use std :: time :: Duration , use super :: DashboardTerminal , use crate :: config :: AppConfig , use crate :: domain :: AudioBoundaries , use crate :: media :: { extract_audio_exact , inspect_media_duration_ms , MediaExtractor } , use crate :: ui :: card_dashboard :: audio_editor :: { handle_audio_editor_key , render_audio_editor , AudioEditorOutcome , AudioEditorState , } , use crate :: ui :: card_dashboard :: kill_and_reap 
-- **Public Functions & Signatures**:
-  ```rust
-  fn run_audio_editor_overlay (terminal : & mut DashboardTerminal , target_word : & str , sentence : & str , source_path : & Path , mut initial_bounds : AudioBoundaries , cfg : & AppConfig ,) -> Result < Option < AudioBoundaries > >
-  ```
-
-### `src/session/overlays/grammar.rs` (Role: general, Lines: 159)
-- **Responsibility**: Core general logic in src/session/overlays/grammar.rs
-- **Imports**: use anyhow :: Result , use crossterm :: event :: { self , Event , KeyEventKind } , use std :: sync :: Arc , use std :: time :: Duration , use tokio :: task :: JoinHandle , use super :: DashboardTerminal , use crate :: ai :: grammar :: { explain_grammar , GrammarExplanationOutcome , GrammarRequest } , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: domain :: SentenceExample , use crate :: ui :: card_dashboard :: grammar_view :: { handle_grammar_key , render_grammar_view , GrammarViewOutcome , GrammarViewState , } 
-- **Public Functions & Signatures**:
-  ```rust
-  async fn run_grammar_overlay (terminal : & mut DashboardTerminal , example : & SentenceExample , cfg : & AppConfig , db : & Database , http_client : & Arc < reqwest :: Client > ,) -> Result < () >
-  ```
-
-### `src/session/overlays/online.rs` (Role: general, Lines: 328)
-- **Responsibility**: Core general logic in src/session/overlays/online.rs
-- **Imports**: use anyhow :: Result , use crossterm :: event :: { self , Event , KeyEventKind } , use std :: collections :: HashSet , use std :: path :: PathBuf , use std :: sync :: Arc , use std :: time :: Duration , use tokio :: task :: JoinHandle , use super :: DashboardTerminal , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: domain :: { ExampleIdentity , SentenceExample } , use crate :: media :: MediaExtractor , use crate :: nlp :: JapaneseTokenizer , use crate :: providers :: nadeshiko :: media :: fetch_and_normalize_audio , use crate :: providers :: nadeshiko :: rank :: { analyze_and_rank_examples , OnlineFilter , RankContext } , use crate :: providers :: nadeshiko :: NadeshikoProvider , use crate :: providers :: { SearchPage , SearchRequest , SentenceProvider } , use crate :: ui :: card_dashboard :: kill_and_reap , use crate :: ui :: card_dashboard :: online_browser :: { handle_online_browser_key , render_online_browser , OnlineBrowserOutcome , OnlineBrowserState , } 
-- **Types & Enums**:
-  ```rust
-  pub enum OnlineOverlayResult
-  pub struct OnlineOverlayDeps
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  async fn run_online_browser_overlay (terminal : & mut DashboardTerminal , target_word : & str , target_reading : & str , deps : & OnlineOverlayDeps < '_ > ,) -> Result < OnlineOverlayResult >
-  ```
-
-### `src/session/overlays.rs` (Role: general, Lines: 12)
-- **Responsibility**: Core general logic in src/session/overlays.rs
-- **Imports**: use ratatui :: { backend :: CrosstermBackend , Terminal } , use std :: io , pub use audio :: run_audio_editor_overlay , pub use grammar :: run_grammar_overlay , pub use online :: { run_online_browser_overlay , OnlineOverlayDeps , OnlineOverlayResult } 
-
-### `src/session/review.rs` (Role: general, Lines: 98)
-- **Responsibility**: Core general logic in src/session/review.rs
-- **Imports**: use std :: collections :: HashSet , use crate :: miner :: CandidateSentence , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence 
-- **Public Functions & Signatures**:
-  ```rust
-  fn collect_review_known_candidates (sentences : & [SubtitleSentence] , tokenizer : & JapaneseTokenizer , known_words : & HashSet < String > , ignored_words : & HashSet < String > ,) -> Vec < CandidateSentence >
-  ```
-
-### `src/session/undo.rs` (Role: general, Lines: 135)
+### `src/session/undo.rs` (Role: general, Lines: 127)
 - **Responsibility**: Core general logic in src/session/undo.rs
 - **Imports**: use anyhow :: Result , use std :: collections :: VecDeque , use std :: path :: PathBuf , use crate :: db :: { Database , UndoMinedCardRequest , WordSnapshot } , use crate :: domain :: { CardDraft , ExampleIdentity } 
 - **Types & Enums**:
@@ -1506,24 +1683,16 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn push (& mut self , entry : UndoEntry)
   fn peek (& self) -> Option < & UndoEntry >
   fn pop (& mut self) -> Option < UndoEntry >
-  fn mined_card_count_for_word (& self , word : & str) -> usize
   async fn revert_undo_entry (db : & Database , entry : & UndoEntry) -> Result < String >
   ```
 
-### `src/session.rs` (Role: general, Lines: 382)
+### `src/session.rs` (Role: general, Lines: 79)
 - **Responsibility**: Core general logic in src/session.rs
-- **Imports**: pub use review :: collect_review_known_candidates , use anyhow :: Result , use console :: style , use std :: collections :: { HashMap , HashSet } , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: miner :: MiningEngine , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use crate :: ui :: { SessionMode , TerminalUi } 
-- **Types & Enums**:
-  ```rust
-  pub struct ComprehensionStats
-  ```
+- **Imports**: use anyhow :: Result , use console :: style , use crate :: db :: Database , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence 
 - **Public Functions & Signatures**:
   ```rust
-  async fn bootstrap_vocabulary (tokenized : & [Vec < crate :: nlp :: TokenInfo >] , db : & mut Database , known_words : & HashSet < String > , ignored_words : & HashSet < String > ,) -> Result < () >
-  async fn calculate_comprehension_stats (tokenized : & [Vec < crate :: nlp :: TokenInfo >] , db : & Database , ignored_words : & HashSet < String > ,) -> Result < ComprehensionStats >
   async fn resolve_show_user_dict (http_client : & reqwest :: Client , sentences : & [SubtitleSentence] ,) -> Option < std :: path :: PathBuf >
   async fn prepare_session_tokenizer (db : & Database , sentences : & [SubtitleSentence] , user_dict_path : Option < & std :: path :: Path > ,) -> Result < JapaneseTokenizer >
-  async fn run_session (sentences : Vec < SubtitleSentence > , cfg : & AppConfig , mut db : Database , http_client : reqwest :: Client ,) -> Result < () >
   ```
 
 ### `src/srt/ocr.rs` (Role: general, Lines: 303)
@@ -1554,665 +1723,6 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn is_subtitle_extension (ext : & str) -> bool
   fn parse_subtitle (path : & Path) -> Result < Vec < SubtitleSentence > >
   fn format_sentences_as_srt (sentences : & [SubtitleSentence]) -> String
-  ```
-
-### `src/ui/bootstrap.rs` (Role: tui, Lines: 107)
-- **Responsibility**: Core tui logic in src/ui/bootstrap.rs
-- **Imports**: use anyhow :: Result , use super :: helpers :: format_word_with_reading , use super :: kit :: { run_multi_select , MultiSelectItem , MultiSelectSpec } , use super :: theme :: Theme 
-- **Public Functions & Signatures**:
-  ```rust
-  fn bootstrap_known_words (vocab_items : & [(String , usize , String)]) -> Result < Vec < String > >
-  fn bootstrap_ignored_names (vocab_items : & [(String , usize , String)]) -> Result < Vec < String > >
-  fn manage_known_words (words : & [(String , String)]) -> Result < Vec < String > >
-  fn manage_ignored_words (words : & [(String , String)]) -> Result < Vec < String > >
-  fn manage_mined_words (words : & [(String , String)]) -> Result < Vec < String > >
-  ```
-
-### `src/ui/bundles.rs` (Role: tui, Lines: 263)
-- **Responsibility**: Core tui logic in src/ui/bundles.rs
-- **Imports**: use anyhow :: Result , use console :: style , use std :: path :: { Path , PathBuf } , use super :: kit :: { run_confirm , run_multi_select , run_select , ConfirmSpec , MultiSelectItem , MultiSelectSpec , SelectItem , SelectSpec , } , use super :: theme :: Theme , use super :: TerminalUi , use crate :: bundle :: { delete_bundle_archive , delete_source_media_files , format_size , get_bundled_items_with_existing_sources , read_bundle_manifest , } , use crate :: db :: Database 
-- **Public Functions & Signatures**:
-  ```rust
-  async fn manage_bundles_interactive (db : & Database) -> Result < () >
-  async fn list_bundles_view (db : & Database) -> Result < () >
-  async fn clean_bundled_sources_interactive (db : & Database) -> Result < () >
-  async fn delete_bundles_interactive (db : & Database) -> Result < () >
-  async fn prune_bundles_interactive (db : & Database) -> Result < () >
-  ```
-
-### `src/ui/card_dashboard/audio_editor.rs` (Role: tui, Lines: 274)
-- **Responsibility**: Core tui logic in src/ui/card_dashboard/audio_editor.rs
-- **Imports**: use crossterm :: event :: { KeyCode , KeyModifiers } , use ratatui :: { layout :: { Alignment , Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Clear , Paragraph , Wrap } , Frame , } , use super :: theme :: Theme , use crate :: config :: AudioEditorSettings , use crate :: domain :: AudioBoundaries , use crate :: ui :: kit :: centered_rect 
-- **Types & Enums**:
-  ```rust
-  pub enum AudioBoundaryFocus
-  pub struct AudioEditorState
-  pub enum AudioEditorOutcome
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn new (current : AudioBoundaries , cfg : & AudioEditorSettings) -> Self
-  fn adjust (& mut self , negative : bool , large : bool)
-  fn toggle_focus (& mut self)
-  fn reset (& mut self)
-  fn handle_audio_editor_key (state : & mut AudioEditorState , code : KeyCode , modifiers : KeyModifiers ,) -> AudioEditorOutcome
-  fn format_ms_precise (ms : u64) -> String
-  fn render_audio_editor (f : & mut Frame < '_ > , area : Rect , target_word : & str , sentence : & str , state : & AudioEditorState ,)
-  ```
-
-### `src/ui/card_dashboard/editor.rs` (Role: tui, Lines: 329)
-- **Responsibility**: Core tui logic in src/ui/card_dashboard/editor.rs
-- **Imports**: use crossterm :: event :: { KeyCode , KeyModifiers } , use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Clear , Paragraph , Wrap } , Frame , } , use unicode_segmentation :: UnicodeSegmentation , use unicode_width :: UnicodeWidthStr , use super :: theme :: Theme , use crate :: domain :: { DraftEditableFields , TranslationField } , use crate :: ui :: kit :: centered_rect 
-- **Types & Enums**:
-  ```rust
-  pub struct CardEditorState
-  pub enum EditorOutcome
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn new (current : DraftEditableFields , baseline : DraftEditableFields) -> Self
-  fn active_field (& self) -> TranslationField
-  fn is_modified (& self , idx : usize) -> bool
-  fn to_editable_fields (& self) -> DraftEditableFields
-  fn next_field (& mut self)
-  fn prev_field (& mut self)
-  fn insert_str (& mut self , inserted : & str)
-  fn insert_char (& mut self , ch : char)
-  fn backspace (& mut self)
-  fn delete_forward (& mut self)
-  fn move_left (& mut self)
-  fn move_right (& mut self)
-  fn move_home (& mut self)
-  fn move_end (& mut self)
-  fn reset_active_field (& mut self)
-  fn handle_editor_key (state : & mut CardEditorState , code : KeyCode , modifiers : KeyModifiers ,) -> EditorOutcome
-  fn render_card_editor (f : & mut Frame < '_ > , area : Rect , target_word : & str , sentence : & str , state : & CardEditorState ,)
-  ```
-
-### `src/ui/card_dashboard/footer.rs` (Role: tui, Lines: 71)
-- **Responsibility**: Core tui logic in src/ui/card_dashboard/footer.rs
-- **Imports**: use ratatui :: { layout :: Alignment , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , Borders , Paragraph } , Frame , } , use super :: render :: ExampleViewMeta , use super :: theme :: Theme 
-- **Public Functions & Signatures**:
-  ```rust
-  fn render_footer_toolbar (f : & mut Frame < '_ > , area : ratatui :: layout :: Rect , meta : & ExampleViewMeta ,)
-  ```
-
-### `src/ui/card_dashboard/grammar_view.rs` (Role: tui, Lines: 268)
-- **Responsibility**: Core tui logic in src/ui/card_dashboard/grammar_view.rs
-- **Imports**: use crossterm :: event :: KeyCode , use ratatui :: { layout :: { Alignment , Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Clear , Paragraph , Wrap } , Frame , } , use super :: theme :: Theme , use crate :: ai :: grammar :: GrammarBreakdown , use crate :: ui :: kit :: centered_rect 
-- **Types & Enums**:
-  ```rust
-  pub struct GrammarViewState
-  pub enum GrammarViewOutcome
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn loading (sentence : String , target_word : String , refreshing : bool) -> Self
-  fn handle_grammar_key (state : & mut GrammarViewState , code : KeyCode) -> GrammarViewOutcome
-  fn render_grammar_view (f : & mut Frame < '_ > , area : Rect , state : & GrammarViewState)
-  ```
-
-### `src/ui/card_dashboard/help.rs` (Role: tui, Lines: 67)
-- **Responsibility**: Core tui logic in src/ui/card_dashboard/help.rs
-- **Imports**: use ratatui :: { layout :: Rect , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Clear , Paragraph , Wrap } , Frame , } , use super :: theme :: Theme , use crate :: ui :: kit :: centered_rect 
-- **Public Functions & Signatures**:
-  ```rust
-  fn render_help_modal (f : & mut Frame < '_ > , area : Rect , context_title : & str)
-  ```
-
-### `src/ui/card_dashboard/keys.rs` (Role: tui, Lines: 248)
-- **Responsibility**: Core tui logic in src/ui/card_dashboard/keys.rs
-- **Imports**: use crossterm :: event :: { KeyCode , KeyModifiers } , use std :: path :: Path , use super :: editor :: { handle_editor_key , CardEditorState , EditorOutcome } , use super :: modal :: ActiveModal , use super :: { kill_and_reap , DashboardAction , DashboardParams , DashboardState , ReportStatus } , use crate :: dict :: LookupResult , use crate :: domain :: DraftEditableFields , use crate :: media :: MediaExtractor 
-
-### `src/ui/card_dashboard/modal.rs` (Role: tui, Lines: 164)
-- **Responsibility**: Core tui logic in src/ui/card_dashboard/modal.rs
-- **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , Borders , Clear , List , ListItem , Paragraph } , Frame , } , use super :: editor :: CardEditorState , use super :: theme :: Theme , use crate :: dict :: LookupResult 
-- **Types & Enums**:
-  ```rust
-  pub enum ActiveModal
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn render_candidate_modal (f : & mut Frame < '_ > , area : Rect , candidates : & [LookupResult] , selected_idx : usize ,)
-  fn render_edit_reading_modal (f : & mut Frame < '_ > , area : Rect , buffer : & str)
-  ```
-
-### `src/ui/card_dashboard/online_browser.rs` (Role: tui, Lines: 328)
-- **Responsibility**: Core tui logic in src/ui/card_dashboard/online_browser.rs
-- **Imports**: use crossterm :: event :: KeyCode , use ratatui :: { layout :: { Alignment , Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Clear , Paragraph , Wrap } , Frame , } , use super :: theme :: Theme , use crate :: domain :: SentenceExample , use crate :: providers :: nadeshiko :: rank :: OnlineFilter , use crate :: ui :: kit :: { centered_rect , truncate_width } 
-- **Types & Enums**:
-  ```rust
-  pub struct OnlineBrowserState
-  pub enum OnlineBrowserOutcome
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn new (target_word : String , target_reading : String , query : String) -> Self
-  fn refilter (& mut self)
-  fn selected_example (& self) -> Option < & SentenceExample >
-  fn move_up (& mut self)
-  fn move_down (& mut self)
-  fn cycle_filter (& mut self)
-  fn handle_online_browser_key (state : & mut OnlineBrowserState , code : KeyCode ,) -> OnlineBrowserOutcome
-  fn render_online_browser (f : & mut Frame < '_ > , area : Rect , state : & OnlineBrowserState)
-  ```
-
-### `src/ui/card_dashboard/panes.rs` (Role: tui, Lines: 371)
-- **Responsibility**: Core tui logic in src/ui/card_dashboard/panes.rs
-- **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , Borders , Paragraph , Wrap } , Frame , } , pub use super :: footer :: render_footer_toolbar , use super :: render :: DashboardRenderContext , use super :: theme :: Theme , use super :: ReportStatus , use crate :: miner :: CandidateSentence , use crate :: ui :: helpers :: format_timestamp 
-- **Public Functions & Signatures**:
-  ```rust
-  fn render_sentence_box (f : & mut Frame < '_ > , area : Rect , ctx : & DashboardRenderContext < '_ >)
-  fn build_highlighted_sentence < 'a > (text : & 'a str , target : & 'a str) -> Line < 'a >
-  fn render_split_panes (f : & mut Frame < '_ > , area : Rect , ctx : & DashboardRenderContext < '_ >)
-  ```
-
-### `src/ui/card_dashboard/quality_tests.rs` (Role: tui, Lines: 254)
-- **Responsibility**: Core tui logic in src/ui/card_dashboard/quality_tests.rs
-- **Imports**: use crossterm :: event :: { KeyCode , KeyModifiers } , use ratatui :: { backend :: TestBackend , Terminal } , use super :: audio_editor :: { handle_audio_editor_key , render_audio_editor , AudioEditorOutcome , AudioEditorState , } , use super :: editor :: { handle_editor_key , render_card_editor , CardEditorState , EditorOutcome } , use super :: grammar_view :: { handle_grammar_key , render_grammar_view , GrammarViewOutcome , GrammarViewState , } , use super :: help :: render_help_modal , use super :: online_browser :: { handle_online_browser_key , render_online_browser , OnlineBrowserOutcome , OnlineBrowserState , } , use super :: render :: { render_dashboard , DashboardRenderContext , ExampleViewMeta } , use super :: * , use crate :: ai :: grammar :: { GrammarBreakdown , GrammarPattern , GrammarToken } , use crate :: config :: AudioEditorSettings , use crate :: dict :: LookupResult , use crate :: domain :: { AudioBoundaries , DraftEditableFields } , use crate :: miner :: CandidateSentence , use crate :: srt :: SubtitleSentence , use std :: path :: PathBuf 
-
-### `src/ui/card_dashboard/render.rs` (Role: tui, Lines: 225)
-- **Responsibility**: Core tui logic in src/ui/card_dashboard/render.rs
-- **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , Borders , Paragraph } , Frame , } , use super :: editor :: render_card_editor , use super :: help :: render_help_modal , use super :: modal :: { render_candidate_modal , render_edit_reading_modal , ActiveModal } , use super :: panes :: { render_footer_toolbar , render_sentence_box , render_split_panes } , use super :: theme :: Theme , use super :: ReportStatus , use crate :: dict :: LookupResult , use crate :: miner :: CandidateSentence , use crate :: ui :: kit :: render_too_small 
-- **Types & Enums**:
-  ```rust
-  pub struct ExampleViewMeta
-  pub struct DashboardRenderContext
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn render_dashboard (f : & mut Frame < '_ > , ctx : & DashboardRenderContext < '_ >)
-  ```
-
-### `src/ui/card_dashboard/tests.rs` (Role: tui, Lines: 314)
-- **Responsibility**: Core tui logic in src/ui/card_dashboard/tests.rs
-- **Imports**: use super :: * , use crate :: srt :: SubtitleSentence , use std :: path :: PathBuf 
-
-### `src/ui/card_dashboard/theme.rs` (Role: tui, Lines: 1)
-- **Responsibility**: Core tui logic in src/ui/card_dashboard/theme.rs
-- **Imports**: pub use crate :: ui :: theme :: Theme 
-
-### `src/ui/card_dashboard.rs` (Role: tui, Lines: 240)
-- **Responsibility**: Core tui logic in src/ui/card_dashboard.rs
-- **Imports**: use anyhow :: Result , # [cfg (test)] use crossterm :: event :: { KeyCode , KeyModifiers } , use crossterm :: { event :: { self , DisableBracketedPaste , EnableBracketedPaste , Event , KeyEventKind } , execute , terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen } , } , use ratatui :: { backend :: CrosstermBackend , Terminal } , use std :: io , use std :: path :: Path , use std :: time :: Duration , use crate :: dict :: LookupResult , use crate :: domain :: DraftEditableFields , use crate :: media :: MediaExtractor , use crate :: miner :: CandidateSentence , use keys :: handle_dashboard_key , # [cfg (test)] use keys :: handle_main_dashboard_key , use modal :: ActiveModal , pub use render :: ExampleViewMeta , use render :: { render_dashboard , DashboardRenderContext } 
-- **Types & Enums**:
-  ```rust
-  pub enum DashboardAction
-  pub enum ReportStatus
-  pub struct DashboardParams
-  pub struct DashboardTerminalGuard
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn enter_dashboard_terminal () -> Result < (Terminal < CrosstermBackend < io :: Stdout > > , DashboardTerminalGuard ,) >
-  fn kill_and_reap (child : & mut Option < std :: process :: Child >)
-  fn run_card_dashboard_on (terminal : & mut Terminal < CrosstermBackend < io :: Stdout > > , p : & mut DashboardParams < '_ > , autoplay : bool ,) -> Result < DashboardAction >
-  ```
-
-### `src/ui/config_menu/ai.rs` (Role: tui, Lines: 96)
-- **Responsibility**: Core tui logic in src/ui/config_menu/ai.rs
-- **Imports**: use console :: Style , use crate :: config :: AppConfig 
-
-### `src/ui/config_menu/display.rs` (Role: tui, Lines: 128)
-- **Responsibility**: Core tui logic in src/ui/config_menu/display.rs
-- **Imports**: use console :: Style , use super :: ai :: print_ai_config , use crate :: config :: { AppConfig , BundleStorageStrategy } 
-- **Public Functions & Signatures**:
-  ```rust
-  fn show_config (cfg : & AppConfig)
-  ```
-
-### `src/ui/config_menu/items.rs` (Role: tui, Lines: 220)
-- **Responsibility**: Core tui logic in src/ui/config_menu/items.rs
-- **Imports**: use super :: ai :: short_key_preview , use crate :: config :: { AppConfig , BundleStorageStrategy } , use crate :: ui :: kit :: SelectItem , use crate :: ui :: theme :: Theme 
-
-### `src/ui/config_menu.rs` (Role: tui, Lines: 366)
-- **Responsibility**: Core tui logic in src/ui/config_menu.rs
-- **Imports**: use anyhow :: Result , use super :: kit :: { run_select , run_text_input , SelectItem , SelectSpec , TextSpec } , use super :: theme :: Theme , use crate :: config :: { AppConfig , BundleStorageStrategy } , pub use display :: show_config , use items :: { build_config_entries , ConfigField } 
-- **Public Functions & Signatures**:
-  ```rust
-  fn configure_interactive (cfg : & mut AppConfig) -> Result < () >
-  ```
-
-### `src/ui/doctor.rs` (Role: tui, Lines: 110)
-- **Responsibility**: Core tui logic in src/ui/doctor.rs
-- **Imports**: use super :: { kit , theme :: Theme } , use crate :: doctor :: { self , Report , Status } , use anyhow :: Result , use crossterm :: event :: KeyCode , use ratatui :: { backend :: CrosstermBackend , layout :: { Constraint , Layout } , style :: Style , text :: { Line , Span } , widgets :: { Paragraph , Wrap } , Frame , Terminal , } 
-- **Public Functions & Signatures**:
-  ```rust
-  async fn run () -> Result < () >
-  ```
-
-### `src/ui/explorer/actions.rs` (Role: tui, Lines: 26)
-- **Responsibility**: Core tui logic in src/ui/explorer/actions.rs
-- **Imports**: use anyhow :: Result , use std :: path :: Path , use std :: process :: Child , use crate :: db :: Database , use crate :: media :: MediaExtractor 
-- **Public Functions & Signatures**:
-  ```rust
-  fn play_sentence_audio (video_path : & Path , start_ms : u64 , end_ms : u64) -> Option < Child >
-  async fn mark_word_known (word : & str , db : & Database) -> Result < () >
-  async fn mark_all_known (words : & [String] , db : & Database) -> Result < () >
-  async fn mark_word_ignored (word : & str , db : & Database) -> Result < () >
-  ```
-
-### `src/ui/explorer/inspector_pane.rs` (Role: tui, Lines: 165)
-- **Responsibility**: Core tui logic in src/ui/explorer/inspector_pane.rs
-- **Imports**: use ratatui :: { layout :: Rect , style :: { Color , Modifier , Style as TuiStyle } , text :: { Line , Span } , widgets :: { Block , Borders , Paragraph } , Frame , } , use super :: render :: RenderExplorerContext 
-- **Public Functions & Signatures**:
-  ```rust
-  fn render_word_inspector (frame : & mut Frame < '_ > , area : Rect , ctx : & RenderExplorerContext < '_ >)
-  ```
-
-### `src/ui/explorer/model.rs` (Role: tui, Lines: 213)
-- **Responsibility**: Core tui logic in src/ui/explorer/model.rs
-- **Imports**: use std :: collections :: HashSet , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence 
-- **Types & Enums**:
-  ```rust
-  pub enum Tier
-  pub struct UnknownWord
-  pub struct ExplorerSentence
-  pub enum SortOrder
-  pub enum TierFilter
-  pub struct SentenceStats
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn toggle (self) -> Self
-  fn label (self) -> & 'static str
-  fn next (self) -> Self
-  fn label (self) -> & 'static str
-  fn calculate_stats (sentences : & [ExplorerSentence]) -> SentenceStats
-  fn sort_sentences (sentences : & mut [ExplorerSentence] , order : SortOrder)
-  fn filter_sentences (sentences : & [ExplorerSentence] , tier_filter : TierFilter , search : & str ,) -> Vec < usize >
-  fn refresh_sentence_unknowns (sentence : & mut ExplorerSentence , known_words : & HashSet < String > , ignored_words : & HashSet < String > ,)
-  fn build_explorer_sentences (sentences : & [SubtitleSentence] , tokenizer : & JapaneseTokenizer , known_words : & HashSet < String > , ignored_words : & HashSet < String > ,) -> Vec < ExplorerSentence >
-  ```
-
-### `src/ui/explorer/render.rs` (Role: tui, Lines: 388)
-- **Responsibility**: Core tui logic in src/ui/explorer/render.rs
-- **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Color , Modifier , Style as TuiStyle } , text :: { Line , Span } , widgets :: { Block , Borders , List , ListItem , Paragraph } , Frame , } , use std :: time :: Instant , use super :: model :: { ExplorerSentence , SentenceStats , SortOrder , Tier , TierFilter } , use crate :: dict :: LookupResult , use crate :: ui :: format_timestamp 
-- **Types & Enums**:
-  ```rust
-  pub struct RenderExplorerContext
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn render_explorer (frame : & mut Frame < '_ > , ctx : RenderExplorerContext < '_ >)
-  ```
-
-### `src/ui/explorer/state.rs` (Role: tui, Lines: 385)
-- **Responsibility**: Core tui logic in src/ui/explorer/state.rs
-- **Imports**: use anyhow :: Result , use std :: collections :: { HashMap , HashSet } , use std :: process :: Child , use std :: time :: { Duration , Instant } , use tokio :: sync :: mpsc , use crate :: dict :: { DictionaryService , LookupLimits , LookupResult } , use super :: actions , use super :: model :: { build_explorer_sentences , calculate_stats , filter_sentences , refresh_sentence_unknowns , ExplorerSentence , SentenceStats , SortOrder , TierFilter , } , use super :: ExplorerParams 
-- **Types & Enums**:
-  ```rust
-  pub struct ExplorerController
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn new (p : ExplorerParams < 'a >) -> Self
-  fn invalidate_filter (& mut self)
-  fn invalidate_stats_and_filter (& mut self)
-  fn set_status (& mut self , text : impl Into < String >)
-  fn visible_indices (& self) -> & [usize]
-  fn current_sentence_and_word (& self) -> Option < (& ExplorerSentence , usize , String) >
-  fn trigger_audio_for_current (& mut self)
-  fn poll_dict_results (& mut self)
-  fn schedule_active_word_lookup (& mut self)
-  fn toggle_selection (& mut self)
-  fn toggle_all_in_current_sentence (& mut self)
-  fn clear_selection (& mut self)
-  fn build_selected_candidates (& self) -> Vec < crate :: miner :: CandidateSentence >
-  async fn handle_mark_known (& mut self) -> Result < () >
-  async fn handle_mark_all_known (& mut self) -> Result < () >
-  async fn handle_mark_ignored (& mut self) -> Result < () >
-  ```
-
-### `src/ui/explorer/tests.rs` (Role: tui, Lines: 205)
-- **Responsibility**: Core tui logic in src/ui/explorer/tests.rs
-- **Imports**: use std :: collections :: HashSet , use super :: model :: * , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence 
-
-### `src/ui/explorer.rs` (Role: tui, Lines: 286)
-- **Responsibility**: Core tui logic in src/ui/explorer.rs
-- **Imports**: use anyhow :: Result , use crossterm :: { event :: { self , Event , KeyCode , KeyEvent , KeyEventKind , KeyModifiers } , execute , terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen } , } , use ratatui :: { backend :: CrosstermBackend , Terminal } , use std :: collections :: HashSet , use std :: io , use std :: path :: Path , use std :: time :: { Duration , Instant } , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use model :: sort_sentences , use render :: { render_explorer , RenderExplorerContext } , use state :: ExplorerController 
-- **Types & Enums**:
-  ```rust
-  pub struct ExplorerParams
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  async fn run_explorer (p : ExplorerParams < '_ >) -> Result < Vec < crate :: miner :: CandidateSentence > >
-  ```
-
-### `src/ui/helpers.rs` (Role: tui, Lines: 139)
-- **Responsibility**: Core tui logic in src/ui/helpers.rs
-- **Imports**: use console :: measure_text_width , use crossterm :: terminal , use std :: cmp :: Ordering , use unicode_segmentation :: UnicodeSegmentation , use unicode_width :: UnicodeWidthStr 
-- **Public Functions & Signatures**:
-  ```rust
-  fn box_width () -> usize
-  fn visual_width (s : & str) -> usize
-  fn natural_cmp (left : & str , right : & str) -> Ordering
-  fn format_word_with_reading (word : & str , reading : & str) -> String
-  fn format_timestamp (start_ms : u64) -> String
-  fn format_duration (d : std :: time :: Duration) -> String
-  fn print_banner ()
-  ```
-
-### `src/ui/home/render.rs` (Role: tui, Lines: 278)
-- **Responsibility**: Core tui logic in src/ui/home/render.rs
-- **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Paragraph , Wrap } , Frame , } , use super :: { HomeAction , HomeStats } , use crate :: ui :: kit :: { pad_width , render_footer , render_header , render_too_small , HeaderPill } , use crate :: ui :: theme :: Theme 
-- **Public Functions & Signatures**:
-  ```rust
-  fn render_home (frame : & mut Frame < '_ > , stats : & HomeStats , selected : usize)
-  ```
-
-### `src/ui/home.rs` (Role: tui, Lines: 153)
-- **Responsibility**: Core tui logic in src/ui/home.rs
-- **Imports**: use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEventKind , KeyModifiers } , use ratatui :: { backend :: CrosstermBackend , Terminal } , use std :: io , use std :: time :: Duration , use crate :: ui :: kit :: TerminalGuard , use render :: render_home 
-- **Types & Enums**:
-  ```rust
-  pub enum HomeAction
-  pub struct HomeStats
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn label (self) -> & 'static str
-  fn description (self) -> & 'static str
-  fn badge (self , stats : & HomeStats) -> Option < (String , bool) >
-  fn run_home_hub (stats : & HomeStats , initial_idx : usize) -> Result < (HomeAction , usize) >
-  ```
-
-### `src/ui/inspector/render.rs` (Role: tui, Lines: 201)
-- **Responsibility**: Core tui logic in src/ui/inspector/render.rs
-- **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Position , Rect } , style :: { Color , Modifier , Style as TuiStyle } , text :: { Line , Span } , widgets :: { Block , Borders , List , ListItem , Paragraph } , Frame , } , use std :: time :: Instant , use super :: InspectorState , use crate :: ui :: format_timestamp , use crate :: ui :: helpers :: visual_width 
-
-### `src/ui/inspector.rs` (Role: tui, Lines: 315)
-- **Responsibility**: Core tui logic in src/ui/inspector.rs
-- **Imports**: use anyhow :: Result , use crossterm :: { event :: { self , Event , KeyCode , KeyEventKind } , execute , terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen } , } , use ratatui :: { backend :: CrosstermBackend , style :: { Color , Modifier , Style as TuiStyle } , text :: { Line , Span } , Terminal , } , use std :: io , use std :: path :: Path , use std :: time :: { Duration , Instant } , use crate :: ui :: format_timestamp 
-- **Types & Enums**:
-  ```rust
-  pub struct InspectSentencesParams
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn inspect_sentences (p : InspectSentencesParams < '_ >) -> Result < () >
-  ```
-
-### `src/ui/kit/chrome.rs` (Role: tui, Lines: 157)
-- **Responsibility**: Core tui logic in src/ui/kit/chrome.rs
-- **Imports**: use ratatui :: { layout :: { Alignment , Constraint , Direction , Layout , Rect } , style :: { Color , Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Paragraph } , Frame , } , use unicode_segmentation :: UnicodeSegmentation , use unicode_width :: UnicodeWidthStr , use crate :: ui :: theme :: Theme 
-- **Types & Enums**:
-  ```rust
-  pub struct HeaderPill
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn new (label : impl Into < String > , color : Color) -> Self
-  fn render_too_small (frame : & mut Frame < '_ > , area : Rect) -> bool
-  fn render_header (frame : & mut Frame < '_ > , area : Rect , brand : & str , subtitle : & str , pills : & [HeaderPill] ,)
-  fn render_footer (frame : & mut Frame < '_ > , area : Rect , status : & str , status_color : Color , hints : & [(& str , & str)] ,)
-  fn centered_rect (area : Rect , width_pct : u16 , max_width : u16 , height : u16) -> Rect
-  fn truncate_width (text : & str , max_width : usize) -> String
-  fn pad_width (text : & str , width : usize) -> String
-  ```
-
-### `src/ui/kit/input.rs` (Role: tui, Lines: 235)
-- **Responsibility**: Core tui logic in src/ui/kit/input.rs
-- **Imports**: use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEventKind , KeyModifiers } , use ratatui :: { backend :: CrosstermBackend , layout :: { Alignment , Constraint , Direction , Layout } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Clear , Paragraph , Wrap } , Frame , Terminal , } , use std :: io , use std :: time :: Duration , use super :: chrome :: { centered_rect , render_too_small } , use super :: TerminalGuard , use crate :: ui :: theme :: Theme 
-- **Types & Enums**:
-  ```rust
-  pub struct ConfirmSpec
-  pub struct TextSpec
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn run_confirm (spec : & ConfirmSpec < '_ >) -> Result < bool >
-  fn render_confirm (frame : & mut Frame < '_ > , spec : & ConfirmSpec < '_ > , yes_selected : bool)
-  fn run_text_input (spec : & TextSpec < '_ >) -> Result < Option < String > >
-  fn render_text_input (frame : & mut Frame < '_ > , spec : & TextSpec < '_ > , value : & str)
-  ```
-
-### `src/ui/kit/multi.rs` (Role: tui, Lines: 313)
-- **Responsibility**: Core tui logic in src/ui/kit/multi.rs
-- **Imports**: use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEvent , KeyEventKind , KeyModifiers } , use ratatui :: { backend :: CrosstermBackend , layout :: { Constraint , Direction , Layout } , style :: { Color , Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Paragraph } , Frame , Terminal , } , use std :: io , use std :: time :: Duration , use super :: chrome :: { pad_width , render_footer , render_header , render_too_small , truncate_width , HeaderPill , } , use super :: TerminalGuard , use crate :: ui :: theme :: Theme 
-- **Types & Enums**:
-  ```rust
-  pub struct MultiSelectItem
-  pub struct MultiSelectSpec
-  pub struct MultiSelectState
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn new (label : impl Into < String > , meta : impl Into < String > , meta_color : Color) -> Self
-  fn new (len : usize) -> Self
-  fn refilter (& mut self , items : & [MultiSelectItem])
-  fn handle_key (& mut self , key : KeyEvent , items : & mut [MultiSelectItem]) -> Option < bool >
-  fn run_multi_select (spec : & mut MultiSelectSpec < '_ >) -> Result < Option < Vec < usize > > >
-  fn render_multi (frame : & mut Frame < '_ > , spec : & MultiSelectSpec < '_ > , state : & mut MultiSelectState ,)
-  ```
-
-### `src/ui/kit/select.rs` (Role: tui, Lines: 334)
-- **Responsibility**: Core tui logic in src/ui/kit/select.rs
-- **Imports**: use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEventKind , KeyModifiers } , use ratatui :: { backend :: CrosstermBackend , layout :: { Constraint , Direction , Layout } , style :: { Color , Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Clear , Paragraph } , Frame , Terminal , } , use std :: io , use std :: time :: Duration , use super :: chrome :: { centered_rect , pad_width , render_too_small , truncate_width } , use super :: TerminalGuard , use crate :: ui :: theme :: Theme 
-- **Types & Enums**:
-  ```rust
-  pub struct SelectItem
-  pub struct SelectSpec
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn simple (label : impl Into < String >) -> Self
-  fn with_badge (mut self , badge : impl Into < String > , color : Color) -> Self
-  fn with_detail (mut self , detail : impl Into < String >) -> Self
-  fn with_disabled (mut self , disabled : bool) -> Self
-  fn run_select (spec : & SelectSpec < '_ >) -> Result < Option < usize > >
-  fn run_select_live < F > (spec : & SelectSpec < '_ > , mut on_tick : F) -> Result < Option < usize > > where F : FnMut (& mut SelectItem) ,
-  fn render_select (frame : & mut Frame < '_ > , spec : & SelectSpec < '_ > , selected : usize , scroll : & mut usize ,)
-  ```
-
-### `src/ui/kit.rs` (Role: tui, Lines: 104)
-- **Responsibility**: Core tui logic in src/ui/kit.rs
-- **Imports**: use anyhow :: Result , use crossterm :: { cursor :: Show , execute , terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen } , } , use std :: io , pub use chrome :: { centered_rect , pad_width , render_footer , render_header , render_too_small , truncate_width , HeaderPill , } , pub use input :: { run_confirm , run_text_input , ConfirmSpec , TextSpec } , pub use multi :: { run_multi_select , MultiSelectItem , MultiSelectSpec } , pub use select :: { run_select , run_select_live , SelectItem , SelectSpec } 
-- **Types & Enums**:
-  ```rust
-  pub struct TerminalGuard
-  pub struct Scroll
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn new () -> Result < Self >
-  fn move_by (& mut self , forward : bool , page : bool)
-  fn draw (& mut self , frame : & mut ratatui :: Frame < '_ > , area : ratatui :: layout :: Rect , body : ratatui :: widgets :: Paragraph < '_ > ,)
-  fn panel (title : impl Into < String > , active : bool) -> ratatui :: widgets :: Block < 'static >
-  fn read_key () -> Result < Option < crossterm :: event :: KeyCode > >
-  ```
-
-### `src/ui/picker/render.rs` (Role: tui, Lines: 265)
-- **Responsibility**: Core tui logic in src/ui/picker/render.rs
-- **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Color , Modifier , Style } , text :: { Line , Span } , widgets :: { Block , Borders , Paragraph } , Frame , } , use super :: state :: { FileSelectorState , SelectableFile } 
-- **Public Functions & Signatures**:
-  ```rust
-  fn render_selector (frame : & mut Frame < '_ > , state : & FileSelectorState) -> usize
-  ```
-
-### `src/ui/picker/selector.rs` (Role: tui, Lines: 85)
-- **Responsibility**: Core tui logic in src/ui/picker/selector.rs
-- **Imports**: use anyhow :: { bail , Result } , use crossterm :: { cursor :: Show , event :: { self , Event , KeyEventKind } , execute , terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen } , } , use ratatui :: { backend :: CrosstermBackend , Terminal } , use std :: io , use std :: path :: PathBuf , use std :: time :: Duration , use super :: render :: render_selector , use super :: state :: { FileSelectorState , SelectableFile , SelectorAction } 
-- **Public Functions & Signatures**:
-  ```rust
-  fn run_file_selector (title : impl Into < String > , items : Vec < SelectableFile > , multi : bool ,) -> Result < Vec < PathBuf > >
-  ```
-
-### `src/ui/picker/state.rs` (Role: tui, Lines: 335)
-- **Responsibility**: Core tui logic in src/ui/picker/state.rs
-- **Imports**: use crossterm :: event :: { KeyCode , KeyEvent , KeyModifiers } , use std :: collections :: HashSet , use std :: path :: PathBuf 
-- **Types & Enums**:
-  ```rust
-  pub enum SubtitleStatus
-  pub struct SelectableFile
-  pub enum SelectorAction
-  pub enum CategoryFilter
-  pub struct FileSelectorState
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn priority (self) -> u8
-  fn next (self) -> Self
-  fn label (self) -> & 'static str
-  fn matches (self , item : & SelectableFile) -> bool
-  fn new (title : impl Into < String > , items : Vec < SelectableFile > , multi : bool) -> Self
-  fn recompute_filter (& mut self)
-  fn toggle_and_advance (& mut self)
-  fn toggle_and_retreat (& mut self)
-  fn ensure_cursor_visible (& mut self , visible_height : usize)
-  fn handle_key (& mut self , key : KeyEvent , visible_height : usize) -> SelectorAction
-  fn build_result (self) -> Vec < PathBuf >
-  ```
-
-### `src/ui/picker.rs` (Role: tui, Lines: 342)
-- **Responsibility**: Core tui logic in src/ui/picker.rs
-- **Imports**: use anyhow :: Result , use indicatif :: { ProgressBar , ProgressStyle } , use std :: path :: { Path , PathBuf } , use walkdir :: WalkDir , pub use selector :: run_file_selector , pub use state :: { SelectableFile , SubtitleStatus } , use super :: helpers :: natural_cmp 
-- **Public Functions & Signatures**:
-  ```rust
-  fn is_hidden_or_ignored_entry (entry : & walkdir :: DirEntry) -> bool
-  fn discover_media_files (allowed_exts : & [& str] , spinner_msg : & str) -> Result < Vec < PathBuf > >
-  fn select_media_file () -> Result < PathBuf >
-  fn select_media_files () -> Result < Vec < PathBuf > >
-  fn select_bundle_source_files () -> Result < Vec < PathBuf > >
-  ```
-
-### `src/ui/prompts.rs` (Role: tui, Lines: 192)
-- **Responsibility**: Core tui logic in src/ui/prompts.rs
-- **Imports**: use anyhow :: Result , use super :: kit :: { run_select , SelectItem , SelectSpec } , use super :: theme :: Theme , use super :: SessionMode 
-- **Types & Enums**:
-  ```rust
-  pub struct CodexDisabledInfo
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn select_session_mode (i1_count : usize , single_word_count : usize , known_lines_count : usize ,) -> Result < SessionMode >
-  fn ask_next_batch (next_batch : usize , total_batches : usize , remaining_lines : usize ,) -> Result < bool >
-  fn select_sense (senses : & [String] , target_word : & str) -> Result < Option < String > >
-  fn format_reset_countdown (resets_at : Option < i64 >) -> String
-  fn choose_provider (pending : & [u32] , codex_disabled : Option < & CodexDisabledInfo > ,) -> Option < crate :: preparation :: Provider >
-  ```
-
-### `src/ui/queue/render.rs` (Role: tui, Lines: 382)
-- **Responsibility**: Core tui logic in src/ui/queue/render.rs
-- **Imports**: use ratatui :: { layout :: { Constraint , Direction , Layout , Rect } , style :: { Modifier , Style } , text :: { Line , Span } , widgets :: { Block , BorderType , Borders , Paragraph , Wrap } , Frame , } , use crate :: ui :: helpers :: format_timestamp , use crate :: ui :: kit :: { pad_width , render_footer , render_header , render_too_small , truncate_width , HeaderPill , } , use crate :: ui :: theme :: Theme , use super :: state :: { format_offset , QueueBrowserState , QueueFocus , QueueWord , WordStatus } 
-- **Public Functions & Signatures**:
-  ```rust
-  fn render_queue_browser (frame : & mut Frame < '_ > , state : & mut QueueBrowserState ,) -> (usize , usize)
-  ```
-
-### `src/ui/queue/state.rs` (Role: tui, Lines: 377)
-- **Responsibility**: Core tui logic in src/ui/queue/state.rs
-- **Imports**: use crossterm :: event :: { KeyCode , KeyEvent , KeyModifiers } , use std :: collections :: HashSet , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use super :: words :: build_word_lists , pub use super :: words :: { filter_window_lines , format_offset , pick_initial_line } 
-- **Types & Enums**:
-  ```rust
-  pub enum QueueFocus
-  pub enum WordStatus
-  pub struct QueueWord
-  pub struct WindowLine
-  pub enum QueueAction
-  pub struct QueueViewMeta
-  pub struct QueueCursor
-  pub struct WordFilterContext
-  pub struct QueueBrowserState
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn sort_rank (self) -> u8
-  fn tag (self) -> & 'static str
-  fn visible_words (& self , show_all_tokens : bool) -> & [QueueWord]
-  fn build_with_cursor (meta : QueueViewMeta , subs : & [SubtitleSentence] , tokenizer : & JapaneseTokenizer , filters : & WordFilterContext < '_ > , resume : & QueueCursor ,) -> Self
-  fn to_cursor (& self) -> QueueCursor
-  fn refresh_lines (& mut self , subs : & [SubtitleSentence] , tokenizer : & JapaneseTokenizer , filters : & WordFilterContext < '_ > , preferred_sub : Option < usize > ,)
-  fn current_line (& self) -> Option < & WindowLine >
-  fn current_words (& self) -> & [QueueWord]
-  fn current_word (& self) -> Option < & QueueWord >
-  fn adjust_window (& mut self , expand : bool) -> bool
-  fn handle_key (& mut self , key : KeyEvent) -> QueueAction
-  fn sync_scroll (& mut self , line_height : usize , word_height : usize)
-  ```
-
-### `src/ui/queue/words.rs` (Role: tui, Lines: 121)
-- **Responsibility**: Core tui logic in src/ui/queue/words.rs
-- **Imports**: use std :: collections :: HashSet , use crate :: nlp :: TokenInfo , use crate :: srt :: SubtitleSentence , use super :: state :: { QueueWord , WindowLine , WordFilterContext , WordStatus } 
-- **Public Functions & Signatures**:
-  ```rust
-  fn cue_offset_ms (start_ms : u64 , end_ms : u64 , ts_ms : u64) -> i64
-  fn format_offset (offset_ms : i64) -> String
-  fn filter_window_lines (subs : & [SubtitleSentence] , ts_ms : u64 , window_ms : u64 ,) -> Vec < WindowLine >
-  fn pick_initial_line (lines : & [WindowLine]) -> usize
-  ```
-
-### `src/ui/queue.rs` (Role: tui, Lines: 105)
-- **Responsibility**: Core tui logic in src/ui/queue.rs
-- **Imports**: use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEventKind } , use ratatui :: { backend :: CrosstermBackend , Terminal } , use std :: io , use std :: path :: Path , use std :: process :: Child , use std :: time :: Duration , use crate :: media :: MediaExtractor , use crate :: nlp :: JapaneseTokenizer , use crate :: srt :: SubtitleSentence , use crate :: ui :: kit :: TerminalGuard , use render :: render_queue_browser , pub use state :: { QueueAction , QueueBrowserState , QueueCursor , QueueViewMeta , WordFilterContext } 
-- **Types & Enums**:
-  ```rust
-  pub struct QueueBrowserContext
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn run_queue_browser (state : & mut QueueBrowserState , ctx : & QueueBrowserContext < '_ > ,) -> Result < QueueAction >
-  ```
-
-### `src/ui/reports.rs` (Role: tui, Lines: 371)
-- **Responsibility**: Core tui logic in src/ui/reports.rs
-- **Imports**: use super :: { helpers :: format_timestamp , kit , theme :: Theme } , use crate :: reports :: { self , ReportEntry } , use anyhow :: Result , use crossterm :: event :: KeyCode , use ratatui :: { backend :: CrosstermBackend , layout :: { Constraint , Layout , Rect } , style :: Style , text :: Line , widgets :: { Paragraph , Wrap } , Frame , Terminal , } 
-- **Public Functions & Signatures**:
-  ```rust
-  fn run () -> Result < () >
-  ```
-
-### `src/ui/tests.rs` (Role: tui, Lines: 161)
-- **Responsibility**: Core tui logic in src/ui/tests.rs
-- **Imports**: use super :: helpers :: natural_cmp , use super :: picker :: is_hidden_or_ignored_entry , use super :: picker :: state :: SubtitleStatus , use walkdir :: WalkDir 
-
-### `src/ui/theme.rs` (Role: tui, Lines: 50)
-- **Responsibility**: Core tui logic in src/ui/theme.rs
-- **Imports**: use ratatui :: style :: { Color , Modifier , Style } 
-- **Types & Enums**:
-  ```rust
-  pub struct Theme
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn pill (bg : Color) -> Style
-  fn title (focused : bool) -> Style
-  fn border (focused : bool) -> Style
-  fn key_style () -> Style
-  fn desc_style () -> Style
-  ```
-
-### `src/ui/tui_tests.rs` (Role: tui, Lines: 122)
-- **Responsibility**: Core tui logic in src/ui/tui_tests.rs
-- **Imports**: use crossterm :: event :: { KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { backend :: TestBackend , Terminal } , use super :: home :: { render :: render_home , HomeStats } , use super :: kit :: input :: { render_confirm , render_text_input , ConfirmSpec , TextSpec } , use super :: kit :: multi :: { render_multi , MultiSelectItem , MultiSelectSpec , MultiSelectState } , use super :: kit :: select :: { render_select , SelectItem , SelectSpec } , use super :: theme :: Theme 
-
-### `src/ui.rs` (Role: tui, Lines: 113)
-- **Responsibility**: Core tui logic in src/ui.rs
-- **Imports**: pub use helpers :: * , pub use inspector :: InspectSentencesParams , use anyhow :: Result , use std :: path :: PathBuf 
-- **Types & Enums**:
-  ```rust
-  pub enum SessionMode
-  pub struct TerminalUi
-  ```
-- **Public Functions & Signatures**:
-  ```rust
-  fn print_banner ()
-  fn select_media_file () -> Result < PathBuf >
-  fn select_media_files () -> Result < Vec < PathBuf > >
-  fn select_bundle_source_files () -> Result < Vec < PathBuf > >
-  fn bootstrap_known_words (vocab_items : & [(String , usize , String)]) -> Result < Vec < String > >
-  fn bootstrap_ignored_names (vocab_items : & [(String , usize , String)]) -> Result < Vec < String > >
-  fn select_session_mode (i1_count : usize , single_word_count : usize , known_lines_count : usize ,) -> Result < SessionMode >
-  fn ask_next_batch (next_batch : usize , total_batches : usize , remaining_lines : usize ,) -> Result < bool >
-  fn select_sense (senses : & [String] , target_word : & str) -> Result < Option < String > >
-  fn inspect_sentences (p : inspector :: InspectSentencesParams < '_ >) -> Result < () >
-  fn manage_known_words (words : & [(String , String)]) -> Result < Vec < String > >
-  fn manage_ignored_words (words : & [(String , String)]) -> Result < Vec < String > >
-  fn manage_mined_words (words : & [(String , String)]) -> Result < Vec < String > >
-  fn show_config (cfg : & crate :: config :: AppConfig)
-  async fn run_explorer (p : explorer :: ExplorerParams < '_ > ,) -> Result < Vec < crate :: miner :: CandidateSentence > >
-  fn configure_interactive (cfg : & mut crate :: config :: AppConfig) -> Result < () >
   ```
 
 ## 4. Execution Lifecycle Trace

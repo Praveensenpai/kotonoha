@@ -6,44 +6,33 @@
 
 **Turn the anime you watch into clean Anki flashcards with audio, screenshots, definitions, and pitch accents.**
 
-[![Download Latest](https://img.shields.io/badge/Download-Latest_Release-89b4fa?style=for-the-badge&logo=github&logoColor=1e1e2e)](https://github.com/Praveensenpai/kotonoha/releases/latest)
-[![Quick Start](https://img.shields.io/badge/Quick_Start-Install-a6e3a1?style=for-the-badge&logo=linux&logoColor=1e1e2e)](#quick-start)
-[![Usage](https://img.shields.io/badge/Usage-Commands-cba6f7?style=for-the-badge&logo=gnubash&logoColor=1e1e2e)](#usage)
-[![Report Issue](https://img.shields.io/badge/Support-Issues-f38ba8?style=for-the-badge&logo=github&logoColor=1e1e2e)](https://github.com/Praveensenpai/kotonoha/issues)
+[![Download Latest](https://img.shields.io/badge/Download-Latest_Release-5e6ad2?style=for-the-badge&logo=github&logoColor=ffffff)](https://github.com/Praveensenpai/kotonoha/releases/latest)
+[![Quick Start](https://img.shields.io/badge/Quick_Start-Install-27a644?style=for-the-badge&logo=linux&logoColor=ffffff)](#quick-start)
+[![Usage](https://img.shields.io/badge/Usage-Commands-828fff?style=for-the-badge&logo=gnubash&logoColor=010102)](#usage)
+[![Report Issue](https://img.shields.io/badge/Support-Issues-34343a?style=for-the-badge&logo=github&logoColor=f7f8f8)](https://github.com/Praveensenpai/kotonoha/issues)
 
-![Release](https://img.shields.io/github/v/release/Praveensenpai/kotonoha?style=flat-square&color=cba6f7)
-![Platform](https://img.shields.io/badge/Platform-Linux-FCC624?style=flat-square&logo=linux&logoColor=black)
-![License](https://img.shields.io/badge/License-MIT-89b4fa?style=flat-square)
+![Release](https://img.shields.io/github/v/release/Praveensenpai/kotonoha?style=flat-square&color=5e6ad2)
+![Platform](https://img.shields.io/badge/Platform-Linux-34343a?style=flat-square&logo=linux&logoColor=f7f8f8)
+![UI](https://img.shields.io/badge/GUI-Slint_Native-5e6ad2?style=flat-square)
+![License](https://img.shields.io/badge/License-MIT-34343a?style=flat-square)
 
 </div>
 
 ---
 
-## <img src="https://api.iconify.design/lucide/layout-panel-left.svg?color=%23cba6f7" width="18" height="18" align="absmiddle" /> Showcase
-
-<div align="center">
-  <img src="assets/dashboard.png" width="100%" alt="kotonoha dashboard" />
-</div>
-
-| Sentence Explorer | Subtitle Inspector |
-| :---: | :---: |
-| <img src="assets/explore.png" alt="Sentence explorer" width="420" /> | <img src="assets/inspect.png" alt="Subtitle inspector" width="420" /> |
-
----
-
-## <img src="https://api.iconify.design/lucide/sparkles.svg?color=%23cba6f7" width="18" height="18" align="absmiddle" /> Features
+## <img src="https://api.iconify.design/lucide/sparkles.svg?color=%23828fff" width="18" height="18" align="absmiddle" /> Features
 
 | | Feature | What it does |
 | :---: | :--- | :--- |
-| <img src="https://api.iconify.design/lucide/layers.svg?color=%2389b4fa" width="16" height="16" /> | **Smart `i+1` Picking** | Finds sentences with one new word and includes audio and a screenshot. |
-| <img src="https://api.iconify.design/lucide/book-open.svg?color=%23f9e2af" width="16" height="16" /> | **Offline Dictionary & Pitch** | Shows meanings and pitch accents instantly without waiting on the internet. |
-| <img src="https://api.iconify.design/lucide/edit-3.svg?color=%23cba6f7" width="16" height="16" /> | **Edit, Trim & Undo** | Edit definitions, trim audio clips, switch examples, and undo recent actions. |
-| <img src="https://api.iconify.design/lucide/package.svg?color=%23a6e3a1" width="16" height="16" /> | **Tiny `.koto` Bundles** | Shrinks a full episode into a portable ~14 MB study archive. |
-| <img src="https://api.iconify.design/lucide/bookmark.svg?color=%2389b4fa" width="16" height="16" /> | **Save from `mpv`** | Tap `Shift+Q` while watching and turn saved lines into cards later. |
+| <img src="https://api.iconify.design/lucide/monitor.svg?color=%23828fff" width="16" height="16" /> | **Native Low-RAM GUI** | Built with Slint (no Electron or browser engine). Opens straight to a quiet Home Hub at ~99 MiB RSS and loads NLP only when mining. |
+| <img src="https://api.iconify.design/lucide/layers.svg?color=%23828fff" width="16" height="16" /> | **Smart `i+1` Mining** | Pairs episode screenshots, highlighted Japanese sentences, pitch-accent drop contours, dictionary entries, and surrounding dialogue. |
+| <img src="https://api.iconify.design/lucide/audio-waveform.svg?color=%23828fff" width="16" height="16" /> | **Waveform Trim Bar** | Preview audio and drag Start/End handles over compact waveform peaks before saving a card. |
+| <img src="https://api.iconify.design/lucide/search.svg?color=%23828fff" width="16" height="16" /> | **Explore & Online Search** | Browse subtitles sorted `i+0` to `i+3+`, filter by difficulty, or pull alternative examples from Nadeshiko. |
+| <img src="https://api.iconify.design/lucide/bookmark.svg?color=%23828fff" width="16" height="16" /> | **MPV Queue & Bundles** | Review `Shift+Q` moments saved from `mpv`, manage `.koto` archives, vocabulary lists, reports, settings, and setup checks in one window. |
 
 ---
 
-## <img src="https://api.iconify.design/lucide/download.svg?color=%2389b4fa" width="18" height="18" align="absmiddle" /> Quick Start
+## <img src="https://api.iconify.design/lucide/download.svg?color=%23828fff" width="18" height="18" align="absmiddle" /> Quick Start
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Praveensenpai/kotonoha/main/install.sh | bash
@@ -56,7 +45,9 @@ kotonoha update
 ```
 
 <details>
-<summary>Build from source</summary>
+<summary>Build from source (Linux)</summary>
+
+System dependencies (Debian/Ubuntu): `pkg-config libssl-dev libsqlite3-dev libgtk-3-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev libfreetype6-dev libgl1-mesa-dev clang`.
 
 ```bash
 git clone https://github.com/Praveensenpai/kotonoha.git
@@ -68,23 +59,35 @@ install -Dm 755 target/release/kotonoha ~/.local/bin/kotonoha
 
 ---
 
-## <img src="https://api.iconify.design/lucide/terminal.svg?color=%23a6e3a1" width="18" height="18" align="absmiddle" /> Usage
+## <img src="https://api.iconify.design/lucide/terminal.svg?color=%23828fff" width="18" height="18" align="absmiddle" /> Usage
+
+### Desktop GUI
 
 ```bash
 kotonoha                        # Open the Home Hub
-kotonoha "Episode 01.mkv"       # Mine cards from an episode
-kotonoha --explore "Ep 01.mkv"  # Browse sentences by difficulty
-kotonoha --bundle "Ep 01.mkv"   # Save a tiny .koto archive
-kotonoha --queue                # Review lines saved from mpv
-kotonoha --doctor               # Check tools, dictionaries, and Anki
+kotonoha "Episode 01.mkv"       # Open directly in Mining mode
+kotonoha --explore "Ep 01.mkv"  # Open in subtitle Explore mode
+kotonoha --queue                # Open in MPV Queue browser
+kotonoha --bundles              # Open in Bundle Manager
+kotonoha --config               # Open in Settings
+```
+
+### Headless CLI
+
+```bash
+kotonoha --bundle "Ep 01.mkv"   # Save a compact .koto archive
+kotonoha --sync                 # Push locally mined cards to Anki
+kotonoha --doctor [--json]      # Check tools, dictionaries, and Anki
+kotonoha --reports [--json]     # Inspect or clear reported cards
+kotonoha --show-config          # Print active configuration
 ```
 
 <details>
-<summary>Key shortcuts and settings</summary>
+<summary>Mining keyboard shortcuts</summary>
 
-- **Mining**: `Shift+M` mine, `Space` skip, `K` known, `I` ignore, `Tab` switch example, `S` online search, `E` edit, `A` trim audio, `G` grammar, `Z` undo, `B` report, `Q` quit.
-- **Settings**: Run `kotonoha --config` to edit Anki, AI, Nadeshiko, and storage options (`~/.config/kotonoha/config.toml`).
-- **Offline safe**: Disabling AI or online search never blocks local mining or saving cards.
+- `Shift+M` mine card, `Space` skip, `K` mark/unmark known, `I` ignore
+- `Tab` cycle local examples, `S` open Nadeshiko search, `E` edit fields
+- `G` toggle grammar breakdown, `R` play/stop audio preview, `Z` undo, `B` report, `Esc` return home
 
 </details>
 

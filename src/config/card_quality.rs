@@ -84,23 +84,6 @@ impl NadeshikoSettings {
     pub fn has_api_key(&self) -> bool {
         self.resolved_api_key().is_some()
     }
-
-    pub fn key_source_label(&self) -> &'static str {
-        if std::env::var("NADESHIKO_API_KEY")
-            .ok()
-            .is_some_and(|v| !v.trim().is_empty())
-        {
-            "env"
-        } else if self
-            .api_key
-            .as_deref()
-            .is_some_and(|v| !v.trim().is_empty())
-        {
-            "config"
-        } else {
-            "missing"
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -136,19 +119,5 @@ impl Default for AudioEditorSettings {
             large_step_ms: 500,
             minimum_duration_ms: 300,
         }
-    }
-}
-
-impl AudioEditorSettings {
-    pub fn effective_step_ms(&self) -> u64 {
-        self.step_ms.clamp(10, 5_000)
-    }
-
-    pub fn effective_large_step_ms(&self) -> u64 {
-        self.large_step_ms.clamp(self.effective_step_ms(), 10_000)
-    }
-
-    pub fn effective_min_duration_ms(&self) -> u64 {
-        self.minimum_duration_ms.clamp(100, 10_000)
     }
 }

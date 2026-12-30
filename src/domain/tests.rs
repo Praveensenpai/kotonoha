@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use super::*;
 use crate::ai::AiAnalysisResult;
 use crate::dict::LookupResult;
+use crate::domain::draft::TranslationField;
 use crate::miner::CandidateSentence;
 use crate::srt::SubtitleSentence;
 

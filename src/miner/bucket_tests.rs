@@ -143,7 +143,7 @@ fn episode_boundary_stops_context_even_when_cues_match() {
         (vec![], vec![])
     );
     assert_eq!(
-        context::extract_dialogue_context_for_sentence(&lines, &lines[1], 2, 2, 10000),
+        extract_dialogue_context(&lines, 1, 2, 2, 10000),
         (vec![], vec!["元気？".into()])
     );
 }

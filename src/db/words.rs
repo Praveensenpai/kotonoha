@@ -28,14 +28,6 @@ impl Database {
         Ok(items.into_iter().map(|m| m.word).collect())
     }
 
-    pub async fn get_known_words_by_source(&self, source: &str) -> Result<HashSet<String>> {
-        let items = KnownWords::find()
-            .filter(known_words::Column::Source.eq(source))
-            .all(&self.conn)
-            .await?;
-        Ok(items.into_iter().map(|m| m.word).collect())
-    }
-
     pub async fn add_known_words(&self, words: &[String]) -> Result<usize> {
         self.add_known_words_with_source(words, "known").await
     }

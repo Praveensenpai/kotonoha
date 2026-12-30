@@ -24,26 +24,6 @@ pub enum TranslationField {
     KannadaLiteral,
 }
 
-impl TranslationField {
-    pub const ALL: &'static [TranslationField] = &[
-        Self::Definition,
-        Self::EnglishNatural,
-        Self::EnglishLiteral,
-        Self::KannadaNatural,
-        Self::KannadaLiteral,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Definition => "Definition",
-            Self::EnglishNatural => "Natural English",
-            Self::EnglishLiteral => "Literal English",
-            Self::KannadaNatural => "Natural Kannada",
-            Self::KannadaLiteral => "Literal Kannada",
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct CardDraft {
     pub source_dict: LookupResult,
@@ -98,13 +78,6 @@ impl CardDraft {
 
     pub fn select_dict_candidate(&mut self, cand: LookupResult) {
         self.selected_dict = Some(cand);
-    }
-
-    pub fn set_reading(&mut self, reading: String) {
-        let trimmed = reading.trim();
-        if !trimmed.is_empty() {
-            self.edited_reading = Some(trimmed.to_string());
-        }
     }
 
     pub fn effective_dict_base(&self) -> &LookupResult {
@@ -210,18 +183,9 @@ impl CardDraft {
         }
     }
 
+    #[cfg(test)]
     pub fn has_manual_definition(&self) -> bool {
         self.edited_definition.is_some()
-    }
-
-    pub fn is_field_modified(&self, field: TranslationField) -> bool {
-        match field {
-            TranslationField::Definition => self.edited_definition.is_some(),
-            TranslationField::EnglishNatural => self.edited_eng_natural.is_some(),
-            TranslationField::EnglishLiteral => self.edited_eng_literal.is_some(),
-            TranslationField::KannadaNatural => self.edited_kan_natural.is_some(),
-            TranslationField::KannadaLiteral => self.edited_kan_literal.is_some(),
-        }
     }
 
     pub fn editable_snapshot(&self) -> DraftEditableFields {

@@ -42,14 +42,6 @@ impl AudioBoundaries {
         self.end_ms.saturating_sub(self.start_ms)
     }
 
-    pub fn start_offset_ms(&self) -> i64 {
-        self.start_ms as i64 - self.default_start_ms as i64
-    }
-
-    pub fn end_offset_ms(&self) -> i64 {
-        self.end_ms as i64 - self.default_end_ms as i64
-    }
-
     pub fn is_custom(&self) -> bool {
         self.start_ms != self.default_start_ms || self.end_ms != self.default_end_ms
     }

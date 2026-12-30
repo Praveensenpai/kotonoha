@@ -1,0 +1,220 @@
+// Pinned design system tokens from DESIGN.md (opendesignmd: linear-app)
+export global Theme {
+    out property <color> primary: #5e6ad2;
+    out property <color> primary-hover: #828fff;
+    out property <color> primary-focus: #5e69d1;
+    out property <color> on-primary: #ffffff;
+    out property <color> brand-secure: #7a7fad;
+    out property <color> ink: #f7f8f8;
+    out property <color> ink-muted: #d0d6e0;
+    out property <color> ink-subtle: #8a8f98;
+    out property <color> ink-tertiary: #62666d;
+    out property <color> canvas: #010102;
+    out property <color> surface-1: #0f1011;
+    out property <color> surface-2: #141516;
+    out property <color> surface-3: #18191a;
+    out property <color> surface-4: #191a1b;
+    out property <color> hairline: #23252a;
+    out property <color> hairline-strong: #34343a;
+    out property <color> hairline-tertiary: #3e3e44;
+    out property <color> inverse-canvas: #ffffff;
+    out property <color> inverse-ink: #000000;
+    out property <color> success: #27a644;
+
+    out property <length> radius-xs: 4px;
+    out property <length> radius-sm: 6px;
+    out property <length> radius-md: 8px;
+    out property <length> radius-lg: 12px;
+    out property <length> radius-xl: 16px;
+    out property <length> radius-pill: 9999px;
+
+    out property <string> font-jp: "Noto Sans CJK JP";
+    out property <string> font-mono: "monospace";
+}
+
+export global Icons {
+    out property <string> leaf: "M5 19 C5 11 11 5 20 5 C20 14 14 19 5 19 Z M5 19 L14 10";
+    out property <string> play: "M7 5 L19 12 L7 19 Z";
+    out property <string> stop: "M6 6 H18 V18 H6 Z";
+    out property <string> undo: "M9 14 L4 9 L9 4 M4 9 H15 A5 5 0 0 1 20 14 V16";
+    out property <string> flag: "M5 21 V4 H19 L16 9 L19 14 H5";
+    out property <string> chevron-down: "M6 9 L12 15 L18 9";
+    out property <string> chevron-right: "M9 6 L15 12 L9 18";
+    out property <string> folder: "M3 6 H9 L11 8 H21 V19 H3 Z";
+    out property <string> search: "M11 4 A7 7 0 1 0 11 18 A7 7 0 1 0 11 4 M16 16 L20 20";
+    out property <string> check: "M4 12 L9 17 L20 6";
+    out property <string> refresh: "M20 5 V10 H15 M20 10 A8 8 0 1 0 19 15";
+    out property <string> trash: "M4 7 H20 M9 7 V4 H15 V7 M6 7 L7 20 H17 L18 7";
+    out property <string> close: "M6 6 L18 18 M18 6 L6 18";
+    out property <string> edit: "M4 20 H8 L18 10 L14 6 L4 16 Z M12 8 L16 12";
+    out property <string> layers: "M12 3 L21 8 L12 13 L3 8 Z M3 13 L12 18 L21 13";
+    out property <string> settings: "M4 7 H9 M13 7 H20 M9 5 H13 V9 H9 Z M4 17 H13 M17 17 H20 M13 15 H17 V19 H13 Z";
+    out property <string> pulse: "M3 12 H7 L10 5 L14 19 L17 12 H21";
+    out property <string> sync: "M4 12 A8 8 0 0 1 18 7 M18 3 V7 H14 M20 12 A8 8 0 0 1 6 17 M6 21 V17 H10";
+    out property <string> download: "M12 4 V15 M7 10 L12 15 L17 10 M4 19 H20";
+    out property <string> book: "M5 4 H19 V20 H5 Z M9 4 V20 M12 9 H16 M12 13 H16";
+    out property <string> inbox: "M4 12 H8 L10 15 H14 L16 12 H20 M5 5 H19 L21 12 V19 H3 V12 Z";
+}
+
+export component Glyph inherits Path {
+    in property <string> icon;
+    in property <color> tint: Theme.ink;
+    commands: icon;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: tint;
+    stroke-width: 1.65px;
+    fill: transparent;
+}
+
+export component PillButton inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> primary: false;
+    in property <bool> active: false;
+    in property <bool> disabled: false;
+    in property <bool> compact: false;
+    in property <bool> ghost: false;
+    callback clicked();
+
+    height: compact ? 28px : 34px;
+    min-width: compact ? 30px : 44px;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-md;
+    background: disabled ? Theme.surface-1
+        : primary ? (ta.pressed ? Theme.primary-focus : ta.has-hover ? Theme.primary-hover : Theme.primary)
+        : active ? Theme.surface-2
+        : ghost ? (ta.has-hover ? Theme.surface-2 : transparent)
+        : (ta.pressed ? Theme.surface-3 : ta.has-hover ? Theme.surface-2 : Theme.surface-1);
+    border-width: ghost && !active && !ta.has-hover ? 0px : 1px;
+    border-color: disabled ? Theme.hairline
+        : primary ? (ta.has-hover ? Theme.primary-hover : Theme.primary)
+        : active ? Theme.hairline-strong
+        : ta.has-hover ? Theme.hairline-strong : Theme.hairline;
+    opacity: disabled ? 0.45 : 1.0;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: !disabled;
+    accessible-action-default => { if !root.disabled { root.clicked(); } }
+
+    HorizontalLayout {
+        padding-left: compact ? 9px : 14px;
+        padding-right: compact ? 9px : 14px;
+        spacing: 6px;
+        alignment: center;
+        if root.icon != "": Glyph {
+            width: compact ? 13px : 15px;
+            height: compact ? 13px : 15px;
+            y: (parent.height - self.height) / 2;
+            icon: root.icon;
+            tint: root.primary ? Theme.on-primary : root.active ? Theme.ink : Theme.ink-muted;
+        }
+        if root.label != "": Text {
+            text: root.label;
+            color: root.primary ? Theme.on-primary : root.active ? Theme.ink : Theme.ink-muted;
+            font-size: compact ? 12px : 13px;
+            font-weight: root.primary || root.active ? 600 : 500;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: !root.disabled;
+        mouse-cursor: root.disabled ? default : pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <color> fg: Theme.ink-muted;
+    in property <color> bg: Theme.surface-2;
+    in property <color> border-tint: Theme.hairline;
+    height: 22px;
+    border-radius: Theme.radius-pill;
+    background: bg;
+    border-width: 1px;
+    border-color: border-tint;
+
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        alignment: center;
+        Text {
+            text: root.text;
+            color: root.fg;
+            font-size: 11px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Panel inherits Rectangle {
+    in property <bool> elevated: false;
+    background: elevated ? Theme.surface-2 : Theme.surface-1;
+    border-width: 1px;
+    border-color: Theme.hairline;
+    border-radius: Theme.radius-lg;
+}
+
+export component EmptyState inherits Rectangle {
+    in property <string> title;
+    in property <string> body;
+    in property <string> action-label;
+    in property <string> icon;
+    callback action();
+
+    background: Theme.surface-1;
+    border-width: 1px;
+    border-color: Theme.hairline;
+    border-radius: Theme.radius-lg;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+        padding: 32px;
+
+        Rectangle {
+            width: 44px;
+            height: 44px;
+            border-radius: Theme.radius-md;
+            background: Theme.surface-2;
+            border-width: 1px;
+            border-color: Theme.hairline-strong;
+            x: (parent.width - self.width) / 2;
+            Glyph {
+                icon: root.icon;
+                tint: Theme.primary;
+                width: 22px;
+                height: 22px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        Text {
+            text: root.title;
+            color: Theme.ink;
+            font-size: 18px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.body;
+            color: Theme.ink-subtle;
+            font-size: 13px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if root.action-label != "": HorizontalLayout {
+            alignment: center;
+            padding-top: 4px;
+            PillButton {
+                label: root.action-label;
+                primary: true;
+                clicked => { root.action(); }
+            }
+        }
+    }
+}

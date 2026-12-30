@@ -1,0 +1,183 @@
+import { Theme, Icons, Glyph } from "theme.slint";
+
+component NavTab inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    in property <int> badge-count: 0;
+    in property <bool> compact: false;
+    callback clicked();
+
+    height: 30px;
+    border-radius: Theme.radius-pill;
+    background: active ? Theme.surface-2 : ta.has-hover ? Theme.surface-1 : transparent;
+    border-width: active ? 1px : 0px;
+    border-color: Theme.hairline-strong;
+
+    HorizontalLayout {
+        padding-left: root.compact ? 9px : 14px;
+        padding-right: root.compact ? 9px : 14px;
+        spacing: 5px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: root.active ? Theme.ink : ta.has-hover ? Theme.ink-muted : Theme.ink-subtle;
+            font-size: 13px;
+            font-weight: root.active ? 600 : 500;
+            vertical-alignment: center;
+        }
+        if root.badge-count > 0: Rectangle {
+            height: 16px;
+            min-width: 16px;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.radius-pill;
+            background: Theme.primary;
+            HorizontalLayout {
+                padding-left: 5px;
+                padding-right: 5px;
+                Text {
+                    text: "\{root.badge-count}";
+                    color: Theme.on-primary;
+                    font-size: 10px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component AppHeader inherits Rectangle {
+    in-out property <int> active-view: 0;
+    in property <bool> anki-connected: false;
+    in property <string> progress-label: "";
+    in property <int> queue-count: 0;
+    in property <int> reports-count: 0;
+    in property <bool> is-narrow: false;
+    callback nav-clicked(int);
+
+    height: 52px;
+    background: Theme.canvas;
+    border-width: 0px;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        alignment: space-between;
+
+        // Brand mark
+        HorizontalLayout {
+            spacing: 8px;
+            horizontal-stretch: 0;
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.radius-sm;
+                background: Theme.surface-1;
+                border-width: 1px;
+                border-color: Theme.hairline;
+                Glyph {
+                    icon: Icons.leaf;
+                    tint: Theme.primary;
+                    width: 16px;
+                    height: 16px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+            if !root.is-narrow: Text {
+                text: "kotonoha";
+                color: Theme.ink;
+                font-size: 15px;
+                font-weight: 600;
+                letter-spacing: -0.3px;
+                vertical-alignment: center;
+            }
+        }
+
+        // Centered segmented nav rail
+        Rectangle {
+            height: 36px;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.radius-pill;
+            background: Theme.surface-1;
+            border-width: 1px;
+            border-color: Theme.hairline;
+            horizontal-stretch: 0;
+
+            HorizontalLayout {
+                padding: 3px;
+                spacing: 2px;
+                NavTab { label: "Home"; compact: root.is-narrow; active: root.active-view == 0; clicked => { root.nav-clicked(0); } }
+                NavTab { label: "Mine"; compact: root.is-narrow; active: root.active-view == 1; clicked => { root.nav-clicked(1); } }
+                NavTab { label: "Explore"; compact: root.is-narrow; active: root.active-view == 2; clicked => { root.nav-clicked(2); } }
+                NavTab {
+                    label: "Queue";
+                    compact: root.is-narrow;
+                    active: root.active-view == 3;
+                    badge-count: root.queue-count;
+                    clicked => { root.nav-clicked(3); }
+                }
+                NavTab {
+                    label: "More";
+                    compact: root.is-narrow;
+                    active: root.active-view >= 4;
+                    badge-count: root.reports-count;
+                    clicked => { root.nav-clicked(4); }
+                }
+            }
+        }
+
+        // Right status pill + card progress
+        if !root.is-narrow: HorizontalLayout {
+            spacing: 10px;
+            horizontal-stretch: 0;
+            Rectangle {
+                height: 28px;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.radius-pill;
+                background: Theme.surface-1;
+                border-width: 1px;
+                border-color: Theme.hairline;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 6px;
+                    Rectangle {
+                        width: 7px;
+                        height: 7px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Theme.radius-pill;
+                        background: root.anki-connected ? Theme.success : Theme.ink-tertiary;
+                    }
+                    Text {
+                        text: root.anki-connected ? "Anki" : "Offline";
+                        color: root.anki-connected ? Theme.ink-muted : Theme.ink-subtle;
+                        font-size: 12px;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            if root.progress-label != "": Text {
+                text: root.progress-label;
+                color: Theme.ink-subtle;
+                font-family: Theme.font-mono;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.hairline;
+    }
+}

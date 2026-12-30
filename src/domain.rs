@@ -3,7 +3,7 @@ pub mod draft;
 pub mod example;
 
 pub use audio::AudioBoundaries;
-pub use draft::{CardDraft, DraftEditableFields, TranslationField};
+pub use draft::{CardDraft, DraftEditableFields};
 pub use example::{
     CandidateGroup, ExampleIdentity, SelectedExample, SentenceExample, SentenceSource,
 };

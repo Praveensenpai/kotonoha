@@ -41,7 +41,6 @@ pub struct UndoEntry {
     pub kind: UndoKind,
     pub target_word: String,
     pub example_identity: ExampleIdentity,
-    pub batch_idx: usize,
     pub card_idx: usize,
     pub previous_draft: CardDraft,
     pub previous_counters: SessionCounters,
@@ -70,13 +69,6 @@ impl UndoStack {
 
     pub fn pop(&mut self) -> Option<UndoEntry> {
         self.entries.pop_back()
-    }
-
-    pub fn mined_card_count_for_word(&self, word: &str) -> usize {
-        self.entries
-            .iter()
-            .filter(|e| e.target_word == word && matches!(e.kind, UndoKind::Mined { .. }))
-            .count()
     }
 }
 

@@ -1,32 +1,6 @@
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 
-use crate::nlp::JapaneseTokenizer;
-
-/// Extract word-reading pairs for words using the given tokenizer.
-pub fn words_with_readings(
-    tokenizer: &JapaneseTokenizer,
-    words: Vec<String>,
-) -> Vec<(String, String)> {
-    words
-        .into_iter()
-        .map(|word| {
-            let reading = tokenizer
-                .tokenize(&word)
-                .ok()
-                .and_then(|tokens| {
-                    tokens
-                        .iter()
-                        .find(|token| token.dictionary_form == word)
-                        .or_else(|| (tokens.len() == 1).then(|| &tokens[0]))
-                        .map(|token| token.reading.clone())
-                })
-                .unwrap_or_else(|| word.clone());
-            (word, reading)
-        })
-        .collect()
-}
-
 pub(crate) fn strip_lang_suffix(stem: &str) -> &str {
     stem.trim_end_matches(".ja")
         .trim_end_matches(".jp")

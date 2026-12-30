@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
 use crate::dict::LookupResult;
+#[cfg(test)]
 use crate::miner::CandidateSentence;
 use crate::preparation::Decision;
 
@@ -51,6 +52,7 @@ pub struct ReportAiMeta<'a> {
 }
 
 impl ReportEntry {
+    #[cfg(test)]
     pub fn from_card(
         cand: &CandidateSentence,
         dict_info: &LookupResult,
@@ -158,6 +160,7 @@ pub fn read_reports(path: &Path) -> Result<Vec<ReportEntry>> {
     Ok(entries)
 }
 
+#[cfg(test)]
 pub fn is_reported(path: &Path, video_path: &Path, cue_index: usize, target_word: &str) -> bool {
     let Ok(file) = File::open(path) else {
         return false;

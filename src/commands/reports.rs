@@ -2,8 +2,8 @@ use anyhow::Result;
 use console::style;
 use std::path::Path;
 
+use crate::format::format_timestamp;
 use crate::reports::{clear_reports, read_reports, reports_file_path, ReportEntry};
-use crate::ui::helpers::format_timestamp;
 
 enum ReportsMode {
     Human,

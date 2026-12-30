@@ -10,7 +10,7 @@ use zstd::Encoder;
 
 use super::unpack::read_bundle_manifest;
 use super::CreateBundleOptions;
-use crate::ui::format_duration;
+use crate::format::format_duration;
 
 #[derive(Debug, Clone, Copy)]
 pub struct BundleDurations {

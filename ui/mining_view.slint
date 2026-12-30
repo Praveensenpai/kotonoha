@@ -1,0 +1,618 @@
+import { Theme, Icons, Glyph, Badge, Panel, PillButton, EmptyState } from "theme.slint";
+import { WaveformBar } from "waveform.slint";
+
+export struct PitchMora {
+    text: string,
+    high: bool,
+    drop-after: bool,
+}
+
+export struct DictOption {
+    expression: string,
+    reading: string,
+    preview: string,
+    selected: bool,
+}
+
+export component MiningView inherits Rectangle {
+    in property <bool> has-card: false;
+    in property <bool> loading: false;
+    in property <string> status-notice: "";
+    in property <image> frame-image;
+    in property <bool> has-frame: false;
+    in property <string> frame-timestamp: "";
+    in property <string> source-title: "";
+    in property <string> difficulty-label: "i+1";
+    in property <string> quality-label: "";
+    in property <bool> is-online: false;
+    in property <bool> from-stale-cache: false;
+    in property <bool> is-ai-selected: false;
+    in property <bool> is-known: false;
+
+    // Sentence segments for exact target highlight
+    in property <string> sent-before: "";
+    in property <string> sent-target: "";
+    in property <string> sent-after: "";
+    in property <string> translation-natural: "";
+    in property <string> translation-literal: "";
+    in property <string> before-ctx: "";
+    in property <string> after-ctx: "";
+
+    // Target word & dictionary
+    in property <string> target-word: "";
+    in property <string> target-reading: "";
+    in property <string> pitch-label: "";
+    in property <[PitchMora]> pitch-morae;
+    in property <string> definition: "";
+    in property <string> ai-suggestion: "";
+    in property <string> ai-warning: "";
+    in property <[DictOption]> dict-options;
+    in property <int> local-index: 0;
+    in property <int> local-total: 1;
+    in property <int> undo-count: 0;
+    in property <string> counters-label: "";
+
+    // Collapsible grammar breakdown
+    in-out property <bool> grammar-open: false;
+    in property <bool> grammar-loading: false;
+    in property <string> grammar-text: "";
+
+    // Waveform audio bar
+    in property <[float]> wave-peaks;
+    in property <float> wave-start: 0.1;
+    in property <float> wave-end: 0.9;
+    in property <string> wave-start-label: "00:00.000";
+    in property <string> wave-end-label: "00:00.000";
+    in property <string> wave-duration-label: "0.00s";
+    in property <bool> wave-playing: false;
+    in property <bool> wave-enabled: false;
+    in property <bool> wave-custom: false;
+
+    in property <bool> is-narrow: false;
+
+    callback pick-media();
+    callback action-mine();
+    callback action-known();
+    callback action-ignore();
+    callback action-skip();
+    callback action-undo();
+    callback action-report();
+    callback action-edit();
+    callback action-cycle-example(bool);
+    callback action-open-nadeshiko();
+    callback action-select-dict(int);
+    callback action-toggle-grammar();
+    callback action-regen-grammar();
+    callback wave-toggle-play();
+    callback wave-set-start(float);
+    callback wave-set-end(float);
+    callback wave-reset();
+
+    background: Theme.canvas;
+
+    if !root.has-card && !root.loading: EmptyState {
+        x: 24px;
+        y: 24px;
+        width: parent.width - 48px;
+        height: parent.height - 48px;
+        icon: Icons.leaf;
+        title: "No active mining session";
+        body: root.status-notice != "" ? root.status-notice : "Open a video, subtitle, or .koto bundle to extract i+1 candidate cards.";
+        action-label: "Open Media";
+        action => { root.pick-media(); }
+    }
+
+    if root.loading: EmptyState {
+        x: 24px;
+        y: 24px;
+        width: parent.width - 48px;
+        height: parent.height - 48px;
+        icon: Icons.refresh;
+        title: "Preparing episode...";
+        body: root.status-notice != "" ? root.status-notice : "Loading tokenizer and scanning subtitle lines.";
+    }
+
+    if root.has-card && !root.loading: VerticalLayout {
+        padding: 14px;
+        spacing: 12px;
+
+        // Top 2-column mining workspace
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 12px;
+
+            // Left column: screenshot + sentence + source switcher
+            VerticalLayout {
+                horizontal-stretch: 52;
+                preferred-width: 0px;
+                spacing: 10px;
+
+                // 360p screenshot frame
+                Panel {
+                    vertical-stretch: 1;
+                    min-height: 180px;
+                    clip: true;
+
+                    if root.has-frame: Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.frame-image;
+                        image-fit: cover;
+                    }
+                    if !root.has-frame: VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: root.is-online ? "Online example preview" : "Frame preview unavailable";
+                            color: Theme.ink-tertiary;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    if root.frame-timestamp != "": Rectangle {
+                        x: parent.width - self.width - 10px;
+                        y: parent.height - self.height - 10px;
+                        height: 22px;
+                        border-radius: Theme.radius-sm;
+                        background: Theme.canvas.with-alpha(0.82);
+                        border-width: 1px;
+                        border-color: Theme.hairline;
+                        HorizontalLayout {
+                            padding-left: 7px;
+                            padding-right: 7px;
+                            Text {
+                                text: root.frame-timestamp;
+                                color: Theme.ink-muted;
+                                font-family: Theme.font-mono;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                // Sentence card with highlighted target + pitch contour
+                Panel {
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+
+                        if root.before-ctx != "": Text {
+                            text: root.before-ctx;
+                            color: Theme.ink-tertiary;
+                            font-family: Theme.font-jp;
+                            font-size: 12px;
+                            overflow: elide;
+                        }
+
+                        // Sentence highlight line
+                        HorizontalLayout {
+                            spacing: 0px;
+                            alignment: start;
+                            if root.sent-before != "": Text {
+                                text: root.sent-before;
+                                color: Theme.ink;
+                                font-family: Theme.font-jp;
+                                font-size: root.is-narrow ? 18px : 23px;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                            }
+                            if root.sent-target != "": Rectangle {
+                                border-radius: Theme.radius-xs;
+                                background: Theme.primary.with-alpha(0.16);
+                                VerticalLayout {
+                                    Text {
+                                        text: root.sent-target;
+                                        color: Theme.primary-hover;
+                                        font-family: Theme.font-jp;
+                                        font-size: root.is-narrow ? 18px : 23px;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle {
+                                        height: 2px;
+                                        background: Theme.primary-hover;
+                                    }
+                                }
+                            }
+                            if root.sent-after != "": Text {
+                                text: root.sent-after;
+                                color: Theme.ink;
+                                font-family: Theme.font-jp;
+                                font-size: root.is-narrow ? 18px : 23px;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                        }
+
+                        // Reading + accurate pitch-accent contour
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            Text {
+                                text: root.target-reading + (root.pitch-label != "" ? " · " + root.pitch-label : "");
+                                color: Theme.ink-subtle;
+                                font-family: Theme.font-jp;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                            if root.pitch-morae.length > 0: HorizontalLayout {
+                                spacing: 0px;
+                                for mora in root.pitch-morae: Rectangle {
+                                    width: 20px;
+                                    height: 24px;
+                                    // High or low pitch line
+                                    Rectangle {
+                                        x: 0px;
+                                        y: mora.high ? 2px : 11px;
+                                        width: parent.width;
+                                        height: 2px;
+                                        background: mora.high ? Theme.primary-hover : Theme.ink-tertiary;
+                                    }
+                                    // Exact drop connector when mora drops H -> L
+                                    if mora.drop-after: Rectangle {
+                                        x: parent.width - 2px;
+                                        y: 2px;
+                                        width: 2px;
+                                        height: 11px;
+                                        background: Theme.primary-hover;
+                                    }
+                                    Text {
+                                        y: 12px;
+                                        width: parent.width;
+                                        text: mora.text;
+                                        color: mora.high ? Theme.ink-muted : Theme.ink-subtle;
+                                        font-family: Theme.font-jp;
+                                        font-size: 9px;
+                                        horizontal-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.translation-natural != "": Text {
+                            text: root.translation-natural;
+                            color: Theme.ink-muted;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                        if root.translation-literal != "": Text {
+                            text: "Literal: " + root.translation-literal;
+                            color: Theme.ink-subtle;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        if root.after-ctx != "": Text {
+                            text: root.after-ctx;
+                            color: Theme.ink-tertiary;
+                            font-family: Theme.font-jp;
+                            font-size: 12px;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                // Example source switcher rail (Local 1/N + Nadeshiko)
+                HorizontalLayout {
+                    height: 36px;
+                    spacing: 6px;
+                    PillButton {
+                        horizontal-stretch: 1;
+                        label: "Local \{root.local-index + 1}/\{root.local-total}";
+                        active: !root.is-online;
+                        compact: true;
+                        clicked => { root.action-cycle-example(false); }
+                    }
+                    if root.local-total > 1: PillButton {
+                        label: "Next";
+                        compact: true;
+                        clicked => { root.action-cycle-example(true); }
+                    }
+                    PillButton {
+                        horizontal-stretch: 1;
+                        label: root.from-stale-cache ? "Nadeshiko (cached)" : "Nadeshiko";
+                        icon: Icons.search;
+                        active: root.is-online;
+                        compact: true;
+                        clicked => { root.action-open-nadeshiko(); }
+                    }
+                }
+            }
+
+            // Right column: Dictionary, Grammar, Actions
+            Panel {
+                horizontal-stretch: 48;
+                preferred-width: 0px;
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 12px;
+
+                    // Word header + Undo / Report
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text {
+                                text: root.target-word;
+                                color: Theme.ink;
+                                font-family: Theme.font-jp;
+                                font-size: 26px;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: root.target-reading;
+                                color: Theme.ink-subtle;
+                                font-family: Theme.font-jp;
+                                font-size: 13px;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            PillButton {
+                                label: root.undo-count > 0 ? "Undo (\{root.undo-count})" : "Undo";
+                                icon: Icons.undo;
+                                compact: true;
+                                disabled: root.undo-count == 0;
+                                clicked => { root.action-undo(); }
+                            }
+                            PillButton {
+                                label: "Report";
+                                icon: Icons.flag;
+                                compact: true;
+                                clicked => { root.action-report(); }
+                            }
+                        }
+                    }
+
+                    // Badges row
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        Badge { text: root.difficulty-label; fg: Theme.ink-muted; }
+                        if root.is-ai-selected: Badge { text: "AI"; fg: Theme.brand-secure; }
+                        if root.quality-label != "": Badge { text: root.quality-label; fg: Theme.ink-subtle; }
+                        if root.source-title != "": Badge { text: root.source-title; fg: Theme.ink-subtle; }
+                    }
+
+                    Rectangle { height: 1px; background: Theme.hairline; }
+
+                    // Scrollable dictionary & grammar body
+                    Flickable {
+                        vertical-stretch: 1;
+                        content-height: dict-col.preferred-height;
+                        dict-col := VerticalLayout {
+                            width: parent.width;
+                            spacing: 12px;
+
+                            HorizontalLayout {
+                                Text {
+                                    text: "DEFINITION";
+                                    color: Theme.ink-tertiary;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    letter-spacing: 0.6px;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                PillButton {
+                                    label: "Edit";
+                                    icon: Icons.edit;
+                                    compact: true;
+                                    clicked => { root.action-edit(); }
+                                }
+                            }
+
+                            Text {
+                                text: root.definition;
+                                color: Theme.ink-muted;
+                                font-size: 14px;
+                                wrap: word-wrap;
+                            }
+
+                            if root.ai-warning != "": Rectangle {
+                                border-radius: Theme.radius-sm;
+                                background: Theme.surface-2;
+                                border-width: 1px;
+                                border-color: Theme.hairline-strong;
+                                HorizontalLayout {
+                                    padding: 10px;
+                                    Text {
+                                        text: "Tokenizer warning: " + root.ai-warning;
+                                        color: Theme.ink-muted;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+
+                            if root.ai-suggestion != "": Rectangle {
+                                border-radius: Theme.radius-sm;
+                                background: Theme.surface-2;
+                                border-width: 1px;
+                                border-color: Theme.primary.with-alpha(0.45);
+                                HorizontalLayout {
+                                    padding: 10px;
+                                    Text {
+                                        text: root.ai-suggestion;
+                                        color: Theme.ink-muted;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+
+                            // Dictionary candidate pills when multiple entries exist
+                            if root.dict-options.length > 1: VerticalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: "DICTIONARY ENTRIES";
+                                    color: Theme.ink-tertiary;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    letter-spacing: 0.6px;
+                                }
+                                for opt[idx] in root.dict-options: Rectangle {
+                                    height: 36px;
+                                    border-radius: Theme.radius-sm;
+                                    background: opt.selected ? Theme.surface-3 : Theme.surface-2;
+                                    border-width: 1px;
+                                    border-color: opt.selected ? Theme.primary : Theme.hairline;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: opt.expression + " (" + opt.reading + ")";
+                                            color: opt.selected ? Theme.ink : Theme.ink-muted;
+                                            font-family: Theme.font-jp;
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: opt.preview;
+                                            color: Theme.ink-subtle;
+                                            font-size: 11px;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.action-select-dict(idx); }
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.hairline; }
+
+                            // Collapsible Grammar breakdown
+                            Rectangle {
+                                height: 34px;
+                                border-radius: Theme.radius-sm;
+                                background: gram-ta.has-hover ? Theme.surface-2 : transparent;
+                                HorizontalLayout {
+                                    padding-left: 4px;
+                                    padding-right: 4px;
+                                    spacing: 8px;
+                                    Text {
+                                        text: "Grammar breakdown";
+                                        color: Theme.ink-muted;
+                                        font-size: 13px;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                    Glyph {
+                                        icon: root.grammar-open ? Icons.chevron-down : Icons.chevron-right;
+                                        tint: Theme.ink-subtle;
+                                        width: 15px;
+                                        height: 15px;
+                                        y: (parent.height - self.height) / 2;
+                                    }
+                                }
+                                gram-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.action-toggle-grammar(); }
+                                }
+                            }
+
+                            if root.grammar-open: Panel {
+                                elevated: true;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    spacing: 8px;
+                                    Text {
+                                        text: root.grammar-loading ? "Analyzing grammar breakdown..." : root.grammar-text;
+                                        color: Theme.ink-muted;
+                                        font-family: Theme.font-jp;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                    }
+                                    if !root.grammar-loading: HorizontalLayout {
+                                        alignment: end;
+                                        PillButton {
+                                            label: "Regenerate";
+                                            icon: Icons.refresh;
+                                            compact: true;
+                                            clicked => { root.action-regen-grammar(); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.status-notice != "": Text {
+                        text: root.status-notice;
+                        color: Theme.brand-secure;
+                        font-size: 12px;
+                        overflow: elide;
+                    }
+
+                    Rectangle { height: 1px; background: Theme.hairline; }
+
+                    // Action footer bar
+                    VerticalLayout {
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            PillButton {
+                                horizontal-stretch: root.is-narrow ? 1 : 2;
+                                label: root.is-narrow ? "Mine" : "Mine (Shift+M)";
+                                primary: true;
+                                compact: root.is-narrow;
+                                clicked => { root.action-mine(); }
+                            }
+                            PillButton {
+                                horizontal-stretch: 1;
+                                label: root.is-narrow ? (root.is-known ? "Unmark" : "Known") : (root.is-known ? "Unmark (K)" : "Known (K)");
+                                compact: root.is-narrow;
+                                clicked => { root.action-known(); }
+                            }
+                            PillButton {
+                                horizontal-stretch: 1;
+                                label: root.is-narrow ? "Ignore" : "Ignore (I)";
+                                compact: root.is-narrow;
+                                clicked => { root.action-ignore(); }
+                            }
+                            PillButton {
+                                horizontal-stretch: 1;
+                                label: root.is-narrow ? "Skip" : "Skip (Space)";
+                                compact: root.is-narrow;
+                                clicked => { root.action-skip(); }
+                            }
+                        }
+                        if root.counters-label != "": Text {
+                            text: root.counters-label;
+                            color: Theme.ink-tertiary;
+                            font-family: Theme.font-mono;
+                            font-size: 11px;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom waveform audio trim bar
+        WaveformBar {
+            peaks: root.wave-peaks;
+            start-frac: root.wave-start;
+            end-frac: root.wave-end;
+            start-label: root.wave-start-label;
+            end-label: root.wave-end-label;
+            duration-label: root.wave-duration-label;
+            playing: root.wave-playing;
+            enabled: root.wave-enabled;
+            is-custom: root.wave-custom;
+            toggle-play => { root.wave-toggle-play(); }
+            set-start(f) => { root.wave-set-start(f); }
+            set-end(f) => { root.wave-set-end(f); }
+            reset-trim => { root.wave-reset(); }
+        }
+    }
+}

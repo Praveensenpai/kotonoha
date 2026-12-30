@@ -57,30 +57,3 @@ pub fn extract_dialogue_context(
 
     (before, after)
 }
-
-/// Helper that locates `target` within `sentences` and extracts dialogue context.
-pub fn extract_dialogue_context_for_sentence(
-    sentences: &[SubtitleSentence],
-    target: &SubtitleSentence,
-    max_lines_before: usize,
-    max_lines_after: usize,
-    max_gap_ms: u64,
-) -> (Vec<String>, Vec<String>) {
-    let pos = sentences.iter().position(|s| {
-        s.video_path == target.video_path
-            && s.index == target.index
-            && s.start_ms == target.start_ms
-            && s.text == target.text
-    });
-
-    match pos {
-        Some(idx) => extract_dialogue_context(
-            sentences,
-            idx,
-            max_lines_before,
-            max_lines_after,
-            max_gap_ms,
-        ),
-        None => (Vec::new(), Vec::new()),
-    }
-}

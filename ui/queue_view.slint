@@ -1,0 +1,290 @@
+import { ListView, Slider } from "std-widgets.slint";
+import { Theme, Icons, Badge, Panel, PillButton, EmptyState } from "theme.slint";
+
+export struct QueueEntryRow {
+    title: string,
+    timestamp: string,
+    selected: bool,
+}
+
+export struct QueueLineRow {
+    offset: string,
+    text: string,
+    unknown-count: int,
+    selected: bool,
+}
+
+export struct QueueWordChip {
+    surface: string,
+    lemma: string,
+    reading: string,
+    status-tag: string, // [U], [K], [M], [I]
+    selected: bool,
+}
+
+export component QueueView inherits Rectangle {
+    in property <bool> has-entries: false;
+    in property <[QueueEntryRow]> entries;
+    in property <string> active-title: "";
+    in property <string> active-timestamp: "";
+    in property <float> window-secs: 10.0;
+    in property <[QueueLineRow]> lines;
+    in property <[QueueWordChip]> words;
+    in property <bool> show-all-tokens: false;
+    in property <string> status-text: "";
+    in property <string> selected-word: "";
+
+    callback refresh();
+    callback select-entry(int);
+    callback remove-entry(int);
+    callback window-changed(float);
+    callback select-line(int);
+    callback preview-line(int);
+    callback select-word(int);
+    callback toggle-all-tokens();
+    callback mine-word();
+
+    background: Theme.canvas;
+
+    if !root.has-entries: EmptyState {
+        x: 24px;
+        y: 24px;
+        width: parent.width - 48px;
+        height: parent.height - 48px;
+        icon: Icons.inbox;
+        title: "MPV queue is empty";
+        body: "Press Shift+Q while watching anime in mpv to queue a moment here for mining.";
+        action-label: "Refresh Queue";
+        action => { root.refresh(); }
+    }
+
+    if root.has-entries: HorizontalLayout {
+        padding: 14px;
+        spacing: 12px;
+
+        // Entry rail
+        Panel {
+            width: 240px;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 8px;
+                HorizontalLayout {
+                    Text {
+                        text: "QUEUED MOMENTS";
+                        color: Theme.ink-tertiary;
+                        font-size: 11px;
+                        font-weight: 600;
+                        letter-spacing: 0.6px;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    PillButton { icon: Icons.refresh; compact: true; ghost: true; clicked => { root.refresh(); } }
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for entry[idx] in root.entries: Rectangle {
+                        height: 48px;
+                        background: entry.selected ? Theme.surface-3 : (qta.has-hover ? Theme.surface-2 : transparent);
+                        border-width: entry.selected ? 1px : 0px;
+                        border-color: Theme.primary;
+                        border-radius: Theme.radius-sm;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 6px;
+                            spacing: 6px;
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Text { text: entry.title; color: Theme.ink; font-size: 12px; font-weight: 500; overflow: elide; }
+                                Text { text: entry.timestamp; color: Theme.ink-subtle; font-family: Theme.font-mono; font-size: 10px; }
+                            }
+                            PillButton {
+                                icon: Icons.trash;
+                                compact: true;
+                                ghost: true;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.remove-entry(idx); }
+                            }
+                        }
+                        qta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.select-entry(idx); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Main split: window lines + word chips
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 10px;
+
+            // Header + window slider
+            Panel {
+                height: 54px;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 14px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text { text: root.active-title; color: Theme.ink; font-size: 14px; font-weight: 600; overflow: elide; }
+                        Text { text: root.active-timestamp; color: Theme.ink-subtle; font-family: Theme.font-mono; font-size: 11px; }
+                    }
+                    Text {
+                        text: "±\{Math.round(root.window-secs)}s";
+                        color: Theme.primary-hover;
+                        font-family: Theme.font-mono;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        width: 44px;
+                    }
+                    Slider {
+                        width: 140px;
+                        minimum: 5;
+                        maximum: 60;
+                        step: 5;
+                        value: root.window-secs;
+                        changed(v) => { root.window-changed(v); }
+                    }
+                    PillButton {
+                        label: root.show-all-tokens ? "All Tokens" : "Content Only";
+                        compact: true;
+                        clicked => { root.toggle-all-tokens(); }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 12px;
+
+                // Lines around timestamp
+                Panel {
+                    horizontal-stretch: 58;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 6px;
+                        ListView {
+                            vertical-stretch: 1;
+                            for line[idx] in root.lines: Rectangle {
+                                height: 48px;
+                                background: line.selected ? Theme.surface-3 : (lta.has-hover ? Theme.surface-2 : transparent);
+                                border-width: line.selected ? 1px : 0px;
+                                border-color: Theme.primary;
+                                border-radius: Theme.radius-sm;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 8px;
+                                    spacing: 8px;
+                                    Text {
+                                        text: line.offset;
+                                        color: line.offset == "NOW" ? Theme.primary-hover : Theme.ink-tertiary;
+                                        font-family: Theme.font-mono;
+                                        font-size: 11px;
+                                        vertical-alignment: center;
+                                        width: 46px;
+                                    }
+                                    Text {
+                                        text: line.text;
+                                        color: Theme.ink;
+                                        font-family: Theme.font-jp;
+                                        font-size: 13px;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        horizontal-stretch: 1;
+                                    }
+                                    PillButton {
+                                        icon: Icons.play;
+                                        compact: true;
+                                        ghost: true;
+                                        y: (parent.height - self.height) / 2;
+                                        clicked => { root.preview-line(idx); }
+                                    }
+                                }
+                                lta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.select-line(idx); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Word chips inspector
+                Panel {
+                    horizontal-stretch: 42;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 10px;
+                        Text {
+                            text: "WORDS ON SELECTED LINE";
+                            color: Theme.ink-tertiary;
+                            font-size: 11px;
+                            font-weight: 600;
+                            letter-spacing: 0.6px;
+                        }
+                        ListView {
+                            vertical-stretch: 1;
+                            for chip[idx] in root.words: Rectangle {
+                                height: 42px;
+                                background: chip.selected ? Theme.surface-3 : (wta.has-hover ? Theme.surface-2 : Theme.surface-1);
+                                border-width: 1px;
+                                border-color: chip.selected ? Theme.primary : Theme.hairline;
+                                border-radius: Theme.radius-sm;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 8px;
+                                    Text {
+                                        text: chip.status-tag;
+                                        color: chip.status-tag == "[U]" ? Theme.primary-hover : (chip.status-tag == "[M]" ? Theme.success : Theme.ink-tertiary);
+                                        font-family: Theme.font-mono;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: chip.lemma;
+                                        color: Theme.ink;
+                                        font-family: Theme.font-jp;
+                                        font-size: 14px;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: chip.reading;
+                                        color: Theme.ink-subtle;
+                                        font-family: Theme.font-jp;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        overflow: elide;
+                                    }
+                                }
+                                wta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.select-word(idx); }
+                                }
+                            }
+                        }
+                        if root.status-text != "": Text {
+                            text: root.status-text;
+                            color: Theme.brand-secure;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        PillButton {
+                            label: root.selected-word != "" ? "Mine \"" + root.selected-word + "\"" : "Select a word";
+                            primary: true;
+                            disabled: root.selected-word == "";
+                            clicked => { root.mine-word(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
