@@ -70,7 +70,8 @@ export component ReportsView inherits Rectangle {
                 ListView {
                     for row[idx] in root.rows: Rectangle {
                         height: 52px;
-                        background: row.selected ? Theme.surface-3 : (rta.has-hover ? Theme.surface-2 : transparent);
+                        background: rta.pressed ? Theme.surface-4 : row.selected ? Theme.surface-3 : (rta.has-hover ? Theme.surface-2 : transparent);
+                        animate background { duration: Theme.fast; easing: ease-out; }
                         border-width: row.selected ? 1px : 0px;
                         border-color: Theme.primary;
                         border-radius: Theme.radius-sm;

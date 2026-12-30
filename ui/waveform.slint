@@ -1,4 +1,4 @@
-import { Theme, Icons, Glyph } from "theme.slint";
+import { Theme, PreviewButton } from "theme.slint";
 
 export component WaveformBar inherits Rectangle {
     in property <[float]> peaks;
@@ -8,6 +8,12 @@ export component WaveformBar inherits Rectangle {
     in property <string> end-label: "00:00.000";
     in property <string> duration-label: "0.00s";
     in property <bool> playing: false;
+    in property <duration> clip-duration;
+    private property <duration> started;
+    changed playing => { if root.playing { root.started = animation-tick(); } }
+    private property <float> progress: playing && clip-duration > 0ms
+        ? Math.min(1, (animation-tick() - started) / clip-duration) : 0;
+    private property <float> position: start-frac + progress * (end-frac - start-frac);
     in property <bool> enabled: true;
     in property <bool> is-custom: false;
     callback toggle-play();
@@ -26,31 +32,12 @@ export component WaveformBar inherits Rectangle {
         padding-right: 14px;
         spacing: 12px;
 
-        // Play / Stop circular control
-        Rectangle {
-            width: 34px;
-            height: 34px;
+        PreviewButton {
+            large: true;
             y: (parent.height - self.height) / 2;
-            border-radius: Theme.radius-pill;
-            background: !root.enabled ? Theme.surface-2
-                : root.playing ? Theme.primary
-                : play-ta.has-hover ? Theme.surface-3 : Theme.surface-2;
-            border-width: 1px;
-            border-color: root.playing ? Theme.primary : Theme.hairline-strong;
-            opacity: root.enabled ? 1.0 : 0.4;
-            Glyph {
-                icon: root.playing ? Icons.stop : Icons.play;
-                tint: root.playing ? Theme.on-primary : Theme.ink;
-                width: 14px;
-                height: 14px;
-                x: (parent.width - self.width) / 2 + (root.playing ? 0px : 1px);
-                y: (parent.height - self.height) / 2;
-            }
-            play-ta := TouchArea {
-                enabled: root.enabled;
-                mouse-cursor: root.enabled ? pointer : default;
-                clicked => { root.toggle-play(); }
-            }
+            playing: root.playing;
+            disabled: !root.enabled;
+            clicked => { root.toggle-play(); }
         }
 
         // Start timestamp badge
@@ -95,11 +82,19 @@ export component WaveformBar inherits Rectangle {
                         height: Math.max(3px, (track.height - 10px) * Math.max(0.06, Math.min(1.0, peak)));
                         y: (parent.height - self.height) / 2;
                         border-radius: 1px;
-                        background: inside ? Theme.primary-hover : Theme.hairline-strong;
+                        background: !inside ? Theme.hairline-strong
+                            : root.playing && pos < root.position ? Theme.ink : Theme.primary-hover;
+                        animate background { duration: Theme.fast; }
                     }
                 }
             }
 
+            if root.playing: Rectangle {
+                x: (parent.width - self.width) * root.position;
+                width: 2px;
+                height: parent.height;
+                background: Theme.ink;
+            }
             // Start trim handle
             Rectangle {
                 x: Math.max(0px, Math.min(parent.width - 10px, parent.width * root.start-frac - 5px));

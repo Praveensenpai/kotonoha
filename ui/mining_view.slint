@@ -64,6 +64,7 @@ export component MiningView inherits Rectangle {
     in property <string> wave-start-label: "00:00.000";
     in property <string> wave-end-label: "00:00.000";
     in property <string> wave-duration-label: "0.00s";
+    in property <duration> wave-duration;
     in property <bool> wave-playing: false;
     in property <bool> wave-enabled: false;
     in property <bool> wave-custom: false;
@@ -495,7 +496,8 @@ export component MiningView inherits Rectangle {
                             Rectangle {
                                 height: 34px;
                                 border-radius: Theme.radius-sm;
-                                background: gram-ta.has-hover ? Theme.surface-2 : transparent;
+                                background: gram-ta.pressed ? Theme.surface-4 : gram-ta.has-hover ? Theme.surface-2 : transparent;
+                                animate background { duration: Theme.fast; easing: ease-out; }
                                 HorizontalLayout {
                                     padding-left: 4px;
                                     padding-right: 4px;
@@ -607,6 +609,7 @@ export component MiningView inherits Rectangle {
             start-label: root.wave-start-label;
             end-label: root.wave-end-label;
             duration-label: root.wave-duration-label;
+            clip-duration: root.wave-duration;
             playing: root.wave-playing;
             enabled: root.wave-enabled;
             is-custom: root.wave-custom;

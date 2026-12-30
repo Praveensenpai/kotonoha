@@ -13,6 +13,25 @@ import { NadeshikoDrawer, OnlineRow, SensePickerModal, EditCardModal } from "ove
 
 export { PitchMora, DictOption, ExploreRow, QueueEntryRow, QueueLineRow, QueueWordChip, BundleRow, ReportRow, VocabRow, DoctorRow, OnlineRow }
 
+component PageFrame inherits Rectangle {
+    vertical-stretch: 1;
+    clip: true;
+    private property <bool> arrived;
+    Timer {
+        interval: 16ms;
+        running: !root.arrived;
+        triggered => { root.arrived = true; }
+    }
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        y: root.arrived ? 0px : 8px;
+        opacity: root.arrived ? 1 : 0.45;
+        animate y, opacity { duration: Theme.motion; easing: ease-out; }
+        @children
+    }
+}
+
 export component MainWindow inherits Window {
     title: "kotonoha";
     icon: @image-url("../assets/logo.svg");
@@ -80,6 +99,7 @@ export component MainWindow inherits Window {
     in property <string> mine-wave-start-label: "00:00.000";
     in property <string> mine-wave-end-label: "00:00.000";
     in property <string> mine-wave-dur-label: "0.00s";
+    in property <int> mine-wave-ms;
     in property <bool> mine-wave-playing: false;
     in property <bool> mine-wave-enabled: false;
     in property <bool> mine-wave-custom: false;
@@ -312,230 +332,240 @@ export component MainWindow inherits Window {
                 }
             }
 
-            if root.active-view == 0: HomeView {
-                vertical-stretch: 1;
-                is-narrow: root.width < 940px;
-                version-label: root.version-label;
-                ai-label: root.ai-label;
-                known-count: root.known-count;
-                mined-count: root.mined-count;
-                unsynced-count: root.unsynced-count;
-                queue-count: root.queue-count;
-                bundle-count: root.bundle-count;
-                reports-count: root.reports-count;
-                anki-connected: root.anki-connected;
-                busy: root.home-busy;
-                status-text: root.home-status;
-                pick-mine => { root.pick-mine(); }
-                pick-explore => { root.pick-explore(); }
-                open-queue => { root.nav-to(3); }
-                open-bundles => { root.nav-to(4); }
-                open-reports => { root.nav-to(5); }
-                open-vocab => { root.nav-to(6); }
-                open-settings => { root.nav-to(7); }
-                open-doctor => { root.nav-to(8); }
-                run-sync => { root.run-sync(); }
-                check-update => { root.check-update(); }
+            if root.active-view == 0: PageFrame {
+                HomeView {
+                    is-narrow: root.width < 940px;
+                    version-label: root.version-label;
+                    ai-label: root.ai-label;
+                    known-count: root.known-count;
+                    mined-count: root.mined-count;
+                    unsynced-count: root.unsynced-count;
+                    queue-count: root.queue-count;
+                    bundle-count: root.bundle-count;
+                    reports-count: root.reports-count;
+                    anki-connected: root.anki-connected;
+                    busy: root.home-busy;
+                    status-text: root.home-status;
+                    pick-mine => { root.pick-mine(); }
+                    pick-explore => { root.pick-explore(); }
+                    open-queue => { root.nav-to(3); }
+                    open-bundles => { root.nav-to(4); }
+                    open-reports => { root.nav-to(5); }
+                    open-vocab => { root.nav-to(6); }
+                    open-settings => { root.nav-to(7); }
+                    open-doctor => { root.nav-to(8); }
+                    run-sync => { root.run-sync(); }
+                    check-update => { root.check-update(); }
+                }
             }
 
-            if root.active-view == 1: MiningView {
-                vertical-stretch: 1;
-                has-card: root.mine-has-card;
-                loading: root.mine-loading;
-                status-notice: root.mine-notice;
-                frame-image: root.mine-frame;
-                has-frame: root.mine-has-frame;
-                frame-timestamp: root.mine-frame-ts;
-                source-title: root.mine-source;
-                difficulty-label: root.mine-difficulty;
-                quality-label: root.mine-quality;
-                is-online: root.mine-is-online;
-                from-stale-cache: root.mine-stale-cache;
-                is-ai-selected: root.mine-is-ai;
-                is-known: root.mine-is-known;
-                sent-before: root.mine-sent-before;
-                sent-target: root.mine-sent-target;
-                sent-after: root.mine-sent-after;
-                translation-natural: root.mine-trans-nat;
-                translation-literal: root.mine-trans-lit;
-                before-ctx: root.mine-ctx-before;
-                after-ctx: root.mine-ctx-after;
-                target-word: root.mine-word;
-                target-reading: root.mine-reading;
-                pitch-label: root.mine-pitch-label;
-                pitch-morae: root.mine-pitch-morae;
-                definition: root.mine-definition;
-                ai-suggestion: root.mine-ai-suggestion;
-                ai-warning: root.mine-ai-warning;
-                dict-options: root.mine-dict-options;
-                local-index: root.mine-local-index;
-                local-total: root.mine-local-total;
-                undo-count: root.mine-undo-count;
-                counters-label: root.mine-counters;
-                grammar-open <=> root.mine-grammar-open;
-                grammar-loading: root.mine-grammar-loading;
-                grammar-text: root.mine-grammar-text;
-                wave-peaks: root.mine-wave-peaks;
-                wave-start: root.mine-wave-start;
-                wave-end: root.mine-wave-end;
-                wave-start-label: root.mine-wave-start-label;
-                wave-end-label: root.mine-wave-end-label;
-                wave-duration-label: root.mine-wave-dur-label;
-                wave-playing: root.mine-wave-playing;
-                wave-enabled: root.mine-wave-enabled;
-                wave-custom: root.mine-wave-custom;
-                is-narrow: root.width < 940px;
-                pick-media => { root.pick-mine(); }
-                action-mine => { root.mine-commit(); }
-                action-known => { root.mine-known(); }
-                action-ignore => { root.mine-ignore(); }
-                action-skip => { root.mine-skip(); }
-                action-undo => { root.mine-undo(); }
-                action-report => { root.mine-report(); }
-                action-edit => { root.mine-edit-open(); }
-                action-cycle-example(fwd) => { root.mine-cycle-example(fwd); }
-                action-open-nadeshiko => { root.nadeshiko-open-req(); }
-                action-select-dict(i) => { root.mine-select-dict(i); }
-                action-toggle-grammar => { root.mine-toggle-grammar(); }
-                action-regen-grammar => { root.mine-regen-grammar(); }
-                wave-toggle-play => { root.wave-toggle-play(); }
-                wave-set-start(f) => { root.wave-set-start(f); }
-                wave-set-end(f) => { root.wave-set-end(f); }
-                wave-reset => { root.wave-reset(); }
+            if root.active-view == 1: PageFrame {
+                MiningView {
+                    has-card: root.mine-has-card;
+                    loading: root.mine-loading;
+                    status-notice: root.mine-notice;
+                    frame-image: root.mine-frame;
+                    has-frame: root.mine-has-frame;
+                    frame-timestamp: root.mine-frame-ts;
+                    source-title: root.mine-source;
+                    difficulty-label: root.mine-difficulty;
+                    quality-label: root.mine-quality;
+                    is-online: root.mine-is-online;
+                    from-stale-cache: root.mine-stale-cache;
+                    is-ai-selected: root.mine-is-ai;
+                    is-known: root.mine-is-known;
+                    sent-before: root.mine-sent-before;
+                    sent-target: root.mine-sent-target;
+                    sent-after: root.mine-sent-after;
+                    translation-natural: root.mine-trans-nat;
+                    translation-literal: root.mine-trans-lit;
+                    before-ctx: root.mine-ctx-before;
+                    after-ctx: root.mine-ctx-after;
+                    target-word: root.mine-word;
+                    target-reading: root.mine-reading;
+                    pitch-label: root.mine-pitch-label;
+                    pitch-morae: root.mine-pitch-morae;
+                    definition: root.mine-definition;
+                    ai-suggestion: root.mine-ai-suggestion;
+                    ai-warning: root.mine-ai-warning;
+                    dict-options: root.mine-dict-options;
+                    local-index: root.mine-local-index;
+                    local-total: root.mine-local-total;
+                    undo-count: root.mine-undo-count;
+                    counters-label: root.mine-counters;
+                    grammar-open <=> root.mine-grammar-open;
+                    grammar-loading: root.mine-grammar-loading;
+                    grammar-text: root.mine-grammar-text;
+                    wave-peaks: root.mine-wave-peaks;
+                    wave-start: root.mine-wave-start;
+                    wave-end: root.mine-wave-end;
+                    wave-start-label: root.mine-wave-start-label;
+                    wave-end-label: root.mine-wave-end-label;
+                    wave-duration-label: root.mine-wave-dur-label;
+                    wave-duration: root.mine-wave-ms * 1ms;
+                    wave-playing: root.mine-wave-playing;
+                    wave-enabled: root.mine-wave-enabled;
+                    wave-custom: root.mine-wave-custom;
+                    is-narrow: root.width < 940px;
+                    pick-media => { root.pick-mine(); }
+                    action-mine => { root.mine-commit(); }
+                    action-known => { root.mine-known(); }
+                    action-ignore => { root.mine-ignore(); }
+                    action-skip => { root.mine-skip(); }
+                    action-undo => { root.mine-undo(); }
+                    action-report => { root.mine-report(); }
+                    action-edit => { root.mine-edit-open(); }
+                    action-cycle-example(fwd) => { root.mine-cycle-example(fwd); }
+                    action-open-nadeshiko => { root.nadeshiko-open-req(); }
+                    action-select-dict(i) => { root.mine-select-dict(i); }
+                    action-toggle-grammar => { root.mine-toggle-grammar(); }
+                    action-regen-grammar => { root.mine-regen-grammar(); }
+                    wave-toggle-play => { root.wave-toggle-play(); }
+                    wave-set-start(f) => { root.wave-set-start(f); }
+                    wave-set-end(f) => { root.wave-set-end(f); }
+                    wave-reset => { root.wave-reset(); }
+                }
             }
 
-            if root.active-view == 2: ExploreView {
-                vertical-stretch: 1;
-                is-narrow: root.width < 940px;
-                has-data: root.exp-has-data;
-                loading: root.exp-loading;
-                stats-label: root.exp-stats;
-                tier-filter: root.exp-filter;
-                sort-timeline: root.exp-sort-timeline;
-                search-query <=> root.exp-search;
-                rows: root.exp-rows;
-                selected-row: root.exp-selected;
-                queued-count: root.exp-queued;
-                active-word: root.exp-word;
-                active-reading: root.exp-reading;
-                active-sentence: root.exp-sentence;
-                active-dict: root.exp-dict;
-                active-unknowns: root.exp-unknowns;
-                active-unknown-idx: root.exp-unknown-idx;
-                playing-index: root.exp-playing;
-                status-text: root.exp-status;
-                open-media => { root.pick-explore(); }
-                filter-changed(f) => { root.exp-filter-changed(f); }
-                toggle-sort => { root.exp-toggle-sort(); }
-                search-changed(q) => { root.exp-search-changed(q); }
-                row-clicked(i) => { root.exp-row-clicked(i); }
-                toggle-row-mine(i) => { root.exp-toggle-row-mine(i); }
-                preview-audio(i) => { root.exp-preview-audio(i); }
-                select-unknown(i) => { root.exp-select-unknown(i); }
-                mark-known => { root.exp-mark-known(); }
-                mark-ignored => { root.exp-mark-ignored(); }
-                mine-selected => { root.exp-mine-selected(); }
+            if root.active-view == 2: PageFrame {
+                ExploreView {
+                    is-narrow: root.width < 940px;
+                    has-data: root.exp-has-data;
+                    loading: root.exp-loading;
+                    stats-label: root.exp-stats;
+                    tier-filter: root.exp-filter;
+                    sort-timeline: root.exp-sort-timeline;
+                    search-query <=> root.exp-search;
+                    rows: root.exp-rows;
+                    selected-row: root.exp-selected;
+                    queued-count: root.exp-queued;
+                    active-word: root.exp-word;
+                    active-reading: root.exp-reading;
+                    active-sentence: root.exp-sentence;
+                    active-dict: root.exp-dict;
+                    active-unknowns: root.exp-unknowns;
+                    active-unknown-idx: root.exp-unknown-idx;
+                    playing-index: root.exp-playing;
+                    status-text: root.exp-status;
+                    open-media => { root.pick-explore(); }
+                    filter-changed(f) => { root.exp-filter-changed(f); }
+                    toggle-sort => { root.exp-toggle-sort(); }
+                    search-changed(q) => { root.exp-search-changed(q); }
+                    row-clicked(i) => { root.exp-row-clicked(i); }
+                    toggle-row-mine(i) => { root.exp-toggle-row-mine(i); }
+                    preview-audio(i) => { root.exp-preview-audio(i); }
+                    select-unknown(i) => { root.exp-select-unknown(i); }
+                    mark-known => { root.exp-mark-known(); }
+                    mark-ignored => { root.exp-mark-ignored(); }
+                    mine-selected => { root.exp-mine-selected(); }
+                }
             }
 
-            if root.active-view == 3: QueueView {
-                vertical-stretch: 1;
-                has-entries: root.queue-has-entries;
-                active-index: root.queue-active-index;
-                entries: root.queue-entries;
-                active-title: root.queue-title;
-                active-timestamp: root.queue-timestamp;
-                window-secs: root.queue-window-secs;
-                lines: root.queue-lines;
-                words: root.queue-words;
-                show-all-tokens: root.queue-all-tokens;
-                playing-index: root.queue-playing;
-                status-text: root.queue-status;
-                selected-word: root.queue-selected-word;
-                empty-kind: root.queue-empty-kind;
-                empty-title: root.queue-empty-title;
-                empty-body: root.queue-empty-body;
-                words-hint: root.queue-words-hint;
-                refresh => { root.queue-refresh(); }
-                select-entry(i) => { root.queue-select-entry(i); }
-                remove-entry(i) => { root.queue-remove-entry(i); }
-                window-changed(v) => { root.queue-window-changed(v); }
-                select-line(i) => { root.queue-select-line(i); }
-                preview-line(i) => { root.queue-preview-line(i); }
-                select-word(i) => { root.queue-select-word(i); }
-                toggle-all-tokens => { root.queue-toggle-all-tokens(); }
-                mine-word => { root.queue-mine-word(); }
+            if root.active-view == 3: PageFrame {
+                QueueView {
+                    has-entries: root.queue-has-entries;
+                    active-index: root.queue-active-index;
+                    entries: root.queue-entries;
+                    active-title: root.queue-title;
+                    active-timestamp: root.queue-timestamp;
+                    window-secs: root.queue-window-secs;
+                    lines: root.queue-lines;
+                    words: root.queue-words;
+                    show-all-tokens: root.queue-all-tokens;
+                    playing-index: root.queue-playing;
+                    status-text: root.queue-status;
+                    selected-word: root.queue-selected-word;
+                    empty-kind: root.queue-empty-kind;
+                    empty-title: root.queue-empty-title;
+                    empty-body: root.queue-empty-body;
+                    words-hint: root.queue-words-hint;
+                    refresh => { root.queue-refresh(); }
+                    select-entry(i) => { root.queue-select-entry(i); }
+                    remove-entry(i) => { root.queue-remove-entry(i); }
+                    window-changed(v) => { root.queue-window-changed(v); }
+                    select-line(i) => { root.queue-select-line(i); }
+                    preview-line(i) => { root.queue-preview-line(i); }
+                    select-word(i) => { root.queue-select-word(i); }
+                    toggle-all-tokens => { root.queue-toggle-all-tokens(); }
+                    mine-word => { root.queue-mine-word(); }
+                }
             }
 
-            if root.active-view == 4: BundlesView {
-                vertical-stretch: 1;
-                rows: root.bundle-rows;
-                status-text: root.bundle-status;
-                refresh => { root.bundle-refresh(); }
-                clean-source(i) => { root.bundle-clean-source(i); }
-                delete-bundle(i) => { root.bundle-delete(i); }
-                prune-missing => { root.bundle-prune(); }
-                create-bundle => { root.bundle-create(); }
+            if root.active-view == 4: PageFrame {
+                BundlesView {
+                    rows: root.bundle-rows;
+                    status-text: root.bundle-status;
+                    refresh => { root.bundle-refresh(); }
+                    clean-source(i) => { root.bundle-clean-source(i); }
+                    delete-bundle(i) => { root.bundle-delete(i); }
+                    prune-missing => { root.bundle-prune(); }
+                    create-bundle => { root.bundle-create(); }
+                }
             }
 
-            if root.active-view == 5: ReportsView {
-                vertical-stretch: 1;
-                rows: root.report-rows;
-                query <=> root.report-query;
-                active-word: root.report-active-word;
-                active-detail: root.report-active-detail;
-                status-text: root.report-status;
-                search-changed(q) => { root.report-search(q); }
-                select-row(i) => { root.report-select(i); }
-                delete-selected => { root.report-delete(); }
-                clear-all => { root.report-clear(); }
-                refresh => { root.report-refresh(); }
+            if root.active-view == 5: PageFrame {
+                ReportsView {
+                    rows: root.report-rows;
+                    query <=> root.report-query;
+                    active-word: root.report-active-word;
+                    active-detail: root.report-active-detail;
+                    status-text: root.report-status;
+                    search-changed(q) => { root.report-search(q); }
+                    select-row(i) => { root.report-select(i); }
+                    delete-selected => { root.report-delete(); }
+                    clear-all => { root.report-clear(); }
+                    refresh => { root.report-refresh(); }
+                }
             }
 
-            if root.active-view == 6: VocabView {
-                vertical-stretch: 1;
-                list-mode: root.vocab-mode;
-                rows: root.vocab-rows;
-                query <=> root.vocab-query;
-                status-text: root.vocab-status;
-                mode-changed(m) => { root.vocab-mode-changed(m); }
-                search-changed(q) => { root.vocab-search(q); }
-                remove-word(w) => { root.vocab-remove(w); }
-                refresh => { root.vocab-refresh(); }
+            if root.active-view == 6: PageFrame {
+                VocabView {
+                    list-mode: root.vocab-mode;
+                    rows: root.vocab-rows;
+                    query <=> root.vocab-query;
+                    status-text: root.vocab-status;
+                    mode-changed(m) => { root.vocab-mode-changed(m); }
+                    search-changed(q) => { root.vocab-search(q); }
+                    remove-word(w) => { root.vocab-remove(w); }
+                    refresh => { root.vocab-refresh(); }
+                }
             }
 
-            if root.active-view == 7: SettingsView {
-                vertical-stretch: 1;
-                is-narrow: root.width < 940px;
-                card-limit <=> root.cfg-card-limit;
-                max-cached-cards <=> root.cfg-max-cached;
-                max-alternatives <=> root.cfg-max-alt;
-                bundle-storage <=> root.cfg-bundle-storage;
-                enable-ai <=> root.cfg-enable-ai;
-                gemini-model <=> root.cfg-gemini-model;
-                gemini-api-key <=> root.cfg-gemini-key;
-                ai-batch-size <=> root.cfg-ai-batch;
-                anki-url <=> root.cfg-anki-url;
-                anki-deck <=> root.cfg-anki-deck;
-                nadeshiko-enabled <=> root.cfg-nade-enabled;
-                nadeshiko-api-key <=> root.cfg-nade-key;
-                nadeshiko-prefer-i1 <=> root.cfg-nade-i1;
-                grammar-enabled <=> root.cfg-grammar-enabled;
-                grammar-language <=> root.cfg-grammar-lang;
-                grammar-cache <=> root.cfg-grammar-cache;
-                status-text: root.cfg-status;
-                save-settings => { root.settings-save(); }
-                reset-defaults => { root.settings-reset(); }
+            if root.active-view == 7: PageFrame {
+                SettingsView {
+                    is-narrow: root.width < 940px;
+                    card-limit <=> root.cfg-card-limit;
+                    max-cached-cards <=> root.cfg-max-cached;
+                    max-alternatives <=> root.cfg-max-alt;
+                    bundle-storage <=> root.cfg-bundle-storage;
+                    enable-ai <=> root.cfg-enable-ai;
+                    gemini-model <=> root.cfg-gemini-model;
+                    gemini-api-key <=> root.cfg-gemini-key;
+                    ai-batch-size <=> root.cfg-ai-batch;
+                    anki-url <=> root.cfg-anki-url;
+                    anki-deck <=> root.cfg-anki-deck;
+                    nadeshiko-enabled <=> root.cfg-nade-enabled;
+                    nadeshiko-api-key <=> root.cfg-nade-key;
+                    nadeshiko-prefer-i1 <=> root.cfg-nade-i1;
+                    grammar-enabled <=> root.cfg-grammar-enabled;
+                    grammar-language <=> root.cfg-grammar-lang;
+                    grammar-cache <=> root.cfg-grammar-cache;
+                    status-text: root.cfg-status;
+                    save-settings => { root.settings-save(); }
+                    reset-defaults => { root.settings-reset(); }
+                }
             }
 
-            if root.active-view == 8: DoctorView {
-                vertical-stretch: 1;
-                rows: root.doctor-rows;
-                summary-text: root.doctor-summary;
-                ready: root.doctor-ready;
-                running: root.doctor-running;
-                update-status: root.update-status;
-                rerun => { root.doctor-rerun(); }
-                check-update => { root.check-update(); }
+            if root.active-view == 8: PageFrame {
+                DoctorView {
+                    rows: root.doctor-rows;
+                    summary-text: root.doctor-summary;
+                    ready: root.doctor-ready;
+                    running: root.doctor-running;
+                    update-status: root.update-status;
+                    rerun => { root.doctor-rerun(); }
+                    check-update => { root.check-update(); }
+                }
             }
         }
 

@@ -59,7 +59,8 @@ export component BundlesView inherits Rectangle {
             ListView {
                 for row[idx] in root.rows: Rectangle {
                     height: 58px;
-                    background: bta.has-hover ? Theme.surface-2 : Theme.surface-1;
+                    background: bta.pressed ? Theme.surface-4 : bta.has-hover ? Theme.surface-2 : Theme.surface-1;
+                    animate background { duration: Theme.fast; easing: ease-out; }
                     border-width: 1px;
                     border-color: Theme.hairline;
                     border-radius: Theme.radius-sm;

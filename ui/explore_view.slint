@@ -1,5 +1,5 @@
 import { LineEdit, ListView } from "std-widgets.slint";
-import { Theme, Icons, Badge, Panel, PillButton, EmptyState } from "theme.slint";
+import { Theme, PreviewButton, Icons, Badge, Panel, PillButton, EmptyState } from "theme.slint";
 
 export struct ExploreRow {
     tier-label: string,
@@ -51,8 +51,8 @@ export component ExploreView inherits Rectangle {
         width: parent.width - 48px;
         height: parent.height - 48px;
         icon: Icons.search;
-        title: "Explore subtitle difficulty";
-        body: "Open video, subtitle, or .koto files to browse every line sorted from i+0 to i+3+.";
+        title: root.status-text != "" ? "Could not open subtitles" : "Explore subtitle difficulty";
+        body: root.status-text != "" ? root.status-text : "Open video, subtitle, or .koto files to browse every line sorted from i+0 to i+3+.";
         action-label: "Open Media";
         action => { root.open-media(); }
     }
@@ -123,7 +123,8 @@ export component ExploreView inherits Rectangle {
                         vertical-stretch: 1;
                         for row[idx] in root.rows: Rectangle {
                             height: 44px;
-                            background: row.selected ? Theme.surface-3 : (eta.has-hover ? Theme.surface-2 : transparent);
+                            background: eta.pressed ? Theme.surface-4 : row.selected ? Theme.surface-3 : (eta.has-hover ? Theme.surface-2 : transparent);
+                            animate background { duration: Theme.fast; easing: ease-out; }
                             border-width: row.selected ? 1px : 0px;
                             border-color: Theme.primary;
                             border-radius: Theme.radius-sm;
@@ -176,10 +177,8 @@ export component ExploreView inherits Rectangle {
                                     bg: Theme.primary;
                                     y: (parent.height - self.height) / 2;
                                 }
-                                if !root.is-narrow: PillButton {
-                                    icon: root.playing-index == idx ? Icons.stop : Icons.play;
-                                    compact: true;
-                                    ghost: true;
+                                if !root.is-narrow: PreviewButton {
+                                    playing: root.playing-index == idx;
                                     y: (parent.height - self.height) / 2;
                                     clicked => { root.preview-audio(idx); }
                                 }

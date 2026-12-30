@@ -1,5 +1,5 @@
 import { ListView, Slider } from "std-widgets.slint";
-import { Theme, Icons, Badge, Panel, PillButton, EmptyState } from "theme.slint";
+import { Theme, PreviewButton, Icons, Badge, Panel, PillButton, EmptyState } from "theme.slint";
 
 export struct QueueEntryRow {
     title: string,
@@ -71,7 +71,7 @@ export component QueueView inherits Rectangle {
 
         // Entry rail
         Panel {
-            width: 240px;
+            width: root.width < 1000px ? 184px : 240px;
             VerticalLayout {
                 padding: 10px;
                 spacing: 8px;
@@ -91,7 +91,8 @@ export component QueueView inherits Rectangle {
                     vertical-stretch: 1;
                     for entry[idx] in root.entries: Rectangle {
                         height: 48px;
-                        background: entry.selected ? Theme.surface-3 : (qta.has-hover ? Theme.surface-2 : transparent);
+                        background: qta.pressed ? Theme.surface-4 : entry.selected ? Theme.surface-3 : (qta.has-hover ? Theme.surface-2 : transparent);
+                        animate background { duration: Theme.fast; easing: ease-out; }
                         border-width: entry.selected ? 1px : 0px;
                         border-color: Theme.primary;
                         border-radius: Theme.radius-sm;
@@ -155,7 +156,7 @@ export component QueueView inherits Rectangle {
                         width: 44px;
                     }
                     Slider {
-                        width: 140px;
+                        width: root.width < 1000px ? 96px : 140px;
                         minimum: 5;
                         maximum: 60;
                         step: 5;
@@ -201,8 +202,9 @@ export component QueueView inherits Rectangle {
                         ListView {
                             vertical-stretch: 1;
                             for line[idx] in root.lines: Rectangle {
-                                height: 48px;
-                                background: line.selected ? Theme.surface-3 : (lta.has-hover ? Theme.surface-2 : transparent);
+                                height: root.width < 1000px ? 64px : 48px;
+                                background: lta.pressed ? Theme.surface-4 : line.selected ? Theme.surface-3 : (lta.has-hover ? Theme.surface-2 : transparent);
+                                animate background { duration: Theme.fast; easing: ease-out; }
                                 border-width: line.selected ? 1px : 0px;
                                 border-color: Theme.primary;
                                 border-radius: Theme.radius-sm;
@@ -224,6 +226,7 @@ export component QueueView inherits Rectangle {
                                     }
                                     Text {
                                         text: line.text;
+                                        wrap: word-wrap;
                                         color: Theme.ink;
                                         font-family: Theme.font-jp;
                                         font-size: 13px;
@@ -231,10 +234,8 @@ export component QueueView inherits Rectangle {
                                         overflow: elide;
                                         horizontal-stretch: 1;
                                     }
-                                    PillButton {
-                                        icon: root.playing-index == idx ? Icons.stop : Icons.play;
-                                        compact: true;
-                                        ghost: true;
+                                    PreviewButton {
+                                        playing: root.playing-index == idx;
                                         y: (parent.height - self.height) / 2;
                                         clicked => { root.preview-line(idx); }
                                     }
@@ -245,13 +246,13 @@ export component QueueView inherits Rectangle {
                 }
 
                 // Word chips inspector
-                Panel {
-                    horizontal-stretch: 42;
+                if root.lines.length > 0: Panel {
+                    width: root.width < 1000px ? 224px : root.width * 0.34;
                     VerticalLayout {
                         padding: 12px;
                         spacing: 10px;
                         Text {
-                            text: "WORDS ON SELECTED LINE";
+                            text: root.width < 1000px ? "WORDS" : "WORDS ON SELECTED LINE";
                             color: Theme.ink-tertiary;
                             font-size: 11px;
                             font-weight: 600;
@@ -274,7 +275,8 @@ export component QueueView inherits Rectangle {
                             vertical-stretch: 1;
                             for chip[idx] in root.words: Rectangle {
                                 height: 42px;
-                                background: chip.selected ? Theme.surface-3 : (wta.has-hover ? Theme.surface-2 : Theme.surface-1);
+                                background: wta.pressed ? Theme.surface-4 : chip.selected ? Theme.surface-3 : (wta.has-hover ? Theme.surface-2 : Theme.surface-1);
+                                animate background { duration: Theme.fast; easing: ease-out; }
                                 border-width: 1px;
                                 border-color: chip.selected ? Theme.primary : Theme.hairline;
                                 border-radius: Theme.radius-sm;

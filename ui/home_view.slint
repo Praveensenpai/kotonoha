@@ -38,7 +38,8 @@ component ActionCard inherits Rectangle {
     callback clicked();
 
     height: 124px;
-    background: ta.has-hover ? Theme.surface-2 : Theme.surface-1;
+    background: ta.pressed ? Theme.surface-3 : ta.has-hover ? Theme.surface-2 : Theme.surface-1;
+    animate background, border-color { duration: Theme.fast; easing: ease-out; }
     border-width: 1px;
     border-color: ta.has-hover ? Theme.hairline-strong : (featured ? Theme.primary.with-alpha(0.55) : Theme.hairline);
     border-radius: Theme.radius-lg;
@@ -52,7 +53,9 @@ component ActionCard inherits Rectangle {
                 width: 32px;
                 height: 32px;
                 border-radius: Theme.radius-sm;
-                background: root.featured ? Theme.primary : Theme.surface-2;
+                background: root.featured ? (ta.has-hover ? Theme.primary-hover : Theme.primary)
+                    : ta.has-hover ? Theme.surface-3 : Theme.surface-2;
+                animate background { duration: Theme.motion; }
                 border-width: 1px;
                 border-color: root.featured ? Theme.primary : Theme.hairline-strong;
                 Glyph {
@@ -105,7 +108,8 @@ component ToolChip inherits Rectangle {
     callback clicked();
 
     height: 44px;
-    background: ta.has-hover ? Theme.surface-2 : Theme.surface-1;
+    background: ta.pressed ? Theme.surface-3 : ta.has-hover ? Theme.surface-2 : Theme.surface-1;
+    animate background, border-color { duration: Theme.fast; easing: ease-out; }
     border-width: 1px;
     border-color: ta.has-hover ? Theme.hairline-strong : Theme.hairline;
     border-radius: Theme.radius-md;
@@ -116,7 +120,8 @@ component ToolChip inherits Rectangle {
         spacing: 10px;
         Glyph {
             icon: root.icon;
-            tint: Theme.ink-subtle;
+            tint: ta.has-hover ? Theme.primary-hover : Theme.ink-subtle;
+            animate tint { duration: Theme.fast; }
             width: 15px;
             height: 15px;
             y: (parent.height - self.height) / 2;

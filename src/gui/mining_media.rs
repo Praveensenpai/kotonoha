@@ -26,6 +26,7 @@ pub fn apply_wave_bounds(
     ui.set_mine_wave_end(e_frac);
     ui.set_mine_wave_start_label(format_ms_precise(bounds.start_ms).into());
     ui.set_mine_wave_end_label(format_ms_precise(bounds.end_ms).into());
+    ui.set_mine_wave_ms(bounds.duration_ms().min(i32::MAX as u64) as i32);
     ui.set_mine_wave_dur_label(format!("{:.2}s", bounds.duration_ms() as f64 / 1000.0).into());
     ui.set_mine_wave_custom(bounds.is_custom());
     ui.set_mine_wave_enabled(true);
@@ -138,10 +139,21 @@ pub fn wave_toggle_play(ui: &MainWindow, state: &SharedState) {
         .and_then(|s| s.active_example())
         .and_then(|ex| ex.local_video_path);
     let file = g.active_audio_path.clone();
+    let original = g
+        .active_identity
+        .as_ref()
+        .map(|id| g.cfg.media_dir.join(format!("{}.opus", id.media_stem())));
     drop(g);
     super::audio::toggle(ui, state, super::audio::Source::Mine, async move {
-        if let (Some(b), Some(v)) = (bounds, video) {
-            return Ok(super::audio::Clip::Segment(v, b.start_ms, b.end_ms));
+        if let Some(b) = bounds {
+            let source = video.or_else(|| {
+                (b.is_sentence_only && b.is_custom())
+                    .then_some(original)
+                    .flatten()
+            });
+            if let Some(path) = source {
+                return Ok(super::audio::Clip::Segment(path, b.start_ms, b.end_ms));
+            }
         }
         file.map(super::audio::Clip::File)
             .ok_or_else(|| "No audio available for this card.".into())
@@ -149,6 +161,9 @@ pub fn wave_toggle_play(ui: &MainWindow, state: &SharedState) {
 }
 
 pub fn wave_set_bound(ui: &MainWindow, state: &SharedState, is_start: bool, frac: f32) {
+    if ui.get_mine_wave_playing() {
+        super::audio::stop(ui, state);
+    }
     let Ok(mut g) = state.lock() else {
         return;
     };
@@ -172,6 +187,9 @@ pub fn wave_set_bound(ui: &MainWindow, state: &SharedState, is_start: bool, frac
 }
 
 pub fn wave_reset(ui: &MainWindow, state: &SharedState) {
+    if ui.get_mine_wave_playing() {
+        super::audio::stop(ui, state);
+    }
     let Ok(mut g) = state.lock() else {
         return;
     };

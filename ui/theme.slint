@@ -1,5 +1,7 @@
 // Pinned design system tokens from DESIGN.md (opendesignmd: linear-app)
 export global Theme {
+    out property <duration> fast: 100ms;
+    out property <duration> motion: 180ms;
     out property <color> primary: #5e6ad2;
     out property <color> primary-hover: #828fff;
     out property <color> primary-focus: #5e69d1;
@@ -67,6 +69,67 @@ export component Glyph inherits Path {
     fill: transparent;
 }
 
+// Four vertices let the play triangle open into a stop square without swapping icons.
+export component PlaybackGlyph inherits Rectangle {
+    in property <bool> playing;
+    in property <color> tint;
+    private property <float> phase: playing ? 1 : 0;
+    animate phase { duration: Theme.motion; easing: ease-in-out; }
+
+    Path {
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: root.tint;
+        animate fill { duration: Theme.fast; }
+        MoveTo { x: 6; y: 4 + 2 * root.phase; }
+        LineTo { x: 20 - 2 * root.phase; y: 12 - 6 * root.phase; }
+        LineTo { x: 20 - 2 * root.phase; y: 12 + 6 * root.phase; }
+        LineTo { x: 6; y: 20 - 2 * root.phase; }
+        Close {}
+    }
+}
+
+export component PreviewButton inherits Rectangle {
+    in property <bool> playing;
+    in property <bool> disabled;
+    in property <bool> large;
+    callback clicked();
+    width: large ? 36px : 32px;
+    height: self.width;
+    accessible-role: button;
+    accessible-enabled: !disabled;
+    accessible-label: playing ? "Stop audio" : "Play audio";
+    accessible-action-default => { if !root.disabled { root.clicked(); } }
+    opacity: disabled ? 0.45 : 1;
+    private property <length> inset: touch.pressed ? 4px : touch.has-hover || playing ? 0px : 2px;
+    animate inset { duration: Theme.fast; easing: ease-out; }
+
+    Rectangle {
+        x: root.inset;
+        y: root.inset;
+        width: parent.width - 2 * root.inset;
+        height: self.width;
+        border-radius: Theme.radius-pill;
+        border-width: 1px;
+        background: root.playing ? Theme.primary : touch.has-hover ? Theme.surface-4 : Theme.surface-2;
+        border-color: root.playing || touch.has-hover ? Theme.primary-hover : root.large ? Theme.hairline-strong : Theme.hairline;
+        animate background, border-color { duration: Theme.motion; easing: ease-out; }
+        PlaybackGlyph {
+            playing: root.playing;
+            tint: root.playing ? Theme.on-primary : touch.has-hover ? Theme.primary-hover : Theme.ink-muted;
+            width: parent.width * 0.56;
+            height: self.width;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    touch := TouchArea {
+        enabled: !root.disabled;
+        mouse-cursor: root.disabled ? default : pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component PillButton inherits Rectangle {
     in property <string> label;
     in property <string> icon;
@@ -77,11 +140,13 @@ export component PillButton inherits Rectangle {
     in property <bool> ghost: false;
     callback clicked();
 
+    animate background, border-color, opacity { duration: Theme.fast; easing: ease-out; }
     height: compact ? 28px : 34px;
     min-width: compact ? 30px : 44px;
     horizontal-stretch: 0;
     border-radius: Theme.radius-md;
     background: disabled ? Theme.surface-1
+        : icon == Icons.stop ? Theme.primary
         : primary ? (ta.pressed ? Theme.primary-focus : ta.has-hover ? Theme.primary-hover : Theme.primary)
         : active ? Theme.surface-2
         : ghost ? (ta.has-hover ? Theme.surface-2 : transparent)
@@ -93,16 +158,29 @@ export component PillButton inherits Rectangle {
         : ta.has-hover ? Theme.hairline-strong : Theme.hairline;
     opacity: disabled ? 0.45 : 1.0;
     accessible-role: button;
-    accessible-label: label;
+    accessible-label: label != "" ? label
+        : icon == Icons.trash ? "Remove"
+        : icon == Icons.close ? "Close"
+        : icon == Icons.refresh ? "Refresh" : "";
     accessible-enabled: !disabled;
     accessible-action-default => { if !root.disabled { root.clicked(); } }
 
     HorizontalLayout {
+        padding-top: ta.pressed ? 4px : 2px;
+        padding-bottom: ta.pressed ? 0px : 2px;
+        animate padding-top, padding-bottom { duration: Theme.fast; easing: ease-out; }
         padding-left: compact ? 9px : 14px;
         padding-right: compact ? 9px : 14px;
         spacing: 6px;
         alignment: center;
-        if root.icon != "": Glyph {
+        if root.icon == Icons.play || root.icon == Icons.stop: PlaybackGlyph {
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            playing: root.icon == Icons.stop;
+            tint: root.icon == Icons.stop ? Theme.on-primary : Theme.ink-muted;
+        }
+        if root.icon != "" && root.icon != Icons.play && root.icon != Icons.stop: Glyph {
             width: compact ? 13px : 15px;
             height: compact ? 13px : 15px;
             y: (parent.height - self.height) / 2;

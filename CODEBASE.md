@@ -906,9 +906,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn bind_all (ui : & MainWindow , state : & SharedState)
   ```
 
-### `src/gui/explore_ctrl.rs` (Role: tui, Lines: 391)
+### `src/gui/explore_ctrl.rs` (Role: tui, Lines: 380)
 - **Responsibility**: Core tui logic in src/gui/explore_ctrl.rs
-- **Imports**: use std :: collections :: HashMap , use std :: path :: PathBuf , use std :: sync :: Arc , use slint :: ComponentHandle , use crate :: commands , use crate :: db :: Database , use crate :: dict :: { DictionaryService , LookupLimits } , use crate :: gui :: explore_item :: { build_explore_lines , filter_lines , sort_lines } , use crate :: gui :: explore_sync :: sync_ui , use crate :: gui :: mining_media :: start_single_word_session , use crate :: gui :: state :: { ExploreState , SharedState , VIEW_EXPLORE } , use crate :: miner :: { context , BuildCandidateParams , MiningEngine } , use crate :: nlp :: JapaneseTokenizer , use crate :: ui_types :: MainWindow 
+- **Imports**: use std :: collections :: HashMap , use std :: path :: PathBuf , use std :: sync :: Arc , use slint :: ComponentHandle , use crate :: db :: Database , use crate :: dict :: { DictionaryService , LookupLimits } , use crate :: gui :: explore_item :: { build_explore_lines , filter_lines , sort_lines } , use crate :: gui :: explore_sync :: sync_ui , use crate :: gui :: mining_media :: start_single_word_session , use crate :: gui :: state :: { ExploreState , SharedState , VIEW_EXPLORE } , use crate :: miner :: { context , BuildCandidateParams , MiningEngine } , use crate :: nlp :: JapaneseTokenizer , use crate :: ui_types :: MainWindow
 - **Public Functions & Signatures**:
   ```rust
   fn start_explore (ui : & MainWindow , state : & SharedState , paths : Vec < PathBuf >)
@@ -949,7 +949,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn sync_ui (ui : & MainWindow , state : & SharedState)
   ```
 
-### `src/gui/home_ctrl.rs` (Role: tui, Lines: 345)
+### `src/gui/home_ctrl.rs` (Role: tui, Lines: 382)
 - **Responsibility**: Core tui logic in src/gui/home_ctrl.rs
 - **Imports**: use std :: path :: PathBuf , use std :: sync :: Arc , use slint :: ComponentHandle , use crate :: anki , use crate :: commands , use crate :: config :: AppConfig , use crate :: db :: Database , use crate :: dict :: DictionaryService , use crate :: gui :: state :: { SharedState , VIEW_MINE } , use crate :: gui :: { explore_ctrl , mining_ctrl } , use crate :: miner :: MiningEngine , use crate :: nlp :: JapaneseTokenizer , use crate :: queue , use crate :: reports , use crate :: session :: controller :: SessionController , use crate :: srt :: SubtitleSentence , use crate :: ui_types :: MainWindow 
 - **Public Functions & Signatures**:
@@ -958,6 +958,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn sync_anki_action (ui : & MainWindow , state : & SharedState)
   fn check_update_action (ui : & MainWindow , state : & SharedState)
   fn load_inputs_for_mine (ui : & MainWindow , state : & SharedState , paths : Vec < PathBuf >)
+  async fn collect_paired_cues (paths : & [PathBuf] ,) -> anyhow :: Result < Vec < (PathBuf , Vec < SubtitleSentence >) > >
   fn load_inputs_for_explore (ui : & MainWindow , state : & SharedState , paths : Vec < PathBuf >)
   ```
 
@@ -978,7 +979,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn clear_all_reports (ui : & MainWindow , state : & SharedState)
   ```
 
-### `src/gui/mining_ctrl.rs` (Role: tui, Lines: 392)
+### `src/gui/mining_ctrl.rs` (Role: tui, Lines: 395)
 - **Responsibility**: Core tui logic in src/gui/mining_ctrl.rs
 - **Imports**: use std :: path :: PathBuf , use std :: sync :: Arc , use slint :: { ComponentHandle , Image , ModelRc , VecModel } , use crate :: db :: Database , use crate :: domain :: DraftEditableFields , use crate :: format :: format_timestamp , use crate :: gui :: mining_media :: { apply_wave_bounds , finish_advance , run_session_transition , SessionOp , } , use crate :: gui :: state :: { build_pitch_morae , load_rgba_image , rgba_to_slint_image , split_sentence_highlight , SharedState , VIEW_MINE , } , use crate :: media :: { compute_waveform_peaks , DEFAULT_WAVEFORM_BUCKETS } , use crate :: session :: controller :: { ActiveCardView , AdvanceState } , use crate :: session :: controller_media :: ensure_preview_media , use crate :: ui_types :: { DictOption , MainWindow } 
 - **Public Functions & Signatures**:
@@ -997,7 +998,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn select_dict_candidate (ui : & MainWindow , state : & SharedState , idx : i32)
   ```
 
-### `src/gui/mining_media.rs` (Role: tui, Lines: 295)
+### `src/gui/mining_media.rs` (Role: tui, Lines: 313)
 - **Responsibility**: Core tui logic in src/gui/mining_media.rs
 - **Imports**: use std :: sync :: Arc , use slint :: { ComponentHandle , Image , ModelRc , VecModel } , use crate :: ai :: grammar :: { explain_grammar , GrammarExplanationOutcome , GrammarRequest } , use crate :: db :: Database , use crate :: domain :: AudioBoundaries , use crate :: format :: format_ms_precise , use crate :: gui :: state :: { SharedState , VIEW_MINE } , use crate :: session :: controller :: { AdvanceState , SessionController } , use crate :: ui_types :: MainWindow 
 - **Types & Enums**:
@@ -1061,7 +1062,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn visible_words (line : & GuiQueueLine , show_all : bool) -> Vec < & GuiQueueWord >
   ```
 
-### `src/gui/settings_ctrl.rs` (Role: tui, Lines: 221)
+### `src/gui/settings_ctrl.rs` (Role: tui, Lines: 224)
 - **Responsibility**: Core tui logic in src/gui/settings_ctrl.rs
 - **Imports**: use std :: sync :: Arc , use slint :: { ComponentHandle , ModelRc , VecModel } , use crate :: config :: { AppConfig , BundleStorageStrategy } , use crate :: db :: Database , use crate :: doctor , use crate :: gui :: state :: SharedState , use crate :: ui_types :: { DoctorRow , MainWindow , VocabRow } 
 - **Public Functions & Signatures**:

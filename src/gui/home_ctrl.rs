@@ -259,21 +259,40 @@ fn apply_mine_ready(
     }
 }
 
-fn collect_paired_cues(paths: &[PathBuf]) -> Vec<(PathBuf, Vec<SubtitleSentence>)> {
-    let mut loaded = Vec::new();
-    for input in paths {
-        let Ok((sub, vid)) = commands::find_paired_media(input) else {
-            continue;
-        };
-        let Ok(mut parsed) = crate::srt::parse_subtitle(&sub) else {
-            continue;
-        };
-        for s in &mut parsed {
-            s.video_path = Some(vid.clone());
+pub async fn collect_paired_cues(
+    paths: &[PathBuf],
+) -> anyhow::Result<Vec<(PathBuf, Vec<SubtitleSentence>)>> {
+    let inputs = paths.to_vec();
+    tokio::task::spawn_blocking(move || {
+        let mut loaded = Vec::new();
+        let mut last_error = None;
+        for input in inputs {
+            match load_cues(&input) {
+                Ok(cues) => loaded.push((input, cues)),
+                Err(err) => last_error = Some(err),
+            }
         }
-        loaded.push((input.clone(), parsed));
+        if loaded.is_empty() {
+            return Err(last_error
+                .unwrap_or_else(|| anyhow::anyhow!("Select an episode or subtitle file.")));
+        }
+        Ok(loaded)
+    })
+    .await?
+}
+
+fn load_cues(input: &std::path::Path) -> anyhow::Result<Vec<SubtitleSentence>> {
+    let (sub, vid) = commands::find_paired_media(input)?;
+    let mut parsed = crate::srt::parse_subtitle(&sub)?;
+    anyhow::ensure!(
+        !parsed.is_empty(),
+        "No dialogue found in {}. Check the subtitle format.",
+        sub.display()
+    );
+    for cue in &mut parsed {
+        cue.video_path = Some(vid.clone());
     }
-    loaded
+    Ok(parsed)
 }
 
 async fn prefetch_first_batch_ai(
@@ -306,13 +325,9 @@ async fn prepare_mining_session(
     cfg: &AppConfig,
     http: &Arc<reqwest::Client>,
 ) -> anyhow::Result<(Arc<JapaneseTokenizer>, SessionController)> {
+    let mut loaded = collect_paired_cues(paths).await?;
     let mut db = Database::open(&cfg.db_path).await?;
     let _ = DictionaryService::ensure_offline_dictionaries_ready(http, &mut db).await;
-    let mut loaded = collect_paired_cues(paths);
-    if loaded.is_empty() {
-        let _ = db.close().await;
-        anyhow::bail!("No readable subtitle lines found.");
-    }
     crate::preparation::open_batch(&mut loaded, http, &cfg.preparation).await;
     let sentences: Vec<_> = loaded.into_iter().flat_map(|(_, cues)| cues).collect();
     let user_dict = crate::session::resolve_show_user_dict(http, &sentences).await;
@@ -342,4 +357,26 @@ async fn prepare_mining_session(
 
 pub fn load_inputs_for_explore(ui: &MainWindow, state: &SharedState, paths: Vec<PathBuf>) {
     explore_ctrl::start_explore(ui, state, paths);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::collect_paired_cues;
+
+    #[tokio::test]
+    async fn failed_pairing_is_visible_and_valid_inputs_still_load() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let video = temp.path().join("Episode 24.mkv");
+        std::fs::write(&video, [])?;
+        let error = collect_paired_cues(std::slice::from_ref(&video))
+            .await
+            .expect_err("a missing subtitle must return its pairing error");
+        assert!(error.to_string().contains("No matching Japanese subtitle"));
+        let subtitle = video.with_extension("ja.srt");
+        std::fs::write(&subtitle, "1\n00:00:01,000 --> 00:00:03,000\nおはよう\n")?;
+        let loaded = collect_paired_cues(&[temp.path().join("Missing.mkv"), video.clone()]).await?;
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].1[0].video_path.as_ref(), Some(&video));
+        Ok(())
+    }
 }

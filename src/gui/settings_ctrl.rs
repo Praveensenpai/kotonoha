@@ -37,6 +37,9 @@ pub fn refresh_vocab(ui: &MainWindow, state: &SharedState, mode: i32) {
         };
         let pairs: Vec<(String, String)> = words.into_iter().map(|w| (w, String::new())).collect();
         if let Ok(mut g) = st.lock() {
+            if g.vocab_mode != mode {
+                return;
+            }
             g.vocab_all = pairs;
         }
         let _ = slint::invoke_from_event_loop(move || {

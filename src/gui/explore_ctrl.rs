@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use slint::ComponentHandle;
 
-use crate::commands;
 use crate::db::Database;
 use crate::dict::{DictionaryService, LookupLimits};
 use crate::gui::explore_item::{build_explore_lines, filter_lines, sort_lines};
@@ -65,30 +64,20 @@ async fn prepare_explore(
     cfg: &crate::config::AppConfig,
     http: &Arc<reqwest::Client>,
 ) -> anyhow::Result<(Arc<JapaneseTokenizer>, ExploreState)> {
+    let loaded = super::home_ctrl::collect_paired_cues(paths).await?;
+    let subs: Vec<_> = loaded.into_iter().flat_map(|(_, cues)| cues).collect();
     let mut db = Database::open(&cfg.db_path).await?;
     let _ = DictionaryService::ensure_offline_dictionaries_ready(http, &mut db).await;
-    let mut subs = Vec::new();
-    for p in paths {
-        let Ok((sub, vid)) = commands::find_paired_media(p) else {
-            continue;
-        };
-        let Ok(mut parsed) = crate::srt::parse_subtitle(&sub) else {
-            continue;
-        };
-        for s in &mut parsed {
-            s.video_path = Some(vid.clone());
-        }
-        subs.extend(parsed);
-    }
-    if subs.is_empty() {
-        let _ = db.close().await;
-        anyhow::bail!("No readable subtitle lines found.");
-    }
     let tok = Arc::new(crate::session::prepare_session_tokenizer(&db, &subs, None).await?);
     let known = db.get_known_words().await.unwrap_or_default();
     let ignored = db.get_ignored_words().await.unwrap_or_default();
     let _ = db.close().await;
-    let sentences = build_explore_lines(&subs, &tok, &known, &ignored);
+    let tokenizer = Arc::clone(&tok);
+    let (sentences, subs, known, ignored) = tokio::task::spawn_blocking(move || {
+        let lines = build_explore_lines(&subs, &tokenizer, &known, &ignored);
+        (lines, subs, known, ignored)
+    })
+    .await?;
     let visible_indices = filter_lines(&sentences, 0, "");
     let video_path = subs.iter().find_map(|s| s.video_path.clone());
     Ok((

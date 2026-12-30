@@ -37,7 +37,10 @@ async fn prepare_card_media(
     let span_start = draft_clone.audio_bounds.start_ms.saturating_sub(600);
     let span_end = draft_clone.audio_bounds.end_ms.saturating_add(600);
     let wave_src = if view.example.is_online() {
-        audio_p.clone()
+        Some(
+            cfg.media_dir
+                .join(format!("{}.opus", view.example.identity.media_stem())),
+        )
     } else {
         view.example.local_video_path.clone().or(audio_p.clone())
     };

@@ -61,7 +61,8 @@ export component VocabView inherits Rectangle {
             ListView {
                 for row in root.rows: Rectangle {
                     height: 42px;
-                    background: vta.has-hover ? Theme.surface-2 : transparent;
+                    background: vta.pressed ? Theme.surface-4 : vta.has-hover ? Theme.surface-2 : transparent;
+                    animate background { duration: Theme.fast; easing: ease-out; }
                     border-radius: Theme.radius-sm;
                     vta := TouchArea {}
                     HorizontalLayout {

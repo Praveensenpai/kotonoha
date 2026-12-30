@@ -79,6 +79,8 @@ install -Dm 755 target/release/kotonoha ~/.local/bin/kotonoha
 
 ### Desktop GUI
 
+The selected tab slides into place. Play turns into Stop while a preview is active. The Anki status in the header refers to AnkiConnect only.
+
 ```bash
 kotonoha                        # Open the Home Hub
 kotonoha "Episode 01.mkv"       # Open directly in Mining mode
@@ -90,7 +92,7 @@ kotonoha --config               # Open in Settings
 
 In Queue, select a saved moment to see nearby dialogue. If the video is missing, restore it at the displayed path. For missing or unreadable subtitles, place a matching `.ja.srt` next to the video and click **Refresh Queue**. Widen the time window for a gap in dialogue.
 
-Click **Play** in Queue, Explore, Mine, or Nadeshiko. Click again to stop, or choose another line to switch previews. Mine plays the range between the waveform handles. Install mpv or ffplay for local clips.
+Click **Play** in Queue, Explore, Mine, or Nadeshiko. Click again to stop, or choose another line to switch previews. Mine plays the range between the waveform handles. A moving line shows approximate playback progress. Drag a handle to stop playback and adjust the clip. Install mpv or ffplay for local clips.
 
 ### Headless CLI
 

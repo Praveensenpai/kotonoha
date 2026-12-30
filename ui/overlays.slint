@@ -1,5 +1,19 @@
 import { LineEdit, ListView, TextEdit } from "std-widgets.slint";
-import { Theme, Icons, Badge, Panel, PillButton } from "theme.slint";
+import { Theme, PreviewButton, Icons, Badge, Panel, PillButton } from "theme.slint";
+
+component DialogPanel inherits Panel {
+    private property <bool> arrived;
+    elevated: true;
+    in property <length> available-height;
+    y: Math.max(24px, (available-height - self.height) / 2) + (arrived ? 0px : 12px);
+    opacity: arrived ? 1 : 0.4;
+    animate y, opacity { duration: Theme.motion; easing: ease-out; }
+    Timer {
+        running: !root.arrived;
+        interval: 16ms;
+        triggered => { root.arrived = true; }
+    }
+}
 
 export struct OnlineRow {
     sentence: string,
@@ -32,12 +46,11 @@ export component NadeshikoDrawer inherits Rectangle {
     background: Theme.canvas.with-alpha(0.76);
     TouchArea {}
 
-    Panel {
+    DialogPanel {
+        available-height: parent.height;
         x: Math.max(24px, (parent.width - 820px) / 2);
-        y: Math.max(24px, (parent.height - 540px) / 2);
         width: Math.min(820px, parent.width - 48px);
         height: Math.min(540px, parent.height - 48px);
-        elevated: true;
 
         VerticalLayout {
             padding: 18px;
@@ -92,7 +105,8 @@ export component NadeshikoDrawer inherits Rectangle {
                 vertical-stretch: 1;
                 for row[idx] in root.rows: Rectangle {
                     height: 62px;
-                    background: idx == root.selected-index ? Theme.surface-3 : (rta.has-hover ? Theme.surface-2 : Theme.surface-1);
+                    background: rta.pressed ? Theme.surface-4 : idx == root.selected-index ? Theme.surface-3 : (rta.has-hover ? Theme.surface-2 : Theme.surface-1);
+                    animate background { duration: Theme.fast; easing: ease-out; }
                     border-width: 1px;
                     border-color: idx == root.selected-index ? Theme.primary : Theme.hairline;
                     border-radius: Theme.radius-sm;
@@ -142,10 +156,8 @@ export component NadeshikoDrawer inherits Rectangle {
                                 overflow: elide;
                             }
                         }
-                        PillButton {
-                            icon: (root.previewing && root.previewing-index == idx) ? Icons.stop : Icons.play;
-                            compact: true;
-                            ghost: true;
+                        PreviewButton {
+                            playing: (root.previewing && root.previewing-index == idx);
                             y: (parent.height - self.height) / 2;
                             disabled: !row.has-audio;
                             clicked => { root.selected-index = idx; root.preview-row(idx); }
@@ -194,12 +206,11 @@ export component SensePickerModal inherits Rectangle {
     background: Theme.canvas.with-alpha(0.76);
     TouchArea {}
 
-    Panel {
+    DialogPanel {
+        available-height: parent.height;
         x: Math.max(24px, (parent.width - 520px) / 2);
-        y: Math.max(24px, (parent.height - 380px) / 2);
         width: Math.min(520px, parent.width - 48px);
         height: Math.min(380px, parent.height - 48px);
-        elevated: true;
 
         VerticalLayout {
             padding: 18px;
@@ -220,7 +231,8 @@ export component SensePickerModal inherits Rectangle {
                 vertical-stretch: 1;
                 for sense[idx] in root.senses: Rectangle {
                     height: 46px;
-                    background: sta.has-hover ? Theme.surface-3 : Theme.surface-1;
+                    background: sta.pressed ? Theme.surface-4 : sta.has-hover ? Theme.surface-3 : Theme.surface-1;
+                    animate background { duration: Theme.fast; easing: ease-out; }
                     border-width: 1px;
                     border-color: sta.has-hover ? Theme.primary : Theme.hairline;
                     border-radius: Theme.radius-sm;
@@ -264,12 +276,11 @@ export component EditCardModal inherits Rectangle {
     background: Theme.canvas.with-alpha(0.76);
     TouchArea {}
 
-    Panel {
+    DialogPanel {
+        available-height: parent.height;
         x: Math.max(24px, (parent.width - 580px) / 2);
-        y: Math.max(24px, (parent.height - 480px) / 2);
         width: Math.min(580px, parent.width - 48px);
         height: Math.min(480px, parent.height - 48px);
-        elevated: true;
 
         VerticalLayout {
             padding: 18px;

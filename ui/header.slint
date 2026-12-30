@@ -9,9 +9,11 @@ component NavTab inherits Rectangle {
 
     height: 30px;
     border-radius: Theme.radius-pill;
-    background: active ? Theme.surface-2 : ta.has-hover ? Theme.surface-1 : transparent;
-    border-width: active ? 1px : 0px;
-    border-color: Theme.hairline-strong;
+    background: ta.pressed ? Theme.surface-4 : !active && ta.has-hover ? Theme.surface-2 : transparent;
+    animate background { duration: Theme.fast; }
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
 
     HorizontalLayout {
         padding-left: root.compact ? 9px : 14px;
@@ -22,7 +24,8 @@ component NavTab inherits Rectangle {
             text: root.label;
             color: root.active ? Theme.ink : ta.has-hover ? Theme.ink-muted : Theme.ink-subtle;
             font-size: 13px;
-            font-weight: root.active ? 600 : 500;
+            font-weight: 600;
+            animate color { duration: Theme.motion; }
             vertical-alignment: center;
         }
         if root.badge-count > 0: Rectangle {
@@ -100,7 +103,7 @@ export component AppHeader inherits Rectangle {
             }
         }
 
-        // Centered segmented nav rail
+        // The selection moves behind the tabs so their hit areas stay fixed.
         Rectangle {
             height: 36px;
             y: (parent.height - self.height) / 2;
@@ -110,20 +113,33 @@ export component AppHeader inherits Rectangle {
             border-color: Theme.hairline;
             horizontal-stretch: 0;
 
+            Rectangle {
+                x: root.active-view == 0 ? home.x : root.active-view == 1 ? mine.x
+                    : root.active-view == 2 ? explore.x : root.active-view == 3 ? queue.x : more.x;
+                width: root.active-view == 0 ? home.width : root.active-view == 1 ? mine.width
+                    : root.active-view == 2 ? explore.width : root.active-view == 3 ? queue.width : more.width;
+                y: 3px;
+                height: 30px;
+                border-radius: Theme.radius-pill;
+                background: Theme.surface-3;
+                border-color: Theme.hairline-strong;
+                border-width: 1px;
+                animate x, width { duration: Theme.motion; easing: ease-out; }
+            }
             HorizontalLayout {
                 padding: 3px;
                 spacing: 2px;
-                NavTab { label: "Home"; compact: root.is-narrow; active: root.active-view == 0; clicked => { root.nav-clicked(0); } }
-                NavTab { label: "Mine"; compact: root.is-narrow; active: root.active-view == 1; clicked => { root.nav-clicked(1); } }
-                NavTab { label: "Explore"; compact: root.is-narrow; active: root.active-view == 2; clicked => { root.nav-clicked(2); } }
-                NavTab {
+                home := NavTab { label: "Home"; compact: root.is-narrow; active: root.active-view == 0; clicked => { root.nav-clicked(0); } }
+                mine := NavTab { label: "Mine"; compact: root.is-narrow; active: root.active-view == 1; clicked => { root.nav-clicked(1); } }
+                explore := NavTab { label: "Explore"; compact: root.is-narrow; active: root.active-view == 2; clicked => { root.nav-clicked(2); } }
+                queue := NavTab {
                     label: "Queue";
                     compact: root.is-narrow;
                     active: root.active-view == 3;
                     badge-count: root.queue-count;
                     clicked => { root.nav-clicked(3); }
                 }
-                NavTab {
+                more := NavTab {
                     label: "More";
                     compact: root.is-narrow;
                     active: root.active-view >= 4;
@@ -156,7 +172,7 @@ export component AppHeader inherits Rectangle {
                         background: root.anki-connected ? Theme.success : Theme.ink-tertiary;
                     }
                     Text {
-                        text: root.anki-connected ? "Anki" : "Offline";
+                        text: root.anki-connected ? "Anki" : "Anki offline";
                         color: root.anki-connected ? Theme.ink-muted : Theme.ink-subtle;
                         font-size: 12px;
                         font-weight: 500;
