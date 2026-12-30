@@ -21,6 +21,7 @@ export component NadeshikoDrawer inherits Rectangle {
     in property <[OnlineRow]> rows;
     in-out property <int> selected-index: 0;
     in property <bool> previewing: false;
+    in property <int> previewing-index: -1;
     callback close();
     callback cycle-filter();
     callback load-more();
@@ -96,6 +97,11 @@ export component NadeshikoDrawer inherits Rectangle {
                     border-color: idx == root.selected-index ? Theme.primary : Theme.hairline;
                     border-radius: Theme.radius-sm;
 
+                    rta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.selected-index = idx; }
+                    }
+
                     HorizontalLayout {
                         padding-left: 12px;
                         padding-right: 12px;
@@ -137,17 +143,13 @@ export component NadeshikoDrawer inherits Rectangle {
                             }
                         }
                         PillButton {
-                            icon: Icons.play;
+                            icon: (root.previewing && root.previewing-index == idx) ? Icons.stop : Icons.play;
                             compact: true;
                             ghost: true;
                             y: (parent.height - self.height) / 2;
                             disabled: !row.has-audio;
                             clicked => { root.selected-index = idx; root.preview-row(idx); }
                         }
-                    }
-                    rta := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.selected-index = idx; }
                     }
                 }
             }

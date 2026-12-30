@@ -95,6 +95,7 @@ export component MainWindow inherits Window {
     in property <[OnlineRow]> nadeshiko-rows;
     in-out property <int> nadeshiko-selected: 0;
     in property <bool> nadeshiko-previewing: false;
+    in property <int> nadeshiko-preview-idx: -1;
 
     in-out property <bool> sense-modal-open: false;
     in property <[string]> sense-options;
@@ -122,10 +123,13 @@ export component MainWindow inherits Window {
     in property <string> exp-dict: "";
     in property <[string]> exp-unknowns;
     in property <int> exp-unknown-idx: 0;
+    in property <int> exp-playing: -1;
+    in property <int> queue-playing: -1;
     in property <string> exp-status: "";
 
     // Queue properties
     in property <bool> queue-has-entries: false;
+    in property <int> queue-active-index: 0;
     in property <[QueueEntryRow]> queue-entries;
     in property <string> queue-title: "";
     in property <string> queue-timestamp: "";
@@ -135,6 +139,10 @@ export component MainWindow inherits Window {
     in property <bool> queue-all-tokens: false;
     in property <string> queue-status: "";
     in property <string> queue-selected-word: "";
+    in property <string> queue-empty-kind: "";
+    in property <string> queue-empty-title: "";
+    in property <string> queue-empty-body: "";
+    in property <string> queue-words-hint: "";
 
     // Utility views
     in property <[BundleRow]> bundle-rows;
@@ -250,7 +258,7 @@ export component MainWindow inherits Window {
             if root.active-view != 1 || !root.mine-has-card || root.edit-modal-open || root.sense-modal-open || root.nadeshiko-open {
                 return reject;
             }
-            if ev.text == "M" { root.mine-commit(); return accept; }
+            if ev.text == "M" || (ev.text == "m" && ev.modifiers.shift) { root.mine-commit(); return accept; }
             if ev.text == " " { root.mine-skip(); return accept; }
             if ev.text == "k" || ev.text == "K" { root.mine-known(); return accept; }
             if ev.text == "i" || ev.text == "I" { root.mine-ignore(); return accept; }
@@ -414,6 +422,7 @@ export component MainWindow inherits Window {
                 active-dict: root.exp-dict;
                 active-unknowns: root.exp-unknowns;
                 active-unknown-idx: root.exp-unknown-idx;
+                playing-index: root.exp-playing;
                 status-text: root.exp-status;
                 open-media => { root.pick-explore(); }
                 filter-changed(f) => { root.exp-filter-changed(f); }
@@ -431,6 +440,7 @@ export component MainWindow inherits Window {
             if root.active-view == 3: QueueView {
                 vertical-stretch: 1;
                 has-entries: root.queue-has-entries;
+                active-index: root.queue-active-index;
                 entries: root.queue-entries;
                 active-title: root.queue-title;
                 active-timestamp: root.queue-timestamp;
@@ -438,8 +448,13 @@ export component MainWindow inherits Window {
                 lines: root.queue-lines;
                 words: root.queue-words;
                 show-all-tokens: root.queue-all-tokens;
+                playing-index: root.queue-playing;
                 status-text: root.queue-status;
                 selected-word: root.queue-selected-word;
+                empty-kind: root.queue-empty-kind;
+                empty-title: root.queue-empty-title;
+                empty-body: root.queue-empty-body;
+                words-hint: root.queue-words-hint;
                 refresh => { root.queue-refresh(); }
                 select-entry(i) => { root.queue-select-entry(i); }
                 remove-entry(i) => { root.queue-remove-entry(i); }
@@ -536,6 +551,7 @@ export component MainWindow inherits Window {
             rows: root.nadeshiko-rows;
             selected-index <=> root.nadeshiko-selected;
             previewing: root.nadeshiko-previewing;
+            previewing-index: root.nadeshiko-preview-idx;
             close => { root.nadeshiko-close(); }
             cycle-filter => { root.nadeshiko-cycle-filter(); }
             load-more => { root.nadeshiko-load-more(); }

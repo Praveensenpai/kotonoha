@@ -25,6 +25,11 @@ pub fn open_drawer(ui: &MainWindow, state: &SharedState) {
             ..Default::default()
         };
     }
+    super::audio::stop(ui, state);
+    ui.set_nadeshiko_selected(0);
+    ui.set_nadeshiko_has_more(false);
+    ui.set_nadeshiko_stale(false);
+    ui.set_nadeshiko_filter("Recommended".into());
     ui.set_nadeshiko_word(word.into());
     ui.set_nadeshiko_open(true);
     ui.set_nadeshiko_rows(ModelRc::new(VecModel::from(Vec::<OnlineRow>::new())));
@@ -33,14 +38,13 @@ pub fn open_drawer(ui: &MainWindow, state: &SharedState) {
 }
 
 pub fn close_drawer(ui: &MainWindow, state: &SharedState) {
-    if let Ok(mut g) = state.lock() {
-        g.audio.stop();
-    }
-    ui.set_nadeshiko_previewing(false);
+    super::audio::stop(ui, state);
     ui.set_nadeshiko_open(false);
 }
 
 pub fn cycle_filter(ui: &MainWindow, state: &SharedState) {
+    super::audio::stop(ui, state);
+    ui.set_nadeshiko_error("".into());
     let rows = {
         let Ok(mut g) = state.lock() else {
             return;
@@ -69,6 +73,39 @@ pub fn load_more(ui: &MainWindow, state: &SharedState) {
 }
 
 pub fn preview_row(ui: &MainWindow, state: &SharedState, idx: i32) {
+    let Some((cfg, http, ex)) = state.lock().ok().and_then(|g| {
+        let all_idx = *g
+            .nadeshiko
+            .visible_indices
+            .get(usize::try_from(idx).ok()?)?;
+        let ex = g.nadeshiko.all_results.get(all_idx)?.clone();
+        Some((g.cfg.clone(), Arc::clone(&g.http), ex))
+    }) else {
+        return;
+    };
+    ui.set_nadeshiko_error("".into());
+    super::audio::toggle(ui, state, super::audio::Source::Online(idx), async move {
+        let url = ex.audio_url.ok_or("This example has no audio.")?;
+        let dst = cfg
+            .media_dir
+            .join(format!("{}.opus", ex.identity.media_stem()));
+        let cached = dst.clone();
+        let valid = tokio::task::spawn_blocking(move || {
+            crate::media::cache::ogg_opus_duration_ms(&cached).is_some()
+        })
+        .await
+        .unwrap_or(false);
+        if !valid {
+            let timeout = std::time::Duration::from_secs(cfg.nadeshiko.effective_timeout_secs());
+            fetch_and_normalize_audio(&http, &url, &dst, timeout)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(super::audio::Clip::File(dst))
+    });
+}
+
+pub fn select_row(ui: &MainWindow, state: &SharedState, idx: i32, mine_now: bool) {
     if idx < 0 {
         return;
     }
@@ -79,50 +116,7 @@ pub fn preview_row(ui: &MainWindow, state: &SharedState, idx: i32) {
     }) else {
         return;
     };
-    let Some(url) = ex.audio_url else {
-        return;
-    };
-    let weak = ui.as_weak();
-    let st = Arc::clone(state);
-    let dst = cfg
-        .media_dir
-        .join(format!("{}.opus", ex.identity.media_stem()));
-    rt.spawn(async move {
-        let timeout = std::time::Duration::from_secs(cfg.nadeshiko.effective_timeout_secs());
-        let ok = dst.exists()
-            || fetch_and_normalize_audio(&http, &url, &dst, timeout)
-                .await
-                .is_ok();
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(win) = weak.upgrade() else {
-                return;
-            };
-            if ok {
-                if let Ok(mut g) = st.lock() {
-                    let playing = g.audio.play_file(&dst);
-                    win.set_nadeshiko_previewing(playing);
-                }
-            } else {
-                win.set_nadeshiko_error("Audio preview download failed.".into());
-            }
-        });
-    });
-}
-
-pub fn select_row(ui: &MainWindow, state: &SharedState, idx: i32, mine_now: bool) {
-    if idx < 0 {
-        return;
-    }
-    let Some((rt, cfg, http, ex)) = state.lock().ok().and_then(|mut g| {
-        let all_idx = *g.nadeshiko.visible_indices.get(idx as usize)?;
-        let ex = g.nadeshiko.all_results.get(all_idx)?.clone();
-        g.audio.stop();
-        Some((g.runtime.clone(), g.cfg.clone(), Arc::clone(&g.http), ex))
-    }) else {
-        return;
-    };
-    ui.set_nadeshiko_open(false);
-    ui.set_nadeshiko_previewing(false);
+    close_drawer(ui, state);
     let weak = ui.as_weak();
     let st = Arc::clone(state);
     rt.spawn(async move {
@@ -156,17 +150,10 @@ type SearchOutcome = (
     bool,
     bool,
     Option<String>,
-    HashSet<String>,
-    HashSet<String>,
 );
 
-fn apply_search_page(
-    win: &MainWindow,
-    st: &SharedState,
-    tok: Option<&crate::nlp::JapaneseTokenizer>,
-    res: Result<SearchOutcome, String>,
-) {
-    let (examples, stale, has_more, next_cursor, known, ignored) = match res {
+fn apply_search_page(win: &MainWindow, st: &SharedState, res: Result<SearchOutcome, String>) {
+    let (ranked, stale, has_more, next_cursor) = match res {
         Ok(tuple) => tuple,
         Err(err) => {
             win.set_nadeshiko_error(err.into());
@@ -176,19 +163,6 @@ fn apply_search_page(
     let rows = {
         let Ok(mut g) = st.lock() else {
             return;
-        };
-        let ranked = match tok {
-            Some(tokenizer) => analyze_and_rank_examples(
-                examples,
-                &g.nadeshiko.target_word,
-                &RankContext {
-                    tokenizer,
-                    known_words: &known,
-                    ignored_words: &ignored,
-                    prefer_i1: g.cfg.nadeshiko.prefer_i1,
-                },
-            ),
-            None => examples,
         };
         let existing: HashSet<_> = g
             .nadeshiko
@@ -206,21 +180,23 @@ fn apply_search_page(
         g.nadeshiko.next_cursor = next_cursor;
         win.set_nadeshiko_stale(g.nadeshiko.stale_cache);
         win.set_nadeshiko_has_more(has_more);
+        let rows = refilter_locked(&mut g.nadeshiko);
         win.set_nadeshiko_filter(g.nadeshiko.filter.label().into());
-        refilter_locked(&mut g.nadeshiko)
+        rows
     };
     win.set_nadeshiko_error(String::new().into());
     win.set_nadeshiko_rows(ModelRc::new(VecModel::from(rows)));
 }
 
 fn fetch_page(ui: &MainWindow, state: &SharedState, cursor: Option<String>) {
-    let Some((rt, cfg, http, word, tok)) = state.lock().ok().map(|g| {
+    let Some((rt, cfg, http, word, tok, request)) = state.lock().ok().map(|g| {
         (
             g.runtime.clone(),
             g.cfg.clone(),
             Arc::clone(&g.http),
             g.nadeshiko.target_word.clone(),
             g.tokenizer.clone(),
+            Arc::clone(&g.nadeshiko.request),
         )
     }) else {
         return;
@@ -229,11 +205,18 @@ fn fetch_page(ui: &MainWindow, state: &SharedState, cursor: Option<String>) {
     let st = Arc::clone(state);
     ui.set_nadeshiko_loading(true);
     rt.spawn(async move {
-        let res = run_search(&cfg, &http, &word, cursor).await;
+        let res = run_search(&cfg, &http, word, (cursor, tok)).await;
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(win) = weak.upgrade() {
+                if !win.get_nadeshiko_open()
+                    || !st
+                        .lock()
+                        .is_ok_and(|g| Arc::ptr_eq(&request, &g.nadeshiko.request))
+                {
+                    return;
+                }
                 win.set_nadeshiko_loading(false);
-                apply_search_page(&win, &st, tok.as_deref(), res);
+                apply_search_page(&win, &st, res);
             }
         });
     });
@@ -242,19 +225,9 @@ fn fetch_page(ui: &MainWindow, state: &SharedState, cursor: Option<String>) {
 async fn run_search(
     cfg: &crate::config::AppConfig,
     http: &Arc<reqwest::Client>,
-    word: &str,
-    cursor: Option<String>,
-) -> Result<
-    (
-        Vec<crate::domain::SentenceExample>,
-        bool,
-        bool,
-        Option<String>,
-        HashSet<String>,
-        HashSet<String>,
-    ),
-    String,
-> {
+    word: String,
+    (cursor, tok): (Option<String>, Option<Arc<crate::nlp::JapaneseTokenizer>>),
+) -> Result<SearchOutcome, String> {
     let db = Database::open(&cfg.db_path)
         .await
         .map_err(|e| e.to_string())?;
@@ -273,13 +246,29 @@ async fn run_search(
         .map_err(|e| e.to_string())?;
     let _ = page.estimated_total;
     let _ = db.close().await;
+    let prefer_i1 = cfg.nadeshiko.prefer_i1;
+    let examples = match tok {
+        Some(tokenizer) => tokio::task::spawn_blocking(move || {
+            analyze_and_rank_examples(
+                page.examples,
+                &word,
+                &RankContext {
+                    tokenizer: &tokenizer,
+                    known_words: &known,
+                    ignored_words: &ignored,
+                    prefer_i1,
+                },
+            )
+        })
+        .await
+        .map_err(|err| err.to_string())?,
+        None => page.examples,
+    };
     Ok((
-        page.examples,
+        examples,
         page.from_stale_cache,
         page.has_more,
         page.next_cursor,
-        known,
-        ignored,
     ))
 }
 
@@ -290,7 +279,10 @@ fn refilter_locked(st: &mut crate::gui::state::NadeshikoState) -> Vec<OnlineRow>
         .enumerate()
         .filter_map(|(i, ex)| st.filter.matches(ex).then_some(i))
         .collect();
-    if st.visible_indices.is_empty() && !st.all_results.is_empty() {
+    if st.filter == crate::providers::nadeshiko::rank::OnlineFilter::Recommended
+        && st.visible_indices.is_empty()
+        && !st.all_results.is_empty()
+    {
         st.filter = crate::providers::nadeshiko::rank::OnlineFilter::All;
         st.visible_indices = (0..st.all_results.len()).collect();
     }

@@ -1,3 +1,4 @@
+mod audio;
 pub mod bindings;
 pub mod bindings_manage;
 pub mod explore_ctrl;

@@ -20,6 +20,7 @@ pub fn start_explore(ui: &MainWindow, state: &SharedState, paths: Vec<PathBuf>) 
         return;
     }
     ui.set_active_view(VIEW_EXPLORE);
+    ui.set_exp_search("".into());
     ui.set_exp_loading(true);
     ui.set_exp_has_data(false);
     ui.set_exp_status("Loading subtitles and tokenizer...".into());
@@ -109,38 +110,35 @@ async fn prepare_explore(
     ))
 }
 
-pub fn set_filter(ui: &MainWindow, state: &SharedState, tier: i32) {
-    if let Ok(mut g) = state.lock() {
-        if let Some(exp) = g.explore.as_mut() {
-            exp.filter = tier;
-            exp.selected_row = 0;
-            exp.visible_indices = filter_lines(&exp.sentences, exp.filter, &exp.search);
-        }
-    }
+fn refilter(ui: &MainWindow, state: &SharedState, change: impl FnOnce(&mut ExploreState)) {
+    super::audio::stop(ui, state);
+    let Ok(mut g) = state.lock() else {
+        return;
+    };
+    let Some(exp) = g.explore.as_mut() else {
+        return;
+    };
+    change(exp);
+    exp.selected_row = 0;
+    exp.visible_indices = filter_lines(&exp.sentences, exp.filter, &exp.search);
+    drop(g);
     sync_ui(ui, state);
+    lookup_active_word(ui, state);
+}
+
+pub fn set_filter(ui: &MainWindow, state: &SharedState, tier: i32) {
+    refilter(ui, state, |exp| exp.filter = tier);
 }
 
 pub fn toggle_sort(ui: &MainWindow, state: &SharedState) {
-    if let Ok(mut g) = state.lock() {
-        if let Some(exp) = g.explore.as_mut() {
-            exp.sort_timeline = !exp.sort_timeline;
-            sort_lines(&mut exp.sentences, exp.sort_timeline);
-            exp.selected_row = 0;
-            exp.visible_indices = filter_lines(&exp.sentences, exp.filter, &exp.search);
-        }
-    }
-    sync_ui(ui, state);
+    refilter(ui, state, |exp| {
+        exp.sort_timeline = !exp.sort_timeline;
+        sort_lines(&mut exp.sentences, exp.sort_timeline);
+    });
 }
 
 pub fn set_search(ui: &MainWindow, state: &SharedState, query: String) {
-    if let Ok(mut g) = state.lock() {
-        if let Some(exp) = g.explore.as_mut() {
-            exp.search = query;
-            exp.selected_row = 0;
-            exp.visible_indices = filter_lines(&exp.sentences, exp.filter, &exp.search);
-        }
-    }
-    sync_ui(ui, state);
+    refilter(ui, state, |exp| exp.search = query);
 }
 
 pub fn select_row(ui: &MainWindow, state: &SharedState, idx: i32) {
@@ -217,12 +215,13 @@ fn build_queued_cand(
     let tokens = tokenizer.tokenize_cue(&line.sentence).unwrap_or_default();
     let (before, after) = context::extract_dialogue_context(
         &exp.all_subs,
-        line.sentence.index.saturating_sub(1),
+        line.uid,
         context::DEFAULT_MAX_CONTEXT_LINES,
         context::DEFAULT_MAX_CONTEXT_LINES,
         context::DEFAULT_MAX_DIALOGUE_GAP_MS,
     );
-    let title = exp
+    let title = line
+        .sentence
         .video_path
         .as_deref()
         .map(crate::media::extract_clean_show_context);
@@ -238,14 +237,9 @@ fn build_queued_cand(
     })
 }
 
-pub fn preview_audio(state: &SharedState, idx: i32) {
-    if idx < 0 {
-        return;
-    }
-    let Ok(mut g) = state.lock() else {
-        return;
-    };
-    let seg = g.explore.as_ref().and_then(|exp| {
+pub fn preview_audio(ui: &MainWindow, state: &SharedState, idx: i32) {
+    let seg = state.lock().ok().and_then(|g| {
+        let exp = g.explore.as_ref()?;
         let &line_idx = exp.visible_indices.get(idx as usize)?;
         let line = exp.sentences.get(line_idx)?;
         let vid = line
@@ -255,9 +249,7 @@ pub fn preview_audio(state: &SharedState, idx: i32) {
             .or_else(|| exp.video_path.clone())?;
         Some((vid, line.sentence.start_ms, line.sentence.end_ms))
     });
-    if let Some((vid, s, e)) = seg {
-        g.audio.play_segment(&vid, s, e);
-    }
+    super::audio::cue(ui, state, super::audio::Source::Explore(idx), seg);
 }
 
 pub fn mark_word(ui: &MainWindow, state: &SharedState, ignore: bool) {
@@ -314,6 +306,9 @@ fn apply_word_mark(st: &SharedState, word: &str, ignore: bool) {
         line.refresh_unknowns(&exp.known, &exp.ignored);
     }
     exp.visible_indices = filter_lines(&exp.sentences, exp.filter, &exp.search);
+    exp.selected_row = exp
+        .selected_row
+        .min(exp.visible_indices.len().saturating_sub(1));
 }
 
 pub fn mine_selected(ui: &MainWindow, state: &SharedState) {
@@ -326,6 +321,7 @@ pub fn mine_selected(ui: &MainWindow, state: &SharedState) {
                 .map(|e| e.queued_cards.drain().map(|(_, c)| c).collect())
         })
         .unwrap_or_default();
+    sync_ui(ui, state);
     start_single_word_session(ui, state, candidates);
 }
 
@@ -344,32 +340,32 @@ fn lookup_active_word(ui: &MainWindow, state: &SharedState) {
     let Some(word) = active_word(state) else {
         return;
     };
-    let cached = state
-        .lock()
-        .ok()
-        .and_then(|g| g.explore.as_ref()?.dict_cache.get(&word).cloned());
-    if let Some(def) = cached {
-        ui.set_exp_dict(def.into());
-        return;
-    }
     let weak = ui.as_weak();
     let st = Arc::clone(state);
     let (rt, cfg) = {
         let Ok(g) = state.lock() else {
             return;
         };
+        if g.explore
+            .as_ref()
+            .is_some_and(|exp| exp.dict_cache.contains_key(&word))
+        {
+            return;
+        }
         (g.runtime.clone(), g.cfg.clone())
     };
     rt.spawn(async move {
         let def = fetch_def(&cfg, &word).await;
         if let Ok(mut g) = st.lock() {
             if let Some(exp) = g.explore.as_mut() {
-                exp.dict_cache.insert(word, def.clone());
+                exp.dict_cache.insert(word.clone(), def.clone());
             }
         }
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(win) = weak.upgrade() {
-                win.set_exp_dict(def.into());
+                if win.get_exp_word() == word {
+                    win.set_exp_dict(def.into());
+                }
             }
         });
     });

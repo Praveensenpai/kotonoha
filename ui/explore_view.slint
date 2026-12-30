@@ -27,6 +27,7 @@ export component ExploreView inherits Rectangle {
     in property <string> active-dict: "";
     in property <[string]> active-unknowns;
     in property <int> active-unknown-idx: 0;
+    in property <int> playing-index: -1;
     in property <string> status-text: "";
     in property <bool> is-narrow: false;
 
@@ -127,6 +128,11 @@ export component ExploreView inherits Rectangle {
                             border-color: Theme.primary;
                             border-radius: Theme.radius-sm;
 
+                            eta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.row-clicked(idx); }
+                            }
+
                             HorizontalLayout {
                                 padding-left: 10px;
                                 padding-right: 8px;
@@ -171,7 +177,7 @@ export component ExploreView inherits Rectangle {
                                     y: (parent.height - self.height) / 2;
                                 }
                                 if !root.is-narrow: PillButton {
-                                    icon: Icons.play;
+                                    icon: root.playing-index == idx ? Icons.stop : Icons.play;
                                     compact: true;
                                     ghost: true;
                                     y: (parent.height - self.height) / 2;
@@ -179,14 +185,11 @@ export component ExploreView inherits Rectangle {
                                 }
                                 PillButton {
                                     label: row.queued ? "Remove" : "+";
+                                    disabled: row.tier-rank == 0;
                                     compact: true;
                                     y: (parent.height - self.height) / 2;
                                     clicked => { root.toggle-row-mine(idx); }
                                 }
-                            }
-                            eta := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.row-clicked(idx); }
                             }
                         }
                     }
@@ -233,7 +236,7 @@ export component ExploreView inherits Rectangle {
                     Rectangle { height: 1px; background: Theme.hairline; }
 
                     Text {
-                        text: root.active-word != "" ? root.active-word + "  " + root.active-reading : "No unknown words";
+                        text: root.active-word != "" ? root.active-word + "  " + root.active-reading : root.rows.length == 0 ? "No matching lines" : "No unknown words";
                         color: Theme.ink;
                         font-family: Theme.font-jp;
                         font-size: 18px;
@@ -269,8 +272,9 @@ export component ExploreView inherits Rectangle {
                         }
                         PillButton {
                             horizontal-stretch: 1;
-                            label: "Preview";
-                            icon: Icons.play;
+                            disabled: root.rows.length == 0;
+                            label: root.playing-index == root.selected-row ? "Stop" : "Preview";
+                            icon: root.playing-index == root.selected-row ? Icons.stop : Icons.play;
                             clicked => { root.preview-audio(root.selected-row); }
                         }
                     }

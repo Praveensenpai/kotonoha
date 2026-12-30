@@ -1,9 +1,9 @@
-use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use slint::ComponentHandle;
 
+use super::state::QueueState;
 use crate::commands;
 use crate::db::Database;
 use crate::gui::mining_media::start_single_word_session;
@@ -12,7 +12,7 @@ use crate::gui::state::{SharedState, VIEW_QUEUE};
 use crate::miner::{context, BuildCandidateParams, MiningEngine};
 use crate::nlp::JapaneseTokenizer;
 use crate::queue::{self, QueueEntry};
-use crate::srt::{self, SubtitleSentence};
+use crate::srt;
 use crate::ui_types::MainWindow;
 
 #[derive(Debug, Clone)]
@@ -34,37 +34,33 @@ pub struct GuiQueueLine {
     pub words: Vec<GuiQueueWord>,
 }
 
-async fn load_queue_payload(
-    cfg: &crate::config::AppConfig,
-) -> (
-    Vec<QueueEntry>,
-    HashMap<PathBuf, Vec<SubtitleSentence>>,
-    Option<Arc<JapaneseTokenizer>>,
-    HashSet<String>,
-    HashSet<String>,
-) {
-    let entries = queue::read_queue(&queue::queue_file_path()).unwrap_or_default();
-    let mut subs_map = HashMap::new();
-    for entry in &entries {
-        if subs_map.contains_key(&entry.video_path) {
+fn read_subtitles(q: &mut QueueState) -> anyhow::Result<()> {
+    q.entries = queue::read_queue(&queue::queue_file_path())?;
+    q.subs_by_video.clear();
+    q.issues.clear();
+    for entry in &q.entries {
+        let video = &entry.video_path;
+        if q.subs_by_video.contains_key(video) || q.issues.contains_key(video) {
             continue;
         }
-        if let Some(sub_p) = commands::find_paired_subtitle_for_video(&entry.video_path) {
-            if let Ok(parsed) = srt::parse_subtitle(&sub_p) {
-                subs_map.insert(entry.video_path.clone(), parsed);
+        if !video.is_file() {
+            q.issues.insert(video.clone(), "Video missing");
+            continue;
+        }
+        let Some(sub) = commands::find_paired_subtitle_for_video(video) else {
+            q.issues.insert(video.clone(), "No subs");
+            continue;
+        };
+        match srt::parse_subtitle(&sub) {
+            Ok(lines) if !lines.is_empty() => {
+                q.subs_by_video.insert(video.clone(), Arc::new(lines));
+            }
+            _ => {
+                q.issues.insert(video.clone(), "Unreadable subs");
             }
         }
     }
-    let tok = if entries.is_empty() {
-        None
-    } else {
-        tokio::task::spawn_blocking(|| JapaneseTokenizer::new().ok().map(Arc::new))
-            .await
-            .ok()
-            .flatten()
-    };
-    let (known, ignored) = fetch_word_sets(cfg).await;
-    (entries, subs_map, tok, known, ignored)
+    Ok(())
 }
 
 async fn fetch_word_sets(cfg: &crate::config::AppConfig) -> (HashSet<String>, HashSet<String>) {
@@ -78,84 +74,93 @@ async fn fetch_word_sets(cfg: &crate::config::AppConfig) -> (HashSet<String>, Ha
 }
 
 pub fn refresh_queue(ui: &MainWindow, state: &SharedState) {
-    let weak = ui.as_weak();
-    let st = Arc::clone(state);
-    let (rt, cfg) = {
-        let Ok(g) = state.lock() else {
-            return;
-        };
-        (g.runtime.clone(), g.cfg.clone())
-    };
-    ui.set_queue_status("Loading MPV queue...".into());
-    rt.spawn(async move {
-        let (entries, subs_map, tok, known, ignored) = load_queue_payload(&cfg).await;
-        if let Ok(mut g) = st.lock() {
-            if let Some(t) = tok {
-                g.tokenizer = Some(t);
-            }
-            g.queue.entries = entries;
-            g.queue.subs_by_video = subs_map;
-            g.queue.entry_idx = g
-                .queue
-                .entry_idx
-                .min(g.queue.entries.len().saturating_sub(1));
-            let active_tok = g.tokenizer.clone();
-            rebuild_lines_locked(&mut g.queue, active_tok.as_deref(), &known, &ignored);
-        }
-        let _ = slint::invoke_from_event_loop(move || {
-            if let Some(win) = weak.upgrade() {
-                win.set_queue_status(String::new().into());
-                sync_ui(&win, &st);
-            }
-        });
-    });
+    load_window(ui, state, true, |_| {});
 }
 
 pub fn select_entry(ui: &MainWindow, state: &SharedState, idx: i32) {
-    if idx >= 0 {
-        reload_current_window(ui, state, Some(idx as usize), None);
+    if let Ok(index) = usize::try_from(idx) {
+        load_window(ui, state, false, |q| q.entry_idx = index);
     }
 }
 
 pub fn window_changed(ui: &MainWindow, state: &SharedState, secs: f32) {
     let ms = (secs.round() as u64).clamp(5, 60) * 1000;
-    reload_current_window(ui, state, None, Some(ms));
+    load_window(ui, state, false, |q| q.window_ms = ms);
 }
 
-fn reload_current_window(
+fn load_window(
     ui: &MainWindow,
     state: &SharedState,
-    entry_idx: Option<usize>,
-    window_ms: Option<u64>,
+    refresh: bool,
+    update: impl FnOnce(&mut QueueState),
 ) {
-    let weak = ui.as_weak();
-    let st = Arc::clone(state);
-    let (rt, cfg) = {
-        let Ok(g) = state.lock() else {
+    super::audio::stop(ui, state);
+    let (rt, cfg, mut q, tok) = {
+        let Ok(mut g) = state.lock() else {
             return;
         };
-        (g.runtime.clone(), g.cfg.clone())
+        update(&mut g.queue);
+        g.queue.request = Arc::new(());
+        g.queue.lines.clear();
+        (
+            g.runtime.clone(),
+            g.cfg.clone(),
+            g.queue.clone(),
+            g.tokenizer.clone(),
+        )
     };
+    let weak = ui.as_weak();
+    let st = Arc::clone(state);
+    let request = Arc::clone(&q.request);
+    ui.set_queue_status("Loading subtitles...".into());
     rt.spawn(async move {
         let (known, ignored) = fetch_word_sets(&cfg).await;
-        if let Ok(mut g) = st.lock() {
-            if let Some(ei) = entry_idx {
-                g.queue.entry_idx = ei.min(g.queue.entries.len().saturating_sub(1));
-                g.queue.line_idx = 0;
-                g.queue.word_idx = 0;
+        let result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+            if refresh {
+                read_subtitles(&mut q)?;
             }
-            if let Some(w) = window_ms {
-                g.queue.window_ms = w;
-            }
-            let tok = g.tokenizer.clone();
-            rebuild_lines_locked(&mut g.queue, tok.as_deref(), &known, &ignored);
-        }
-        let _ = slint::invoke_from_event_loop(move || {
-            if let Some(win) = weak.upgrade() {
-                sync_ui(&win, &st);
-            }
-        });
+            let tok = tok.or_else(|| {
+                if q.subs_by_video.is_empty() {
+                    return None;
+                }
+                JapaneseTokenizer::new().ok().map(Arc::new)
+            });
+            q.entry_idx = q.entry_idx.min(q.entries.len().saturating_sub(1));
+            rebuild_lines_locked(&mut q, tok.as_deref(), &known, &ignored);
+            Ok((q, tok))
+        })
+        .await
+        .map_err(anyhow::Error::from)
+        .and_then(|r| r);
+        let _ = weak.upgrade_in_event_loop(move |win| apply_window(&win, &st, request, result));
     });
+}
+
+fn apply_window(
+    win: &MainWindow,
+    st: &SharedState,
+    request: Arc<()>,
+    result: anyhow::Result<(QueueState, Option<Arc<JapaneseTokenizer>>)>,
+) {
+    let Ok(mut g) = st.lock() else {
+        return;
+    };
+    if !Arc::ptr_eq(&request, &g.queue.request) {
+        return;
+    }
+    match result {
+        Ok((mut q, tok)) => {
+            q.show_all_tokens = g.queue.show_all_tokens;
+            g.queue = q;
+            if tok.is_some() {
+                g.tokenizer = tok;
+            }
+            win.set_queue_status("".into());
+        }
+        Err(e) => win.set_queue_status(format!("Could not load queue. {e}").into()),
+    }
+    drop(g);
+    sync_ui(win, st);
 }
 
 pub fn remove_entry(ui: &MainWindow, state: &SharedState, idx: i32) {
@@ -170,8 +175,16 @@ pub fn remove_entry(ui: &MainWindow, state: &SharedState, idx: i32) {
         if i >= g.queue.entries.len() {
             return;
         }
-        g.queue.entries.remove(i);
-        persist_queue_file(&g.queue.entries);
+        let mut remaining = g.queue.entries.clone();
+        remaining.remove(i);
+        if let Err(e) = persist_queue_file(&remaining) {
+            ui.set_queue_status(format!("Could not remove moment. {e}").into());
+            return;
+        }
+        g.queue.entries = remaining;
+        if i < g.queue.entry_idx {
+            g.queue.entry_idx -= 1;
+        }
         g.queue.entry_idx = g
             .queue
             .entry_idx
@@ -179,11 +192,11 @@ pub fn remove_entry(ui: &MainWindow, state: &SharedState, idx: i32) {
         true
     };
     if removed {
-        reload_current_window(ui, state, None, None);
+        load_window(ui, state, false, |_| {});
     }
 }
 
-fn persist_queue_file(entries: &[QueueEntry]) {
+fn persist_queue_file(entries: &[QueueEntry]) -> anyhow::Result<()> {
     let mut out = String::new();
     for item in entries {
         if let Ok(line) = serde_json::to_string(item) {
@@ -191,7 +204,11 @@ fn persist_queue_file(entries: &[QueueEntry]) {
             out.push('\n');
         }
     }
-    let _ = std::fs::write(queue::queue_file_path(), out);
+    let path = queue::queue_file_path();
+    let tmp = tempfile::NamedTempFile::new_in(crate::config::default_data_dir())?;
+    std::fs::write(tmp.path(), out)?;
+    tmp.persist(path)?;
+    Ok(())
 }
 
 pub fn select_line(ui: &MainWindow, state: &SharedState, idx: i32) {
@@ -223,20 +240,13 @@ pub fn toggle_all_tokens(ui: &MainWindow, state: &SharedState) {
     sync_ui(ui, state);
 }
 
-pub fn preview_line(state: &SharedState, idx: i32) {
-    if idx < 0 {
-        return;
-    }
-    let Ok(mut g) = state.lock() else {
-        return;
-    };
-    let seg = g.queue.entries.get(g.queue.entry_idx).and_then(|entry| {
+pub fn preview_line(ui: &MainWindow, state: &SharedState, idx: i32) {
+    let seg = state.lock().ok().and_then(|g| {
+        let entry = g.queue.entries.get(g.queue.entry_idx)?;
         let line = g.queue.lines.get(idx as usize)?;
         Some((entry.video_path.clone(), line.start_ms, line.end_ms))
     });
-    if let Some((vid, s, e)) = seg {
-        g.audio.play_segment(&vid, s, e);
-    }
+    super::audio::cue(ui, state, super::audio::Source::Queue(idx), seg);
 }
 
 pub fn mine_selected_word(ui: &MainWindow, state: &SharedState) {

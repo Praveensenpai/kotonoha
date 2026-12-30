@@ -76,6 +76,11 @@ fn apply_active_line(ui: &MainWindow, exp: &crate::gui::state::ExploreState) {
         .get(exp.selected_row)
         .and_then(|&i| exp.sentences.get(i))
     else {
+        ui.set_exp_word("".into());
+        ui.set_exp_sentence("".into());
+        ui.set_exp_reading("".into());
+        ui.set_exp_unknowns(ModelRc::default());
+        ui.set_exp_dict("Try another search or difficulty.".into());
         return;
     };
     ui.set_exp_sentence(line.sentence.text.clone().into());
@@ -94,7 +99,11 @@ fn apply_active_line(ui: &MainWindow, exp: &crate::gui::state::ExploreState) {
     };
     ui.set_exp_word(u.dictionary_form.clone().into());
     ui.set_exp_reading(u.reading.clone().into());
-    if let Some(def) = exp.dict_cache.get(&u.dictionary_form) {
-        ui.set_exp_dict(def.clone().into());
-    }
+    ui.set_exp_dict(
+        exp.dict_cache
+            .get(&u.dictionary_form)
+            .map(String::as_str)
+            .unwrap_or("Loading definition...")
+            .into(),
+    );
 }

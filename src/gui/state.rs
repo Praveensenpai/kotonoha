@@ -1,14 +1,13 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Child;
 use std::sync::{Arc, Mutex};
 
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
+use super::audio::AudioPlayer;
 use crate::config::AppConfig;
 use crate::dict::pitch::split_morae;
 use crate::domain::{ExampleIdentity, SentenceExample};
-use crate::media::MediaExtractor;
 use crate::nlp::JapaneseTokenizer;
 use crate::providers::nadeshiko::rank::OnlineFilter;
 use crate::queue::QueueEntry;
@@ -41,54 +40,9 @@ pub enum LaunchMode {
     Settings,
 }
 
-/// Manages at most one active external audio preview subprocess.
-#[derive(Default)]
-pub struct AudioPlayer {
-    child: Option<Child>,
-}
-
-impl AudioPlayer {
-    pub fn stop(&mut self) {
-        if let Some(mut c) = self.child.take() {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-    }
-
-    pub fn is_playing(&mut self) -> bool {
-        let Some(ref mut child) = self.child else {
-            return false;
-        };
-        match child.try_wait() {
-            Ok(None) => true,
-            _ => {
-                self.child = None;
-                false
-            }
-        }
-    }
-
-    pub fn play_file(&mut self, path: &Path) -> bool {
-        self.stop();
-        self.child = MediaExtractor::play_preview_audio(path);
-        self.child.is_some()
-    }
-
-    pub fn play_segment(&mut self, video: &Path, start_ms: u64, end_ms: u64) -> bool {
-        self.stop();
-        self.child = MediaExtractor::play_subtitle_segment(video, start_ms, end_ms);
-        self.child.is_some()
-    }
-}
-
-impl Drop for AudioPlayer {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
 /// Cached online search state while the Nadeshiko drawer is open.
 pub struct NadeshikoState {
+    pub request: Arc<()>,
     pub target_word: String,
     pub all_results: Vec<SentenceExample>,
     pub visible_indices: Vec<usize>,
@@ -101,6 +55,7 @@ pub struct NadeshikoState {
 impl Default for NadeshikoState {
     fn default() -> Self {
         Self {
+            request: Arc::new(()),
             target_word: String::new(),
             all_results: Vec::new(),
             visible_indices: Vec::new(),
@@ -129,9 +84,12 @@ pub struct ExploreState {
 }
 
 /// Cached MPV queue browser state.
+#[derive(Clone)]
 pub struct QueueState {
+    pub request: Arc<()>,
+    pub issues: HashMap<PathBuf, &'static str>,
     pub entries: Vec<QueueEntry>,
-    pub subs_by_video: HashMap<PathBuf, Vec<SubtitleSentence>>,
+    pub subs_by_video: HashMap<PathBuf, Arc<Vec<SubtitleSentence>>>,
     pub entry_idx: usize,
     pub window_ms: u64,
     pub line_idx: usize,
@@ -144,6 +102,8 @@ pub struct QueueState {
 impl Default for QueueState {
     fn default() -> Self {
         Self {
+            request: Arc::new(()),
+            issues: HashMap::new(),
             entries: Vec::new(),
             subs_by_video: HashMap::new(),
             entry_idx: 0,
@@ -218,6 +178,7 @@ impl GuiState {
         self.active_senses.clear();
         self.grammar_cache_text.clear();
         self.explore = None;
+        self.queue.request = Arc::new(());
         self.queue.subs_by_video.clear();
         self.queue.lines.clear();
         self.tokenizer = None;

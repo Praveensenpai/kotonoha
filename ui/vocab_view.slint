@@ -63,6 +63,7 @@ export component VocabView inherits Rectangle {
                     height: 42px;
                     background: vta.has-hover ? Theme.surface-2 : transparent;
                     border-radius: Theme.radius-sm;
+                    vta := TouchArea {}
                     HorizontalLayout {
                         padding-left: 14px;
                         padding-right: 10px;
@@ -77,7 +78,6 @@ export component VocabView inherits Rectangle {
                             clicked => { root.remove-word(row.word); }
                         }
                     }
-                    vta := TouchArea {}
                 }
             }
         }

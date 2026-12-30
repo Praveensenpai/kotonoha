@@ -29,6 +29,10 @@ fn bind_nav(ui: &MainWindow, state: &SharedState) {
         let Some(win) = weak.upgrade() else {
             return;
         };
+        super::audio::stop(&win, &st);
+        if view != crate::gui::state::VIEW_MINE {
+            win.set_nadeshiko_open(false);
+        }
         if view == VIEW_HOME {
             if let Ok(mut g) = st.lock() {
                 g.release_heavy_state();
@@ -267,14 +271,22 @@ fn bind_explore(ui: &MainWindow, state: &SharedState) {
             explore_ctrl::toggle_row_mine(&win, &s, i);
         }
     });
-    let s = Arc::clone(state);
-    ui.on_exp_preview_audio(move |i| explore_ctrl::preview_audio(&s, i));
+    let (w, s) = (ui.as_weak(), Arc::clone(state));
+    ui.on_exp_preview_audio(move |i| {
+        if let Some(win) = w.upgrade() {
+            explore_ctrl::preview_audio(&win, &s, i);
+        }
+    });
     let (w, s) = (ui.as_weak(), Arc::clone(state));
     ui.on_exp_select_unknown(move |i| {
         if let Some(win) = w.upgrade() {
             explore_ctrl::select_unknown(&win, &s, i);
         }
     });
+    bind_explore_actions(ui, state);
+}
+
+fn bind_explore_actions(ui: &MainWindow, state: &SharedState) {
     let (w, s) = (ui.as_weak(), Arc::clone(state));
     ui.on_exp_mark_known(move || {
         if let Some(win) = w.upgrade() {
@@ -326,8 +338,12 @@ fn bind_queue(ui: &MainWindow, state: &SharedState) {
             queue_ctrl::select_line(&win, &s, i);
         }
     });
-    let s = Arc::clone(state);
-    ui.on_queue_preview_line(move |i| queue_ctrl::preview_line(&s, i));
+    let (w, s) = (ui.as_weak(), Arc::clone(state));
+    ui.on_queue_preview_line(move |i| {
+        if let Some(win) = w.upgrade() {
+            queue_ctrl::preview_line(&win, &s, i);
+        }
+    });
     let (w, s) = (ui.as_weak(), Arc::clone(state));
     ui.on_queue_select_word(move |i| {
         if let Some(win) = w.upgrade() {

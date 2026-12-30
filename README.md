@@ -88,6 +88,10 @@ kotonoha --bundles              # Open in Bundle Manager
 kotonoha --config               # Open in Settings
 ```
 
+In Queue, select a saved moment to see nearby dialogue. If the video is missing, restore it at the displayed path. For missing or unreadable subtitles, place a matching `.ja.srt` next to the video and click **Refresh Queue**. Widen the time window for a gap in dialogue.
+
+Click **Play** in Queue, Explore, Mine, or Nadeshiko. Click again to stop, or choose another line to switch previews. Mine plays the range between the waveform handles. Install mpv or ffplay for local clips.
+
 ### Headless CLI
 
 ```bash

@@ -21,6 +21,12 @@ static RE_MEDIA_TAGS: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+fn clean_show_prefix(normalized: &str, ep_idx: usize) -> &str {
+    normalized[..ep_idx]
+        .trim()
+        .trim_end_matches(['-', '–', '—', ' '])
+}
+
 /// Cleans and extracts a user- and AI-friendly show and episode title from a video path.
 ///
 /// Strips release group tags, resolution codes, bracketed hashes, and standardizes
@@ -37,30 +43,14 @@ pub fn extract_clean_show_context(video_path: &Path) -> String {
     let spaced = RE_SEPARATORS.replace_all(&without_tags, " ");
     let normalized = RE_SPACES.replace_all(spaced.trim(), " ").to_string();
 
-    if let Some(caps) = RE_EP_DASH.captures(&normalized) {
-        let ep = &caps[1];
-        let ep_idx = caps.get(0).map(|m| m.start()).unwrap_or(normalized.len());
-        let show = normalized[..ep_idx].trim();
-        if !show.is_empty() {
-            return format!("{} - Episode {}", show, ep);
-        }
-    }
-
-    if let Some(caps) = RE_EP_SEASON.captures(&normalized) {
-        let ep = &caps[1];
-        let ep_idx = caps.get(0).map(|m| m.start()).unwrap_or(normalized.len());
-        let show = normalized[..ep_idx].trim();
-        if !show.is_empty() {
-            return format!("{} - Episode {}", show, ep);
-        }
-    }
-
-    if let Some(caps) = RE_EP_PREFIX.captures(&normalized) {
-        let ep = &caps[1];
-        let ep_idx = caps.get(0).map(|m| m.start()).unwrap_or(normalized.len());
-        let show = normalized[..ep_idx].trim();
-        if !show.is_empty() {
-            return format!("{} - Episode {}", show, ep);
+    for re in [&*RE_EP_DASH, &*RE_EP_SEASON, &*RE_EP_PREFIX] {
+        if let Some(caps) = re.captures(&normalized) {
+            let ep = &caps[1];
+            let ep_idx = caps.get(0).map(|m| m.start()).unwrap_or(normalized.len());
+            let show = clean_show_prefix(&normalized, ep_idx);
+            if !show.is_empty() {
+                return format!("{} - Episode {}", show, ep);
+            }
         }
     }
 
@@ -68,5 +58,24 @@ pub fn extract_clean_show_context(video_path: &Path) -> String {
         raw_stem
     } else {
         normalized
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_clean_show_context_strips_trailing_dash_before_episode() {
+        let p = Path::new("Kono Bijutsubu ni wa Mondai ga Aru! - E03.mkv");
+        assert_eq!(
+            extract_clean_show_context(p),
+            "Kono Bijutsubu ni wa Mondai ga Aru! - Episode 03"
+        );
+        let p2 = Path::new("[SubsPlease] Sousou no Frieren - 08 (1080p).mkv");
+        assert_eq!(
+            extract_clean_show_context(p2),
+            "Sousou no Frieren - Episode 08"
+        );
     }
 }

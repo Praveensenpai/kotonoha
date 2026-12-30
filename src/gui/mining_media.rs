@@ -124,14 +124,9 @@ fn format_grammar_text(out: &GrammarExplanationOutcome) -> String {
 }
 
 pub fn wave_toggle_play(ui: &MainWindow, state: &SharedState) {
-    let Ok(mut g) = state.lock() else {
+    let Ok(g) = state.lock() else {
         return;
     };
-    if g.audio.is_playing() {
-        g.audio.stop();
-        ui.set_mine_wave_playing(false);
-        return;
-    }
     let bounds = g.active_identity.as_ref().and_then(|id| {
         g.session
             .as_ref()
@@ -142,14 +137,15 @@ pub fn wave_toggle_play(ui: &MainWindow, state: &SharedState) {
         .as_ref()
         .and_then(|s| s.active_example())
         .and_then(|ex| ex.local_video_path);
-    let playing = if let (Some(b), Some(v)) = (bounds, video) {
-        g.audio.play_segment(&v, b.start_ms, b.end_ms)
-    } else if let Some(path) = g.active_audio_path.clone() {
-        g.audio.play_file(&path)
-    } else {
-        false
-    };
-    ui.set_mine_wave_playing(playing);
+    let file = g.active_audio_path.clone();
+    drop(g);
+    super::audio::toggle(ui, state, super::audio::Source::Mine, async move {
+        if let (Some(b), Some(v)) = (bounds, video) {
+            return Ok(super::audio::Clip::Segment(v, b.start_ms, b.end_ms));
+        }
+        file.map(super::audio::Clip::File)
+            .ok_or_else(|| "No audio available for this card.".into())
+    });
 }
 
 pub fn wave_set_bound(ui: &MainWindow, state: &SharedState, is_start: bool, frac: f32) {
@@ -239,9 +235,7 @@ pub fn finish_advance(ui: &MainWindow, state: &SharedState, adv: AdvanceState) {
             crate::gui::mining_ctrl::load_active_card(ui, state);
         }
         AdvanceState::SessionFinished => {
-            if let Ok(mut g) = state.lock() {
-                g.audio.stop();
-            }
+            super::audio::stop(ui, state);
             ui.set_mine_has_card(false);
             ui.set_mine_frame(Image::default());
             ui.set_mine_has_frame(false);

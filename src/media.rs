@@ -140,79 +140,6 @@ impl MediaExtractor {
         Self::extract_screenshot_with_index(video_path, timestamp_ms, None, output_path)
     }
 
-    pub fn play_preview_audio(audio_path: &Path) -> Option<std::process::Child> {
-        let player = if which_exists("mpv") {
-            vec![
-                "mpv",
-                "--no-config",
-                "--no-video",
-                "--really-quiet",
-                "--no-terminal",
-            ]
-        } else if which_exists("pw-play") {
-            vec!["pw-play"]
-        } else if which_exists("paplay") {
-            vec!["paplay"]
-        } else {
-            vec!["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet"]
-        };
-
-        let bin = player[0];
-        let mut cmd = Command::new(bin);
-        for arg in &player[1..] {
-            cmd.arg(arg);
-        }
-        cmd.arg(audio_path);
-        cmd.stdin(Stdio::null());
-        cmd.stdout(Stdio::null());
-        cmd.stderr(Stdio::null());
-
-        cmd.spawn().ok()
-    }
-
-    /// Play just one subtitle interval directly from the source video.  This avoids
-    /// creating a cache file for the lightweight `--inspect` workflow.
-    pub fn play_subtitle_segment(
-        video_path: &Path,
-        start_ms: u64,
-        end_ms: u64,
-    ) -> Option<std::process::Child> {
-        let start_sec = (start_ms as f64 / 1000.0 - 0.25).max(0.0);
-        let duration_sec = ((end_ms.saturating_sub(start_ms)) as f64 / 1000.0 + 0.5).max(0.5);
-
-        let mut cmd = if which_exists("mpv") {
-            let mut cmd = Command::new("mpv");
-            cmd.args([
-                "--no-config",
-                "--no-video",
-                "--really-quiet",
-                "--no-terminal",
-                &format!("--start={start_sec:.3}"),
-                &format!("--length={duration_sec:.3}"),
-            ]);
-            cmd
-        } else {
-            let mut cmd = Command::new("ffplay");
-            cmd.args([
-                "-nodisp",
-                "-autoexit",
-                "-loglevel",
-                "quiet",
-                "-ss",
-                &format!("{start_sec:.3}"),
-                "-t",
-                &format!("{duration_sec:.3}"),
-            ]);
-            cmd
-        };
-
-        cmd.arg(video_path);
-        cmd.stdin(Stdio::null());
-        cmd.stdout(Stdio::null());
-        cmd.stderr(Stdio::null());
-        cmd.spawn().ok()
-    }
-
     /// Prune old cached media files from `media_dir` down to `max_cards`.
     /// Preserves any files present in `protected_paths` (e.g. unsynced mined cards).
     /// Returns the number of files successfully deleted.
@@ -223,24 +150,6 @@ impl MediaExtractor {
     ) -> Result<usize> {
         cache::clean_old_media(media_dir, max_cards, protected_paths)
     }
-}
-
-fn which_exists(bin: &'static str) -> bool {
-    use std::collections::HashMap;
-    use std::sync::{LazyLock, Mutex};
-    static CACHE: LazyLock<Mutex<HashMap<&'static str, bool>>> =
-        LazyLock::new(|| Mutex::new(HashMap::new()));
-    if let Ok(cache) = CACHE.lock() {
-        if let Some(&found) = cache.get(bin) {
-            return found;
-        }
-    }
-    let found = std::env::var_os("PATH")
-        .is_some_and(|paths| std::env::split_paths(&paths).any(|path| path.join(bin).is_file()));
-    if let Ok(mut cache) = CACHE.lock() {
-        cache.insert(bin, found);
-    }
-    found
 }
 
 #[cfg(test)]

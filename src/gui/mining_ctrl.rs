@@ -53,6 +53,7 @@ async fn prepare_card_media(
 }
 
 pub fn load_active_card(ui: &MainWindow, state: &SharedState) {
+    super::audio::stop(ui, state);
     let weak = ui.as_weak();
     let st = Arc::clone(state);
     let (rt, cfg, http) = {
@@ -123,7 +124,6 @@ async fn load_card_payload(
             .map(|v| v.senses.clone())
             .unwrap_or_default();
         g.wave_range_ms = wave_range;
-        g.audio.stop();
     }
     LoadedCardMedia {
         view: view_opt,

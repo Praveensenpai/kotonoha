@@ -4,6 +4,7 @@ import { Theme, Icons, Badge, Panel, PillButton, EmptyState } from "theme.slint"
 export struct QueueEntryRow {
     title: string,
     timestamp: string,
+    issue: string,
     selected: bool,
 }
 
@@ -24,6 +25,7 @@ export struct QueueWordChip {
 
 export component QueueView inherits Rectangle {
     in property <bool> has-entries: false;
+    in property <int> active-index: 0;
     in property <[QueueEntryRow]> entries;
     in property <string> active-title: "";
     in property <string> active-timestamp: "";
@@ -31,8 +33,13 @@ export component QueueView inherits Rectangle {
     in property <[QueueLineRow]> lines;
     in property <[QueueWordChip]> words;
     in property <bool> show-all-tokens: false;
+    in property <int> playing-index: -1;
     in property <string> status-text: "";
     in property <string> selected-word: "";
+    in property <string> empty-kind: "";
+    in property <string> empty-title: "";
+    in property <string> empty-body: "";
+    in property <string> words-hint: "";
 
     callback refresh();
     callback select-entry(int);
@@ -53,7 +60,7 @@ export component QueueView inherits Rectangle {
         height: parent.height - 48px;
         icon: Icons.inbox;
         title: "MPV queue is empty";
-        body: "Press Shift+Q while watching anime in mpv to queue a moment here for mining.";
+        body: root.status-text != "" ? root.status-text : "Press Shift+Q while watching anime in mpv to queue a moment here for mining.";
         action-label: "Refresh Queue";
         action => { root.refresh(); }
     }
@@ -88,6 +95,10 @@ export component QueueView inherits Rectangle {
                         border-width: entry.selected ? 1px : 0px;
                         border-color: Theme.primary;
                         border-radius: Theme.radius-sm;
+                        qta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.select-entry(idx); }
+                        }
                         HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 6px;
@@ -96,7 +107,13 @@ export component QueueView inherits Rectangle {
                                 alignment: center;
                                 horizontal-stretch: 1;
                                 Text { text: entry.title; color: Theme.ink; font-size: 12px; font-weight: 500; overflow: elide; }
-                                Text { text: entry.timestamp; color: Theme.ink-subtle; font-family: Theme.font-mono; font-size: 10px; }
+                                Text {
+                                    text: entry.issue != "" ? "\{entry.timestamp} · \{entry.issue}" : entry.timestamp;
+                                    color: entry.issue != "" ? Theme.primary-hover : Theme.ink-subtle;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10px;
+                                    overflow: elide;
+                                }
                             }
                             PillButton {
                                 icon: Icons.trash;
@@ -105,10 +122,6 @@ export component QueueView inherits Rectangle {
                                 y: (parent.height - self.height) / 2;
                                 clicked => { root.remove-entry(idx); }
                             }
-                        }
-                        qta := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.select-entry(idx); }
                         }
                     }
                 }
@@ -152,6 +165,7 @@ export component QueueView inherits Rectangle {
                     PillButton {
                         label: root.show-all-tokens ? "All Tokens" : "Content Only";
                         compact: true;
+                        y: (parent.height - self.height) / 2;
                         clicked => { root.toggle-all-tokens(); }
                     }
                 }
@@ -164,7 +178,24 @@ export component QueueView inherits Rectangle {
                 // Lines around timestamp
                 Panel {
                     horizontal-stretch: 58;
-                    VerticalLayout {
+                    if root.lines.length == 0: EmptyState {
+                        x: 16px;
+                        y: 16px;
+                        width: parent.width - 32px;
+                        height: parent.height - 32px;
+                        icon: root.empty-kind == "missing-video" ? Icons.folder : (root.empty-kind == "missing-subs" ? Icons.flag : Icons.inbox);
+                        title: root.empty-title != "" ? root.empty-title : "No subtitle lines loaded";
+                        body: root.empty-body != "" ? root.empty-body : "Select a queued moment to inspect nearby dialogue.";
+                        action-label: root.empty-kind == "missing-video" ? "Remove Entry" : (root.empty-kind == "missing-subs" ? "Refresh Queue" : "");
+                        action => {
+                            if root.empty-kind == "missing-video" {
+                                root.remove-entry(root.active-index);
+                            } else {
+                                root.refresh();
+                            }
+                        }
+                    }
+                    if root.lines.length > 0: VerticalLayout {
                         padding: 10px;
                         spacing: 6px;
                         ListView {
@@ -175,6 +206,10 @@ export component QueueView inherits Rectangle {
                                 border-width: line.selected ? 1px : 0px;
                                 border-color: Theme.primary;
                                 border-radius: Theme.radius-sm;
+                                lta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.select-line(idx); }
+                                }
                                 HorizontalLayout {
                                     padding-left: 10px;
                                     padding-right: 8px;
@@ -197,16 +232,12 @@ export component QueueView inherits Rectangle {
                                         horizontal-stretch: 1;
                                     }
                                     PillButton {
-                                        icon: Icons.play;
+                                        icon: root.playing-index == idx ? Icons.stop : Icons.play;
                                         compact: true;
                                         ghost: true;
                                         y: (parent.height - self.height) / 2;
                                         clicked => { root.preview-line(idx); }
                                     }
-                                }
-                                lta := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.select-line(idx); }
                                 }
                             }
                         }
@@ -226,7 +257,20 @@ export component QueueView inherits Rectangle {
                             font-weight: 600;
                             letter-spacing: 0.6px;
                         }
-                        ListView {
+                        if root.words.length == 0: Rectangle {
+                            vertical-stretch: 1;
+                            Text {
+                                width: parent.width - 24px;
+                                x: 12px;
+                                y: (parent.height - self.height) / 2;
+                                text: root.words-hint != "" ? root.words-hint : "Select a subtitle line to inspect words.";
+                                color: Theme.ink-subtle;
+                                font-size: 12px;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if root.words.length > 0: ListView {
                             vertical-stretch: 1;
                             for chip[idx] in root.words: Rectangle {
                                 height: 42px;
@@ -234,6 +278,10 @@ export component QueueView inherits Rectangle {
                                 border-width: 1px;
                                 border-color: chip.selected ? Theme.primary : Theme.hairline;
                                 border-radius: Theme.radius-sm;
+                                wta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.select-word(idx); }
+                                }
                                 HorizontalLayout {
                                     padding-left: 10px;
                                     padding-right: 10px;
@@ -263,10 +311,6 @@ export component QueueView inherits Rectangle {
                                         horizontal-stretch: 1;
                                         overflow: elide;
                                     }
-                                }
-                                wta := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.select-word(idx); }
                                 }
                             }
                         }
