@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Theme, Icons, Badge, Panel, PillButton, EmptyState } from "theme.slint";
+import { Theme, Icons, Badge, Panel, PillButton, EmptyState, InlineActivity } from "theme.slint";
 
 export struct BundleRow {
     name: string,
@@ -11,6 +11,7 @@ export struct BundleRow {
 
 export component BundlesView inherits Rectangle {
     in property <[BundleRow]> rows;
+    in property <bool> busy: false;
     in property <string> status-text: "";
     callback refresh();
     callback clean-source(int);
@@ -34,12 +35,24 @@ export component BundlesView inherits Rectangle {
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
-            PillButton { label: "Prune Missing"; compact: true; clicked => { root.prune-missing(); } }
-            PillButton { label: "Refresh"; icon: Icons.refresh; compact: true; clicked => { root.refresh(); } }
-            PillButton { label: "New Bundle"; primary: true; compact: true; clicked => { root.create-bundle(); } }
+            PillButton { label: "Prune Missing"; compact: true; disabled: root.busy; clicked => { root.prune-missing(); } }
+            PillButton { label: "Refresh"; icon: Icons.refresh; compact: true; disabled: root.busy; clicked => { root.refresh(); } }
+            PillButton { label: "New Bundle"; primary: true; compact: true; disabled: root.busy; clicked => { root.create-bundle(); } }
         }
 
-        if root.status-text != "": Text {
+        if root.busy: Panel {
+            height: 40px;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                InlineActivity {
+                    label: root.status-text != "" ? root.status-text : "Working on bundles...";
+                    running: root.busy;
+                }
+            }
+        }
+
+        if !root.busy && root.status-text != "": Text {
             text: root.status-text;
             color: Theme.brand-secure;
             font-size: 12px;
@@ -86,6 +99,7 @@ export component BundlesView inherits Rectangle {
                         if row.has-source: PillButton {
                             label: "Clean Source";
                             compact: true;
+                            disabled: root.busy;
                             y: (parent.height - self.height) / 2;
                             clicked => { root.clean-source(idx); }
                         }
@@ -93,6 +107,7 @@ export component BundlesView inherits Rectangle {
                             icon: Icons.trash;
                             compact: true;
                             ghost: true;
+                            disabled: root.busy;
                             y: (parent.height - self.height) / 2;
                             clicked => { root.delete-bundle(idx); }
                         }

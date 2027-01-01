@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Theme, Icons, Badge, Panel, PillButton } from "theme.slint";
+import { Theme, Icons, Badge, Panel, PillButton, InlineActivity } from "theme.slint";
 
 export struct DoctorRow {
     status-label: string,
@@ -41,6 +41,18 @@ export component DoctorView inherits Rectangle {
             Rectangle { horizontal-stretch: 1; }
             PillButton { label: "Check Updates"; icon: Icons.download; compact: true; clicked => { root.check-update(); } }
             PillButton { label: "Re-run Checks"; icon: Icons.refresh; primary: true; compact: true; disabled: root.running; clicked => { root.rerun(); } }
+        }
+
+        if root.running: Panel {
+            height: 40px;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                InlineActivity {
+                    label: "Checking config, database, ffmpeg, sudachi, dictionary, AI, Anki, Nadeshiko...";
+                    running: root.running;
+                }
+            }
         }
 
         if root.update-status != "": Text {

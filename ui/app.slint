@@ -1,4 +1,4 @@
-import { Theme, PillButton } from "theme.slint";
+import { Theme, PillButton, ProgressStep } from "theme.slint";
 import { AppHeader } from "header.slint";
 import { HomeView } from "home_view.slint";
 import { MiningView, PitchMora, DictOption } from "mining_view.slint";
@@ -9,9 +9,9 @@ import { ReportsView, ReportRow } from "reports_view.slint";
 import { VocabView, VocabRow } from "vocab_view.slint";
 import { SettingsView } from "settings_view.slint";
 import { DoctorView, DoctorRow } from "doctor_view.slint";
-import { NadeshikoDrawer, OnlineRow, SensePickerModal, EditCardModal } from "overlays.slint";
+import { NadeshikoDrawer, OnlineRow, SensePickerModal, EditCardModal, ReviewProviderModal } from "overlays.slint";
 
-export { PitchMora, DictOption, ExploreRow, QueueEntryRow, QueueLineRow, QueueWordChip, BundleRow, ReportRow, VocabRow, DoctorRow, OnlineRow }
+export { ProgressStep, PitchMora, DictOption, ExploreRow, QueueEntryRow, QueueLineRow, QueueWordChip, BundleRow, ReportRow, VocabRow, DoctorRow, OnlineRow }
 
 component PageFrame inherits Rectangle {
     vertical-stretch: 1;
@@ -55,11 +55,16 @@ export component MainWindow inherits Window {
     in property <int> bundle-count: 0;
     in property <int> reports-count: 0;
     in property <bool> home-busy: false;
+    in property <float> home-progress: -1.0;
     in property <string> home-status: "";
 
     // Mining view properties
     in property <bool> mine-has-card: false;
     in property <bool> mine-loading: false;
+    in property <string> mine-load-title: "Preparing episode...";
+    in property <string> mine-load-step: "";
+    in property <float> mine-load-progress: -1.0;
+    in property <[ProgressStep]> mine-load-steps;
     in property <string> mine-notice: "";
     in property <image> mine-frame;
     in property <bool> mine-has-frame: false;
@@ -92,6 +97,7 @@ export component MainWindow inherits Window {
     in property <string> mine-counters: "";
     in-out property <bool> mine-grammar-open: false;
     in property <bool> mine-grammar-loading: false;
+    in property <string> mine-grammar-status: "";
     in property <string> mine-grammar-text: "";
     in property <[float]> mine-wave-peaks;
     in property <float> mine-wave-start: 0.0;
@@ -109,6 +115,7 @@ export component MainWindow inherits Window {
     in property <string> nadeshiko-word: "";
     in property <string> nadeshiko-filter: "Recommended";
     in property <bool> nadeshiko-loading: false;
+    in property <string> nadeshiko-status: "";
     in property <bool> nadeshiko-stale: false;
     in property <bool> nadeshiko-has-more: false;
     in property <string> nadeshiko-error: "";
@@ -120,6 +127,12 @@ export component MainWindow inherits Window {
     in-out property <bool> sense-modal-open: false;
     in property <[string]> sense-options;
 
+    in-out property <bool> review-modal-open: false;
+    in property <string> review-modal-title: "";
+    in property <string> review-modal-warning: "";
+    in property <bool> review-agy-available: true;
+    in property <bool> review-codex-available: true;
+
     in-out property <bool> edit-modal-open: false;
     in-out property <string> edit-def: "";
     in-out property <string> edit-eng-nat: "";
@@ -130,6 +143,10 @@ export component MainWindow inherits Window {
     // Explore properties
     in property <bool> exp-has-data: false;
     in property <bool> exp-loading: false;
+    in property <string> exp-load-title: "Preparing subtitles...";
+    in property <string> exp-load-step: "";
+    in property <float> exp-load-progress: -1.0;
+    in property <[ProgressStep]> exp-load-steps;
     in property <string> exp-stats: "";
     in property <int> exp-filter: 0;
     in property <bool> exp-sort-timeline: false;
@@ -149,6 +166,11 @@ export component MainWindow inherits Window {
 
     // Queue properties
     in property <bool> queue-has-entries: false;
+    in property <bool> queue-loading: false;
+    in property <string> queue-load-title: "Loading MPV queue...";
+    in property <string> queue-load-step: "";
+    in property <float> queue-load-progress: -1.0;
+    in property <[ProgressStep]> queue-load-steps;
     in property <int> queue-active-index: 0;
     in property <[QueueEntryRow]> queue-entries;
     in property <string> queue-title: "";
@@ -166,6 +188,7 @@ export component MainWindow inherits Window {
 
     // Utility views
     in property <[BundleRow]> bundle-rows;
+    in property <bool> bundle-busy: false;
     in property <string> bundle-status: "";
     in property <[ReportRow]> report-rows;
     in-out property <string> report-query: "";
@@ -174,6 +197,8 @@ export component MainWindow inherits Window {
     in property <string> report-status: "";
     in property <int> vocab-mode: 0;
     in property <[VocabRow]> vocab-rows;
+    in property <bool> vocab-loading: false;
+    in property <string> vocab-count-label: "";
     in-out property <string> vocab-query: "";
     in property <string> vocab-status: "";
     in-out property <string> cfg-card-limit: "25";
@@ -218,6 +243,7 @@ export component MainWindow inherits Window {
     callback mine-toggle-grammar();
     callback mine-regen-grammar();
     callback mine-sense-pick(int);
+    callback review-pick(int);
     in property <bool> auto-audio;
     callback toggle-auto();
     callback wave-toggle-play();
@@ -277,7 +303,7 @@ export component MainWindow inherits Window {
                 if root.active-view != 0 { root.nav-to(0); return accept; }
                 return reject;
             }
-            if root.active-view != 1 || root.mine-loading || !root.mine-has-card || root.edit-modal-open || root.sense-modal-open || root.nadeshiko-open {
+            if root.active-view != 1 || root.mine-loading || !root.mine-has-card || root.edit-modal-open || root.sense-modal-open || root.nadeshiko-open || root.review-modal-open {
                 return reject;
             }
             if ev.text == "M" || (ev.text == "m" && ev.modifiers.shift) { root.mine-commit(); return accept; }
@@ -347,6 +373,7 @@ export component MainWindow inherits Window {
                     reports-count: root.reports-count;
                     anki-connected: root.anki-connected;
                     busy: root.home-busy;
+                    progress: root.home-progress;
                     status-text: root.home-status;
                     pick-mine => { root.pick-mine(); }
                     pick-explore => { root.pick-explore(); }
@@ -367,6 +394,10 @@ export component MainWindow inherits Window {
                     toggle-auto => { root.toggle-auto(); }
                     has-card: root.mine-has-card;
                     loading: root.mine-loading;
+                    load-title: root.mine-load-title;
+                    load-step: root.mine-load-step;
+                    load-progress: root.mine-load-progress;
+                    load-steps: root.mine-load-steps;
                     status-notice: root.mine-notice;
                     frame-image: root.mine-frame;
                     has-frame: root.mine-has-frame;
@@ -399,6 +430,7 @@ export component MainWindow inherits Window {
                     counters-label: root.mine-counters;
                     grammar-open <=> root.mine-grammar-open;
                     grammar-loading: root.mine-grammar-loading;
+                    grammar-status: root.mine-grammar-status;
                     grammar-text: root.mine-grammar-text;
                     wave-peaks: root.mine-wave-peaks;
                     wave-start: root.mine-wave-start;
@@ -438,6 +470,10 @@ export component MainWindow inherits Window {
                     is-narrow: root.width < 940px;
                     has-data: root.exp-has-data;
                     loading: root.exp-loading;
+                    load-title: root.exp-load-title;
+                    load-step: root.exp-load-step;
+                    load-progress: root.exp-load-progress;
+                    load-steps: root.exp-load-steps;
                     stats-label: root.exp-stats;
                     tier-filter: root.exp-filter;
                     sort-timeline: root.exp-sort-timeline;
@@ -472,6 +508,11 @@ export component MainWindow inherits Window {
                     auto-audio: root.auto-audio;
                     toggle-auto => { root.toggle-auto(); }
                     has-entries: root.queue-has-entries;
+                    loading: root.queue-loading;
+                    load-title: root.queue-load-title;
+                    load-step: root.queue-load-step;
+                    load-progress: root.queue-load-progress;
+                    load-steps: root.queue-load-steps;
                     active-index: root.queue-active-index;
                     entries: root.queue-entries;
                     active-title: root.queue-title;
@@ -502,6 +543,7 @@ export component MainWindow inherits Window {
             if root.active-view == 4: PageFrame {
                 BundlesView {
                     rows: root.bundle-rows;
+                    busy: root.bundle-busy;
                     status-text: root.bundle-status;
                     refresh => { root.bundle-refresh(); }
                     clean-source(i) => { root.bundle-clean-source(i); }
@@ -530,6 +572,8 @@ export component MainWindow inherits Window {
                 VocabView {
                     list-mode: root.vocab-mode;
                     rows: root.vocab-rows;
+                    loading: root.vocab-loading;
+                    count-label: root.vocab-count-label;
                     query <=> root.vocab-query;
                     status-text: root.vocab-status;
                     mode-changed(m) => { root.vocab-mode-changed(m); }
@@ -583,6 +627,7 @@ export component MainWindow inherits Window {
             target-word: root.nadeshiko-word;
             filter-label: root.nadeshiko-filter;
             loading: root.nadeshiko-loading;
+            status-text: root.nadeshiko-status;
             stale-cache: root.nadeshiko-stale;
             has-more: root.nadeshiko-has-more;
             error-text: root.nadeshiko-error;
@@ -618,6 +663,16 @@ export component MainWindow inherits Window {
             kan-literal-text <=> root.edit-kan-lit;
             save => { root.mine-edit-save(); }
             cancel => { root.edit-modal-open = false; }
+        }
+
+        if root.review-modal-open: ReviewProviderModal {
+            width: parent.width;
+            height: parent.height;
+            episode-label: root.review-modal-title;
+            warning-text: root.review-modal-warning;
+            agy-available: root.review-agy-available;
+            codex-available: root.review-codex-available;
+            pick(c) => { root.review-pick(c); }
         }
     }
 }

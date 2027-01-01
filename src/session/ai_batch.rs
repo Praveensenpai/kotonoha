@@ -198,20 +198,28 @@ async fn apply_completed_outcome(
     index_results(merged)
 }
 
-pub async fn collect_ai_results(
+pub async fn collect_ai_results_with_progress(
     prep: AiBatchPreparation,
     candidates: &[CandidateSentence],
     cfg: &mut AppConfig,
     db: &Database,
+    mut on_status: impl FnMut(&str) + Send + Sync,
 ) -> AiCollectOutcome {
     let cached_count = prep.cached_results.len();
     let Some(task_handle) = prep.task_handle else {
         if cached_count > 0 {
             let elapsed = prep.started_at.elapsed().as_secs_f64();
+            on_status(&format!("{cached_count} cached ({elapsed:.1}s)"));
             println!(
                 " ✔ Gemini AI analysis ready (all {} card(s) loaded from cache in {:.2}s).\n",
                 cached_count, elapsed
             );
+        } else if !cfg.ai.enable_ai {
+            on_status("disabled in settings");
+        } else if !cfg.ai.has_valid_api_key() {
+            on_status("no provider configured");
+        } else {
+            on_status("no cards to analyze");
         }
         return AiCollectOutcome::Ready(index_results(prep.cached_results));
     };
@@ -220,6 +228,10 @@ pub async fn collect_ai_results(
     let was_finished = task_handle.is_finished();
 
     let provider_label = cfg.ai.primary_provider_label();
+    let fetch_count = candidates.len().saturating_sub(cached_count);
+    on_status(&format!(
+        "{cached_count} cached · fetching {fetch_count} via {provider_label}..."
+    ));
     match wait_for_ai_task(task_handle, &provider_label, prep.prefetched).await {
         WaitOutcome::Finished(Ok(Ok(outcome))) => {
             let elapsed = if prep.prefetched && !was_finished {
@@ -227,22 +239,28 @@ pub async fn collect_ai_results(
             } else {
                 prep.started_at.elapsed().as_secs_f64()
             };
+            let fresh_count = outcome.results.len();
+            let model_used = outcome.model_used.clone();
             let args = OutcomePrintArgs {
                 cached_count,
                 prefetched: prep.prefetched,
                 elapsed,
                 candidates,
             };
-            AiCollectOutcome::Ready(
-                apply_completed_outcome(outcome, prep.cached_results, args, cfg, db).await,
-            )
+            let map = apply_completed_outcome(outcome, prep.cached_results, args, cfg, db).await;
+            on_status(&format!(
+                "{cached_count} cached · {fresh_count} via {model_used} ({elapsed:.1}s)"
+            ));
+            AiCollectOutcome::Ready(map)
         }
         WaitOutcome::Finished(Ok(Err(e))) => {
             let elapsed = prep.started_at.elapsed().as_secs_f64();
+            on_status(&format!("failed after {elapsed:.1}s · using dictionary"));
             eprintln!(" ⚠️ AI batch analysis failed after {:.2}s: {e}\n", elapsed);
             AiCollectOutcome::Ready(index_results(prep.cached_results))
         }
         WaitOutcome::Finished(Err(e)) => {
+            on_status("task error · using dictionary");
             eprintln!(" ⚠️ AI task join error: {e}\n");
             AiCollectOutcome::Ready(index_results(prep.cached_results))
         }

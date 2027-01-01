@@ -1,5 +1,5 @@
 import { LineEdit, ListView } from "std-widgets.slint";
-import { Theme, AutoAudio, PreviewButton, Icons, Badge, Panel, PillButton, EmptyState } from "theme.slint";
+import { Theme, AutoAudio, PreviewButton, Icons, Badge, Panel, PillButton, EmptyState, ActivityPanel, ProgressStep } from "theme.slint";
 
 export struct ExploreRow {
     tier-label: string,
@@ -16,6 +16,10 @@ export component ExploreView inherits Rectangle {
     callback toggle-auto();
     in property <bool> has-data: false;
     in property <bool> loading: false;
+    in property <string> load-title: "Preparing subtitles...";
+    in property <string> load-step: "";
+    in property <float> load-progress: -1.0;
+    in property <[ProgressStep]> load-steps;
     in property <string> stats-label: "";
     in property <int> tier-filter: 0; // 0=All, 1=i+0, 2=i+1, 3=i+2, 4=i+3+
     in property <bool> sort-timeline: false;
@@ -59,14 +63,17 @@ export component ExploreView inherits Rectangle {
         action => { root.open-media(); }
     }
 
-    if root.loading: EmptyState {
+    if root.loading: ActivityPanel {
         x: 24px;
         y: 24px;
         width: parent.width - 48px;
         height: parent.height - 48px;
-        icon: Icons.refresh;
-        title: "Preparing subtitles...";
-        body: root.status-text != "" ? root.status-text : "Loading tokenizer and indexing subtitle lines.";
+        title: root.load-title;
+        detail: root.status-text != "" ? root.status-text : "Loading tokenizer and indexing subtitle lines.";
+        step-label: root.load-step;
+        progress: root.load-progress;
+        steps: root.load-steps;
+        running: root.loading;
     }
 
     if root.has-data: VerticalLayout {

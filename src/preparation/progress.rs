@@ -2,7 +2,10 @@ use super::{season::Episode, Provider};
 use console::style;
 use indicatif::{ProgressBar, ProgressStyle};
 use std::io::IsTerminal;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+pub(crate) type StatusCb = Arc<dyn Fn(&str, f32) + Send + Sync>;
 
 const TICK_INTERVAL: Duration = Duration::from_millis(80);
 const BAR_TEMPLATE: &str =
@@ -11,6 +14,7 @@ const SPINNER_CHARS: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦"
 
 pub(super) struct Reporter {
     pb: Option<ProgressBar>,
+    on_status: Option<StatusCb>,
     episode: u32,
     total_lines: usize,
     cached_lines: usize,
@@ -20,7 +24,18 @@ pub(super) struct Reporter {
 }
 
 impl Reporter {
+    #[cfg(test)]
     pub fn new(ep: &Episode, provider: Provider, total_lines: usize, cached: usize) -> Self {
+        Self::new_with_status(ep, provider, total_lines, cached, None)
+    }
+
+    pub fn new_with_status(
+        ep: &Episode,
+        provider: Provider,
+        total_lines: usize,
+        cached: usize,
+        on_status: Option<StatusCb>,
+    ) -> Self {
         let interactive = std::io::stderr().is_terminal() && std::io::stdout().is_terminal();
         let pb = if interactive {
             println!(
@@ -36,8 +51,19 @@ impl Reporter {
             );
             None
         };
+        if let Some(cb) = &on_status {
+            let frac = ratio(cached, total_lines);
+            cb(
+                &format!(
+                    "Ep {} · starting {provider} ({cached}/{total_lines} cached)",
+                    ep.number
+                ),
+                frac,
+            );
+        }
         Self {
             pb,
+            on_status,
             episode: ep.number,
             total_lines,
             cached_lines: cached,
@@ -70,6 +96,21 @@ impl Reporter {
             .map(|(lo, hi)| format!("{}–{hi}", lo + 1))
             .collect::<Vec<_>>()
             .join(", ");
+        if let Some(cb) = &self.on_status {
+            let pct = percent(self.done, self.total_lines);
+            let msg = if ranges.is_empty() {
+                format!(
+                    "Ep {} · {}/{} ({pct}%) · {eta}",
+                    self.episode, self.done, self.total_lines
+                )
+            } else {
+                format!(
+                    "Ep {} · lines {ranges} · {}/{} ({pct}%) · {eta}",
+                    self.episode, self.done, self.total_lines
+                )
+            };
+            cb(&msg, ratio(self.done, self.total_lines));
+        }
         if let Some(pb) = &self.pb {
             pb.set_position(self.done as u64);
             if !ranges.is_empty() {
@@ -96,6 +137,12 @@ impl Reporter {
             mid + 1,
             range.1
         );
+        if let Some(cb) = &self.on_status {
+            cb(
+                &format!("Ep {} · {msg}", self.episode),
+                ratio(self.done, self.total_lines),
+            );
+        }
         if let Some(pb) = &self.pb {
             pb.println(format!(" {} {msg}", style("!").yellow()));
             return;
@@ -105,6 +152,15 @@ impl Reporter {
 
     pub fn finish_ok(&mut self, done_lines: usize) {
         let elapsed = format_duration(self.started.elapsed());
+        if let Some(cb) = &self.on_status {
+            cb(
+                &format!(
+                    "Ep {} · saved {done_lines}/{} lines in {elapsed}",
+                    self.episode, self.total_lines
+                ),
+                1.0,
+            );
+        }
         if let Some(pb) = self.pb.take() {
             pb.finish_and_clear();
             println!(
@@ -184,4 +240,11 @@ fn percent(done: usize, total: usize) -> usize {
         return 0;
     }
     (done * 100) / total
+}
+
+fn ratio(done: usize, total: usize) -> f32 {
+    if total == 0 {
+        return 0.0;
+    }
+    (done as f32 / total as f32).clamp(0.0, 1.0)
 }

@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -6,9 +5,11 @@ use slint::ComponentHandle;
 
 use crate::db::Database;
 use crate::dict::{DictionaryService, LookupLimits};
-use crate::gui::explore_item::{build_explore_lines, filter_lines, sort_lines};
+use crate::gui::explore_item::{filter_lines, sort_lines};
+use crate::gui::explore_prep::prepare_explore;
 use crate::gui::explore_sync::sync_ui;
 use crate::gui::mining_media::start_single_word_session;
+use crate::gui::progress::file_list_summary;
 use crate::gui::state::{ExploreState, SharedState, VIEW_EXPLORE};
 use crate::miner::{context, BuildCandidateParams, MiningEngine};
 use crate::nlp::JapaneseTokenizer;
@@ -22,7 +23,13 @@ pub fn start_explore(ui: &MainWindow, state: &SharedState, paths: Vec<PathBuf>) 
     ui.set_exp_search("".into());
     ui.set_exp_loading(true);
     ui.set_exp_has_data(false);
-    ui.set_exp_status("Loading subtitles and tokenizer...".into());
+    ui.set_exp_load_title(format!("Preparing {}", file_list_summary(&paths)).into());
+    ui.set_exp_load_step("1/4".into());
+    ui.set_exp_load_progress(0.0);
+    ui.set_exp_load_steps(slint::ModelRc::new(slint::VecModel::from(Vec::<
+        crate::ui_types::ProgressStep,
+    >::new())));
+    ui.set_exp_status("Starting subtitle pairing...".into());
 
     let weak = ui.as_weak();
     let st = Arc::clone(state);
@@ -32,8 +39,9 @@ pub fn start_explore(ui: &MainWindow, state: &SharedState, paths: Vec<PathBuf>) 
         };
         (g.runtime.clone(), g.cfg.clone(), Arc::clone(&g.http))
     };
+    let task_weak = weak.clone();
     rt.spawn(async move {
-        let res = prepare_explore(&paths, &cfg, &http).await;
+        let res = prepare_explore(&paths, &cfg, &http, &task_weak).await;
         let _ = slint::invoke_from_event_loop(move || {
             let Some(win) = weak.upgrade() else {
                 return;
@@ -58,46 +66,6 @@ pub fn start_explore(ui: &MainWindow, state: &SharedState, paths: Vec<PathBuf>) 
             }
         });
     });
-}
-
-async fn prepare_explore(
-    paths: &[PathBuf],
-    cfg: &crate::config::AppConfig,
-    http: &Arc<reqwest::Client>,
-) -> anyhow::Result<(Arc<JapaneseTokenizer>, ExploreState)> {
-    let loaded = super::home_ctrl::collect_paired_cues(paths).await?;
-    let subs: Vec<_> = loaded.into_iter().flat_map(|(_, cues)| cues).collect();
-    let mut db = Database::open(&cfg.db_path).await?;
-    let _ = DictionaryService::ensure_offline_dictionaries_ready(http, &mut db).await;
-    let tok = Arc::new(crate::session::prepare_session_tokenizer(&db, &subs, None).await?);
-    let known = db.get_known_words().await.unwrap_or_default();
-    let ignored = db.get_ignored_words().await.unwrap_or_default();
-    let _ = db.close().await;
-    let tokenizer = Arc::clone(&tok);
-    let (sentences, subs, known, ignored) = tokio::task::spawn_blocking(move || {
-        let lines = build_explore_lines(&subs, &tokenizer, &known, &ignored);
-        (lines, subs, known, ignored)
-    })
-    .await?;
-    let visible_indices = filter_lines(&sentences, 0, "");
-    let video_path = subs.iter().find_map(|s| s.video_path.clone());
-    Ok((
-        tok,
-        ExploreState {
-            sentences,
-            visible_indices,
-            selected_row: 0,
-            filter: 0,
-            sort_timeline: false,
-            search: String::new(),
-            queued_cards: HashMap::new(),
-            video_path,
-            all_subs: subs,
-            dict_cache: HashMap::new(),
-            known,
-            ignored,
-        },
-    ))
 }
 
 fn refilter(ui: &MainWindow, state: &SharedState, change: impl FnOnce(&mut ExploreState)) {

@@ -10,6 +10,7 @@ use crate::bundle::{
 use crate::commands;
 use crate::db::Database;
 use crate::format::format_timestamp;
+use crate::gui::progress::push_bundle_status;
 use crate::gui::state::{pick_media_dialog, SharedState};
 use crate::reports;
 use crate::ui_types::{BundleRow, MainWindow, ReportRow};
@@ -86,35 +87,72 @@ pub fn create_bundle_dialog(ui: &MainWindow, state: &SharedState) {
         };
         (g.runtime.clone(), g.cfg.clone())
     };
-    ui.set_bundle_status("Creating .koto bundle(s)...".into());
+    let total = files.len();
+    ui.set_bundle_busy(true);
+    ui.set_bundle_status(format!("0/{total} · Preparing .koto bundle(s)...").into());
     rt.spawn(async move {
-        let db = Database::open(&cfg.db_path).await.ok();
-        let mut created = 0usize;
-        for f in &files {
-            let Ok((sub, vid)) = commands::find_paired_media_for_bundling(f) else {
-                continue;
-            };
-            let opts = CreateBundleOptions {
-                output_path: None,
-                force: false,
-                db: db.as_ref(),
-                storage_strategy: cfg.bundle_storage,
-                bundles_dir: &cfg.bundles_dir,
-            };
-            if create_bundle(&vid, &sub, opts).await.is_ok() {
-                created += 1;
-            }
-        }
-        if let Some(db) = db {
-            let _ = db.close().await;
-        }
+        let msg = run_bundle_creation(&files, &cfg, &weak).await;
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(win) = weak.upgrade() {
-                win.set_bundle_status(format!("Created {created} bundle(s).").into());
+                win.set_bundle_busy(false);
+                win.set_bundle_status(msg.into());
                 refresh_bundles(&win, &st);
             }
         });
     });
+}
+
+async fn run_bundle_creation(
+    files: &[std::path::PathBuf],
+    cfg: &crate::config::AppConfig,
+    weak: &slint::Weak<MainWindow>,
+) -> String {
+    let db = Database::open(&cfg.db_path).await.ok();
+    let total = files.len();
+    let (mut created, mut skipped, mut failed) = (0usize, 0usize, 0usize);
+    let mut first_issue: Option<String> = None;
+    for (idx, f) in files.iter().enumerate() {
+        let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+        push_bundle_status(weak, format!("{}/{total} · {name}", idx + 1));
+        let (sub, vid) = match commands::find_paired_media_for_bundling(f) {
+            Ok(pair) => pair,
+            Err(e) => {
+                skipped += 1;
+                first_issue.get_or_insert_with(|| format!("{name}: {e}"));
+                continue;
+            }
+        };
+        let opts = CreateBundleOptions {
+            output_path: None,
+            force: false,
+            db: db.as_ref(),
+            storage_strategy: cfg.bundle_storage,
+            bundles_dir: &cfg.bundles_dir,
+        };
+        match create_bundle(&vid, &sub, opts).await {
+            Ok(_) => created += 1,
+            Err(e) => {
+                failed += 1;
+                first_issue.get_or_insert_with(|| format!("{name}: {e}"));
+            }
+        }
+    }
+    if let Some(db) = db {
+        let _ = db.close().await;
+    }
+    let mut summary = format!("Created {created} bundle(s)");
+    if skipped > 0 {
+        summary.push_str(&format!(", skipped {skipped}"));
+    }
+    if failed > 0 {
+        summary.push_str(&format!(", failed {failed}"));
+    }
+    if let Some(detail) = first_issue {
+        summary.push_str(&format!(" ({detail})"));
+    } else {
+        summary.push('.');
+    }
+    summary
 }
 
 pub fn clean_bundle_source(ui: &MainWindow, state: &SharedState, idx: i32) {
@@ -133,6 +171,8 @@ pub fn clean_bundle_source(ui: &MainWindow, state: &SharedState, idx: i32) {
         };
         (g.runtime.clone(), g.cfg.clone())
     };
+    ui.set_bundle_busy(true);
+    ui.set_bundle_status("Cleaning source media file(s)...".into());
     rt.spawn(async move {
         let mut msg = "Source file not found.".to_string();
         if let (Some(target), Ok(db)) = (target_path, Database::open(&cfg.db_path).await) {
@@ -153,6 +193,7 @@ pub fn clean_bundle_source(ui: &MainWindow, state: &SharedState, idx: i32) {
         }
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(win) = weak.upgrade() {
+                win.set_bundle_busy(false);
                 win.set_bundle_status(msg.into());
                 refresh_bundles(&win, &st);
             }
@@ -179,6 +220,8 @@ pub fn delete_bundle(ui: &MainWindow, state: &SharedState, idx: i32) {
         };
         (g.runtime.clone(), g.cfg.clone())
     };
+    ui.set_bundle_busy(true);
+    ui.set_bundle_status("Moving bundle to trash...".into());
     rt.spawn(async move {
         let msg = match Database::open(&cfg.db_path).await {
             Ok(db) => {
@@ -193,6 +236,7 @@ pub fn delete_bundle(ui: &MainWindow, state: &SharedState, idx: i32) {
         };
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(win) = weak.upgrade() {
+                win.set_bundle_busy(false);
                 win.set_bundle_status(msg.into());
                 refresh_bundles(&win, &st);
             }
@@ -209,6 +253,8 @@ pub fn prune_bundles(ui: &MainWindow, state: &SharedState) {
         };
         (g.runtime.clone(), g.cfg.clone())
     };
+    ui.set_bundle_busy(true);
+    ui.set_bundle_status("Pruning missing bundle records...".into());
     rt.spawn(async move {
         let count = match Database::open(&cfg.db_path).await {
             Ok(db) => {
@@ -220,6 +266,7 @@ pub fn prune_bundles(ui: &MainWindow, state: &SharedState) {
         };
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(win) = weak.upgrade() {
+                win.set_bundle_busy(false);
                 win.set_bundle_status(format!("Pruned {count} missing record(s).").into());
                 refresh_bundles(&win, &st);
             }

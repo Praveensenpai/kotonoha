@@ -14,6 +14,7 @@ use super::formatter::{
     format_definition_for_anki, format_sentence_translation_for_anki, pitch_pattern,
     sentence_with_furigana,
 };
+pub(super) use super::sync_types::{SyncOutcome, SyncProgress, SyncStats};
 
 const REQUIRED_FIELDS: [&str; 14] = [
     "SentKanji",
@@ -36,69 +37,15 @@ const STARTUP_TEMPLATE: &str = " {spinner:.cyan} {msg}";
 const SYNC_BAR_TEMPLATE: &str =
     " {spinner:.cyan} Syncing to Anki [{bar:24.green/blue}] {pos}/{len} ({percent}%)  {wide_msg}";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SyncOutcome {
-    Added,
-    Updated,
-    Linked,
-    Unchanged,
-}
-
-impl SyncOutcome {
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            Self::Added => "+ added",
-            Self::Updated => "↻ updated",
-            Self::Linked => "= linked",
-            Self::Unchanged => "= unchanged",
-        }
-    }
-}
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(super) struct SyncStats {
-    added: usize,
-    linked: usize,
-    updated: usize,
-    unchanged: usize,
-}
-
-impl SyncStats {
-    pub(super) fn record(&mut self, outcome: SyncOutcome) {
-        match outcome {
-            SyncOutcome::Added => self.added += 1,
-            SyncOutcome::Linked => self.linked += 1,
-            SyncOutcome::Updated => self.updated += 1,
-            SyncOutcome::Unchanged => self.unchanged += 1,
-        }
-    }
-
-    pub(super) fn summary(&self) -> String {
-        let mut parts = Vec::new();
-        for (count, label) in [
-            (self.added, "added"),
-            (self.linked, "linked"),
-            (self.updated, "updated"),
-            (self.unchanged, "unchanged"),
-        ] {
-            if count > 0 {
-                parts.push(format!("{count} {label}"));
-            }
-        }
-        if parts.is_empty() {
-            "All cards already synced".to_string()
-        } else {
-            parts.join(", ")
-        }
-    }
-}
-
 struct SyncRuntime<'a> {
     client: &'a reqwest::Client,
     cfg: &'a AppConfig,
     db: &'a Database,
     tokenizer: &'a JapaneseTokenizer,
     pb: &'a ProgressBar,
+    on_progress: &'a (dyn Fn(SyncProgress) + Send + Sync),
+    total: usize,
+    done: std::sync::atomic::AtomicUsize,
 }
 
 impl SyncRuntime<'_> {
@@ -123,7 +70,21 @@ impl SyncRuntime<'_> {
 }
 
 pub async fn sync_to_anki(cfg: &AppConfig, db: &Database) -> Result<()> {
+    sync_to_anki_with_progress(cfg, db, |_| {})
+        .await
+        .map(|_| ())
+}
+
+pub async fn sync_to_anki_with_progress(
+    cfg: &AppConfig,
+    db: &Database,
+    on_progress: impl Fn(SyncProgress) + Send + Sync,
+) -> Result<SyncStats> {
     let spinner = startup_spinner("Checking AnkiConnect...");
+    on_progress(SyncProgress::stage(format!(
+        "Checking AnkiConnect at {}...",
+        cfg.anki.connect_url
+    )));
     let client = reqwest::Client::new();
     if !anki_connected(&client, &cfg.anki.connect_url).await {
         spinner.finish_and_clear();
@@ -132,6 +93,7 @@ pub async fn sync_to_anki(cfg: &AppConfig, db: &Database) -> Result<()> {
         );
     }
 
+    on_progress(SyncProgress::stage("Checking pending mined cards..."));
     let pending_cards = match db.get_cards_pending_anki_sync().await {
         Ok(cards) => cards,
         Err(error) => {
@@ -153,28 +115,36 @@ pub async fn sync_to_anki(cfg: &AppConfig, db: &Database) -> Result<()> {
         } else {
             println!(" ✔ No locally mined cards in database.");
         }
-        return Ok(());
+        return Ok(SyncStats::default());
     }
 
+    let total = pending_cards.len();
     spinner.set_message("Preparing deck & dictionary...");
+    on_progress(SyncProgress::stage(format!(
+        "Preparing deck \"{}\" and tokenizer for {total} card(s)...",
+        cfg.anki.deck_name
+    )));
     let prepared = prepare_sync(cfg).await;
     spinner.finish_and_clear();
     let (client, tokenizer) = prepared?;
 
-    let pb = sync_progress_bar(pending_cards.len() as u64);
+    let pb = sync_progress_bar(total as u64);
     let runtime = SyncRuntime {
         client: &client,
         cfg,
         db,
         tokenizer: &tokenizer,
         pb: &pb,
+        on_progress: &on_progress,
+        total,
+        done: std::sync::atomic::AtomicUsize::new(0),
     };
     let result = process_cards(&runtime, pending_cards).await;
     pb.finish_and_clear();
     let stats = result?;
 
     println!(" ✔ Anki Sync Complete! ({})", stats.summary());
-    Ok(())
+    Ok(stats)
 }
 
 async fn prepare_sync(cfg: &AppConfig) -> Result<(reqwest::Client, JapaneseTokenizer)> {
@@ -232,14 +202,33 @@ async fn process_cards(
     cards: Vec<(MinedCard, Option<i64>)>,
 ) -> Result<SyncStats> {
     let mut stats = SyncStats::default();
-    for (card, existing_anki_id) in cards {
+    for (idx, (card, existing_anki_id)) in cards.into_iter().enumerate() {
+        let current = idx + 1;
         runtime.pb.set_message(format!("{} ...", card.target_word));
+        (runtime.on_progress)(SyncProgress::card(
+            idx,
+            runtime.total,
+            format!("Syncing {current}/{} · {}", runtime.total, card.target_word),
+        ));
         let outcome = sync_card(runtime, &card, existing_anki_id).await?;
         stats.record(outcome);
+        runtime
+            .done
+            .store(current, std::sync::atomic::Ordering::Relaxed);
         runtime
             .pb
             .set_message(format!("{}  {}", card.target_word, outcome.label()));
         runtime.pb.inc(1);
+        (runtime.on_progress)(SyncProgress::card(
+            current,
+            runtime.total,
+            format!(
+                "Synced {current}/{} · {} ({})",
+                runtime.total,
+                card.target_word,
+                outcome.label()
+            ),
+        ));
     }
     Ok(stats)
 }
@@ -360,6 +349,17 @@ async fn upload_card_media(
     } else {
         "image"
     };
+    let done = runtime.done.load(std::sync::atomic::Ordering::Relaxed);
+    (runtime.on_progress)(SyncProgress::card(
+        done,
+        runtime.total,
+        format!(
+            "Syncing {}/{}: uploading {kind} for {}...",
+            (done + 1).min(runtime.total),
+            runtime.total,
+            card.target_word
+        ),
+    ));
     runtime
         .pb
         .set_message(format!("{}  uploading {kind}...", card.target_word));

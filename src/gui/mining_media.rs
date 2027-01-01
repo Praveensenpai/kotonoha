@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
@@ -7,8 +8,38 @@ use crate::db::Database;
 use crate::domain::AudioBoundaries;
 use crate::format::format_ms_precise;
 use crate::gui::state::{SharedState, VIEW_MINE};
-use crate::session::controller::{AdvanceState, SessionController};
+use crate::media::{compute_waveform_peaks, DEFAULT_WAVEFORM_BUCKETS};
+use crate::session::controller::{ActiveCardView, AdvanceState, SessionController};
+use crate::session::controller_media::ensure_preview_media;
 use crate::ui_types::MainWindow;
+
+pub async fn prepare_card_media(
+    view: &ActiveCardView,
+    cfg: &crate::config::AppConfig,
+    http: &Arc<reqwest::Client>,
+) -> (Option<PathBuf>, Option<PathBuf>, Vec<f32>, (u64, u64)) {
+    let mut draft_clone = view.draft.clone();
+    let (audio_p, img_p) = ensure_preview_media(&view.example, &mut draft_clone, cfg, http).await;
+    let span_start = draft_clone.audio_bounds.start_ms.saturating_sub(600);
+    let span_end = draft_clone.audio_bounds.end_ms.saturating_add(600);
+    let wave_src = if view.example.is_online() {
+        Some(
+            cfg.media_dir
+                .join(format!("{}.opus", view.example.identity.media_stem())),
+        )
+    } else {
+        view.example.local_video_path.clone().or(audio_p.clone())
+    };
+    let peaks = match wave_src {
+        Some(src) => tokio::task::spawn_blocking(move || {
+            compute_waveform_peaks(&src, span_start, span_end, DEFAULT_WAVEFORM_BUCKETS)
+        })
+        .await
+        .unwrap_or_else(|_| vec![0.12; DEFAULT_WAVEFORM_BUCKETS]),
+        None => vec![0.12; DEFAULT_WAVEFORM_BUCKETS],
+    };
+    (audio_p, img_p, peaks, (span_start, span_end))
+}
 
 pub fn apply_wave_bounds(
     ui: &MainWindow,
@@ -57,8 +88,22 @@ pub fn toggle_grammar(ui: &MainWindow, state: &SharedState, force_refresh: bool)
     };
     let weak = ui.as_weak();
     let st = Arc::clone(state);
+    let provider = cfg.ai.primary_provider_label();
     ui.set_mine_grammar_loading(true);
+    ui.set_mine_grammar_status(
+        format!("Analyzing \"{}\" via {provider}...", example.target_word).into(),
+    );
+    let task_weak = weak.clone();
     rt.spawn(async move {
+        if force_refresh {
+            super::progress::push_grammar_status(
+                &task_weak,
+                format!(
+                    "Refreshing \"{}\" grammar via {provider}...",
+                    example.target_word
+                ),
+            );
+        }
         let text = fetch_grammar_text(&cfg, &http, &example, force_refresh).await;
         if let Ok(mut g) = st.lock() {
             g.grammar_cache_text.insert(example.identity, text.clone());
@@ -66,6 +111,7 @@ pub fn toggle_grammar(ui: &MainWindow, state: &SharedState, force_refresh: bool)
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(win) = weak.upgrade() {
                 win.set_mine_grammar_loading(false);
+                win.set_mine_grammar_status(String::new().into());
                 win.set_mine_grammar_text(text.into());
             }
         });
@@ -272,6 +318,10 @@ pub fn start_single_word_session(
     if candidates.is_empty() {
         return;
     }
+    let label = candidates
+        .first()
+        .map(|c| format!("Loading card 1/{} · {}", candidates.len(), c.target_word))
+        .unwrap_or_else(|| "Opening session...".into());
     let groups = candidates
         .into_iter()
         .map(crate::domain::CandidateGroup::from_single)
@@ -285,7 +335,11 @@ pub fn start_single_word_session(
         (g.runtime.clone(), g.cfg.clone())
     };
     ui.set_active_view(VIEW_MINE);
-    ui.set_mine_loading(true);
+    super::progress::set_mine_card_loading(
+        ui,
+        &label,
+        "Initializing mining session and database...",
+    );
     rt.spawn(async move {
         let ctrl = match Database::open(&cfg.db_path).await {
             Ok(db) => {

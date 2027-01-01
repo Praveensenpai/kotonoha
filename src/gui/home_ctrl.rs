@@ -7,16 +7,15 @@ use crate::anki;
 use crate::commands;
 use crate::config::AppConfig;
 use crate::db::Database;
-use crate::dict::DictionaryService;
+use crate::gui::progress::{file_list_summary, push_home_status};
 use crate::gui::state::{SharedState, VIEW_MINE};
-use crate::gui::{explore_ctrl, mining_ctrl};
-use crate::miner::MiningEngine;
+use crate::gui::{explore_ctrl, mine_prep, mining_ctrl};
 use crate::nlp::JapaneseTokenizer;
 use crate::queue;
 use crate::reports;
 use crate::session::controller::SessionController;
 use crate::srt::SubtitleSentence;
-use crate::ui_types::MainWindow;
+use crate::ui_types::{MainWindow, ProgressStep};
 
 struct HomeSnapshot {
     anki_ok: bool,
@@ -123,14 +122,18 @@ pub fn sync_anki_action(ui: &MainWindow, state: &SharedState) {
         (guard.runtime.clone(), guard.cfg.clone())
     };
     ui.set_home_busy(true);
-    ui.set_home_status("Syncing mined cards to Anki...".into());
+    ui.set_home_progress(-1.0);
+    ui.set_home_status(format!("Connecting to AnkiConnect at {}...", cfg.anki.connect_url).into());
     rt.spawn(async move {
         let msg = match Database::open(&cfg.db_path).await {
             Ok(db) => {
-                let res = anki::sync_to_anki(&cfg, &db).await;
+                let res = anki::sync_to_anki_with_progress(&cfg, &db, |p| {
+                    push_home_status(&weak, p.message, p.fraction);
+                })
+                .await;
                 let _ = db.close().await;
                 match res {
-                    Ok(()) => "Anki sync complete.".to_string(),
+                    Ok(stats) => format!("Anki sync complete: {}.", stats.summary()),
                     Err(e) => format!("Sync failed: {e}"),
                 }
             }
@@ -139,6 +142,7 @@ pub fn sync_anki_action(ui: &MainWindow, state: &SharedState) {
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(win) = weak.upgrade() {
                 win.set_home_busy(false);
+                win.set_home_progress(-1.0);
                 win.set_home_status(msg.into());
                 refresh_home_stats(&win, &st);
             }
@@ -154,8 +158,12 @@ pub fn check_update_action(ui: &MainWindow, state: &SharedState) {
         };
         (guard.runtime.clone(), Arc::clone(&guard.http))
     };
-    ui.set_home_status("Checking GitHub Releases...".into());
-    ui.set_update_status("Checking GitHub Releases...".into());
+    let cur = env!("CARGO_PKG_VERSION");
+    let checking = format!("Checking GitHub Releases (current v{cur})...");
+    ui.set_home_busy(true);
+    ui.set_home_progress(-1.0);
+    ui.set_home_status(checking.clone().into());
+    ui.set_update_status(checking.into());
     rt.spawn(async move {
         let url = "https://api.github.com/repos/Praveensenpai/kotonoha/releases/latest";
         let resp = http
@@ -169,6 +177,8 @@ pub fn check_update_action(ui: &MainWindow, state: &SharedState) {
         let msg = format_update_response(resp).await;
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(win) = weak.upgrade() {
+                win.set_home_busy(false);
+                win.set_home_progress(-1.0);
                 win.set_home_status(msg.clone().into());
                 win.set_update_status(msg.into());
             }
@@ -206,7 +216,13 @@ pub fn load_inputs_for_mine(ui: &MainWindow, state: &SharedState, paths: Vec<Pat
     ui.set_active_view(VIEW_MINE);
     ui.set_mine_loading(true);
     ui.set_mine_has_card(false);
-    ui.set_mine_notice("Loading subtitles, dictionary, and tokenizer...".into());
+    ui.set_mine_load_title(format!("Preparing {}", file_list_summary(&paths)).into());
+    ui.set_mine_load_step("1/7".into());
+    ui.set_mine_load_progress(0.0);
+    ui.set_mine_load_steps(slint::ModelRc::new(slint::VecModel::from(Vec::<
+        ProgressStep,
+    >::new())));
+    ui.set_mine_notice("Starting subtitle pairing and session setup...".into());
 
     let weak = ui.as_weak();
     let st = Arc::clone(state);
@@ -220,8 +236,11 @@ pub fn load_inputs_for_mine(ui: &MainWindow, state: &SharedState, paths: Vec<Pat
             Arc::clone(&guard.http),
         )
     };
+    let task_weak = weak.clone();
+    let task_state = Arc::clone(state);
     rt.spawn(async move {
-        let outcome = prepare_mining_session(&paths, &cfg, &http).await;
+        let outcome =
+            mine_prep::prepare_mining_session(&paths, &cfg, &http, &task_weak, &task_state).await;
         let _ = slint::invoke_from_event_loop(move || {
             let Some(win) = weak.upgrade() else {
                 return;
@@ -294,66 +313,6 @@ fn load_cues(input: &std::path::Path) -> anyhow::Result<Vec<SubtitleSentence>> {
         cue.video_path = Some(vid.clone());
     }
     Ok(parsed)
-}
-
-async fn prefetch_first_batch_ai(
-    ctrl: &mut SessionController,
-    cfg: &AppConfig,
-    db: &Database,
-    http: &Arc<reqwest::Client>,
-) {
-    let primary: Vec<_> = ctrl
-        .groups
-        .iter()
-        .take(cfg.default_card_limit.max(1))
-        .map(|g| g.primary_candidate().clone())
-        .collect();
-    if primary.is_empty() {
-        return;
-    }
-    let mut cfg_mut = cfg.clone();
-    let _ = db
-        .clean_expired_ai_cache(cfg_mut.ai.ai_cache_ttl_minutes)
-        .await;
-    let prep = crate::session::ai_batch::prepare_ai_batch(&primary, &cfg_mut, db, http).await;
-    let crate::session::ai_batch::AiCollectOutcome::Ready(ai_map) =
-        crate::session::ai_batch::collect_ai_results(prep, &primary, &mut cfg_mut, db).await;
-    ctrl.set_ai_results(ai_map);
-}
-
-async fn prepare_mining_session(
-    paths: &[PathBuf],
-    cfg: &AppConfig,
-    http: &Arc<reqwest::Client>,
-) -> anyhow::Result<(Arc<JapaneseTokenizer>, SessionController)> {
-    let mut loaded = collect_paired_cues(paths).await?;
-    let mut db = Database::open(&cfg.db_path).await?;
-    let _ = DictionaryService::ensure_offline_dictionaries_ready(http, &mut db).await;
-    crate::preparation::open_batch(&mut loaded, http, &cfg.preparation).await;
-    let sentences: Vec<_> = loaded.into_iter().flat_map(|(_, cues)| cues).collect();
-    let user_dict = crate::session::resolve_show_user_dict(http, &sentences).await;
-    let tok = Arc::new(
-        crate::session::prepare_session_tokenizer(&db, &sentences, user_dict.as_deref()).await?,
-    );
-    let tokenized: Vec<_> = sentences
-        .iter()
-        .map(|s| tok.tokenize_cue(s).unwrap_or_default())
-        .collect();
-    let (known, ignored) = (
-        db.get_known_words().await.unwrap_or_default(),
-        db.get_ignored_words().await.unwrap_or_default(),
-    );
-    let (i1, single) = MiningEngine::find_candidate_groups_from_tokens(
-        &sentences,
-        &tokenized,
-        &known,
-        &ignored,
-        cfg.mining.effective_max_alternatives(),
-    );
-    let mut ctrl = SessionController::new(if i1.is_empty() { single } else { i1 }, &db).await;
-    prefetch_first_batch_ai(&mut ctrl, cfg, &db, http).await;
-    let _ = db.close().await;
-    Ok((tok, ctrl))
 }
 
 pub fn load_inputs_for_explore(ui: &MainWindow, state: &SharedState, paths: Vec<PathBuf>) {

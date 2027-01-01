@@ -1,4 +1,4 @@
-import { Theme, Icons, Glyph, Badge, Panel, PillButton, EmptyState } from "theme.slint";
+import { Theme, Icons, Glyph, Badge, Panel, PillButton, EmptyState, ActivityPanel, InlineActivity, ProgressStep } from "theme.slint";
 import { WaveformBar } from "waveform.slint";
 
 export struct PitchMora {
@@ -18,6 +18,10 @@ export component MiningView inherits Rectangle {
     in property <bool> has-card: false;
     in property <bool> loading: false;
     in property <string> status-notice: "";
+    in property <string> load-title: "Preparing episode...";
+    in property <string> load-step: "";
+    in property <float> load-progress: -1.0;
+    in property <[ProgressStep]> load-steps;
     in property <image> frame-image;
     in property <bool> has-frame: false;
     in property <string> frame-timestamp: "";
@@ -55,6 +59,7 @@ export component MiningView inherits Rectangle {
     // Collapsible grammar breakdown
     in-out property <bool> grammar-open: false;
     in property <bool> grammar-loading: false;
+    in property <string> grammar-status: "";
     in property <string> grammar-text: "";
 
     // Waveform audio bar
@@ -105,14 +110,17 @@ export component MiningView inherits Rectangle {
         action => { root.pick-media(); }
     }
 
-    if root.loading: EmptyState {
+    if root.loading: ActivityPanel {
         x: 24px;
         y: 24px;
         width: parent.width - 48px;
         height: parent.height - 48px;
-        icon: Icons.refresh;
-        title: "Preparing episode...";
-        body: root.status-notice != "" ? root.status-notice : "Loading tokenizer and scanning subtitle lines.";
+        title: root.load-title;
+        detail: root.status-notice != "" ? root.status-notice : "Preparing session...";
+        step-label: root.load-step;
+        progress: root.load-progress;
+        steps: root.load-steps;
+        running: root.loading;
     }
 
     if root.has-card && !root.loading: VerticalLayout {
@@ -531,8 +539,12 @@ export component MiningView inherits Rectangle {
                                 VerticalLayout {
                                     padding: 12px;
                                     spacing: 8px;
-                                    Text {
-                                        text: root.grammar-loading ? "Analyzing grammar breakdown..." : root.grammar-text;
+                                    if root.grammar-loading: InlineActivity {
+                                        label: root.grammar-status != "" ? root.grammar-status : "Analyzing grammar breakdown...";
+                                        running: root.grammar-loading;
+                                    }
+                                    if !root.grammar-loading: Text {
+                                        text: root.grammar-text;
                                         color: Theme.ink-muted;
                                         font-family: Theme.font-jp;
                                         font-size: 12px;

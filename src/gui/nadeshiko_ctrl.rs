@@ -84,6 +84,8 @@ pub fn preview_row(ui: &MainWindow, state: &SharedState, idx: i32) {
         return;
     };
     ui.set_nadeshiko_error("".into());
+    let weak = ui.as_weak();
+    let target = ex.target_word.clone();
     super::audio::toggle(ui, state, super::audio::Source::Online(idx), async move {
         let url = ex.audio_url.ok_or("This example has no audio.")?;
         let dst = cfg
@@ -96,11 +98,16 @@ pub fn preview_row(ui: &MainWindow, state: &SharedState, idx: i32) {
         .await
         .unwrap_or(false);
         if !valid {
+            super::progress::push_nadeshiko_status(
+                &weak,
+                format!("Downloading & normalizing audio for \"{target}\"..."),
+            );
             let timeout = std::time::Duration::from_secs(cfg.nadeshiko.effective_timeout_secs());
             fetch_and_normalize_audio(&http, &url, &dst, timeout)
                 .await
                 .map_err(|e| e.to_string())?;
         }
+        super::progress::push_nadeshiko_status(&weak, String::new());
         Ok(super::audio::Clip::File(dst))
     });
 }
@@ -117,6 +124,11 @@ pub fn select_row(ui: &MainWindow, state: &SharedState, idx: i32, mine_now: bool
         return;
     };
     close_drawer(ui, state);
+    super::progress::set_mine_card_loading(
+        ui,
+        &format!("Loading online example · {}", ex.target_word),
+        "Fetching surrounding dialogue context from Nadeshiko...",
+    );
     let weak = ui.as_weak();
     let st = Arc::clone(state);
     rt.spawn(async move {
@@ -203,9 +215,16 @@ fn fetch_page(ui: &MainWindow, state: &SharedState, cursor: Option<String>) {
     };
     let weak = ui.as_weak();
     let st = Arc::clone(state);
+    let label = if cursor.is_some() {
+        format!("Loading more results for \"{word}\"...")
+    } else {
+        format!("Searching Nadeshiko for \"{word}\"...")
+    };
     ui.set_nadeshiko_loading(true);
+    ui.set_nadeshiko_status(label.into());
+    let task_weak = weak.clone();
     rt.spawn(async move {
-        let res = run_search(&cfg, &http, word, (cursor, tok)).await;
+        let res = run_search(&cfg, &http, word, (cursor, tok), &task_weak).await;
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(win) = weak.upgrade() {
                 if !win.get_nadeshiko_open()
@@ -216,6 +235,7 @@ fn fetch_page(ui: &MainWindow, state: &SharedState, cursor: Option<String>) {
                     return;
                 }
                 win.set_nadeshiko_loading(false);
+                win.set_nadeshiko_status(String::new().into());
                 apply_search_page(&win, &st, res);
             }
         });
@@ -227,6 +247,7 @@ async fn run_search(
     http: &Arc<reqwest::Client>,
     word: String,
     (cursor, tok): (Option<String>, Option<Arc<crate::nlp::JapaneseTokenizer>>),
+    weak: &slint::Weak<MainWindow>,
 ) -> Result<SearchOutcome, String> {
     let db = Database::open(&cfg.db_path)
         .await
@@ -247,21 +268,28 @@ async fn run_search(
     let _ = page.estimated_total;
     let _ = db.close().await;
     let prefer_i1 = cfg.nadeshiko.prefer_i1;
+    let count = page.examples.len();
     let examples = match tok {
-        Some(tokenizer) => tokio::task::spawn_blocking(move || {
-            analyze_and_rank_examples(
-                page.examples,
-                &word,
-                &RankContext {
-                    tokenizer: &tokenizer,
-                    known_words: &known,
-                    ignored_words: &ignored,
-                    prefer_i1,
-                },
-            )
-        })
-        .await
-        .map_err(|err| err.to_string())?,
+        Some(tokenizer) => {
+            super::progress::push_nadeshiko_status(
+                weak,
+                format!("Ranking {count} result(s) by i+1 fit & audio quality..."),
+            );
+            tokio::task::spawn_blocking(move || {
+                analyze_and_rank_examples(
+                    page.examples,
+                    &word,
+                    &RankContext {
+                        tokenizer: &tokenizer,
+                        known_words: &known,
+                        ignored_words: &ignored,
+                        prefer_i1,
+                    },
+                )
+            })
+            .await
+            .map_err(|err| err.to_string())?
+        }
         None => page.examples,
     };
     Ok((

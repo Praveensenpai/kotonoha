@@ -33,6 +33,12 @@ fn bind_nav(ui: &MainWindow, state: &SharedState) {
         super::audio::stop(&win, &st);
         if view != crate::gui::state::VIEW_MINE {
             win.set_nadeshiko_open(false);
+            win.set_review_modal_open(false);
+            if let Ok(mut g) = st.lock() {
+                if let Some(tx) = g.review_sender.take() {
+                    let _ = tx.send(None);
+                }
+            }
         }
         if view == VIEW_HOME {
             if let Ok(mut g) = st.lock() {
@@ -164,6 +170,22 @@ fn bind_mining_extras(ui: &MainWindow, state: &SharedState) {
     ui.on_mine_sense_pick(move |i| {
         if let Some(win) = w.upgrade() {
             mining_ctrl::commit_mine_with_sense(&win, &s, Some(i));
+        }
+    });
+    let (w, s) = (ui.as_weak(), Arc::clone(state));
+    ui.on_review_pick(move |choice| {
+        if let Some(win) = w.upgrade() {
+            win.set_review_modal_open(false);
+            let provider = match choice {
+                1 => Some(crate::preparation::Provider::Agy),
+                2 => Some(crate::preparation::Provider::Codex),
+                _ => None,
+            };
+            if let Ok(mut g) = s.lock() {
+                if let Some(tx) = g.review_sender.take() {
+                    let _ = tx.send(provider);
+                }
+            }
         }
     });
     bind_wave(ui, state);

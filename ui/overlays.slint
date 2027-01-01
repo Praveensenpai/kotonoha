@@ -1,5 +1,5 @@
 import { LineEdit, ListView, TextEdit } from "std-widgets.slint";
-import { Theme, PreviewButton, Icons, Badge, Panel, PillButton } from "theme.slint";
+import { Theme, PreviewButton, Icons, Badge, Panel, PillButton, InlineActivity } from "theme.slint";
 
 component DialogPanel inherits Panel {
     private property <bool> arrived;
@@ -29,6 +29,7 @@ export component NadeshikoDrawer inherits Rectangle {
     in property <string> target-word: "";
     in property <string> filter-label: "Recommended";
     in property <bool> loading: false;
+    in property <string> status-text: "";
     in property <bool> stale-cache: false;
     in property <bool> has-more: false;
     in property <string> error-text: "";
@@ -83,11 +84,23 @@ export component NadeshikoDrawer inherits Rectangle {
 
             Rectangle { height: 1px; background: Theme.hairline; }
 
-            if root.loading && root.rows.length == 0: Text {
-                text: "Searching Nadeshiko...";
-                color: Theme.ink-subtle;
-                font-size: 13px;
+            if root.loading && root.rows.length == 0: VerticalLayout {
+                alignment: center;
                 vertical-stretch: 1;
+                padding: 24px;
+                InlineActivity {
+                    label: root.status-text != "" ? root.status-text : "Searching Nadeshiko...";
+                    running: root.loading;
+                }
+            }
+            if root.loading && root.rows.length > 0: InlineActivity {
+                label: root.status-text != "" ? root.status-text : "Loading more results...";
+                running: root.loading;
+            }
+            if !root.loading && root.status-text != "": Text {
+                text: root.status-text;
+                color: Theme.brand-secure;
+                font-size: 12px;
             }
             if root.error-text != "": Text {
                 text: root.error-text;
@@ -313,6 +326,89 @@ export component EditCardModal inherits Rectangle {
                 padding-top: 6px;
                 PillButton { label: "Cancel"; clicked => { root.cancel(); } }
                 PillButton { label: "Apply Changes"; primary: true; clicked => { root.save(); } }
+            }
+        }
+    }
+}
+
+export component ReviewProviderModal inherits Rectangle {
+    in property <string> episode-label: "";
+    in property <string> warning-text: "";
+    in property <bool> agy-available: true;
+    in property <bool> codex-available: true;
+    callback pick(int); // 0=skip, 1=agy, 2=codex
+
+    background: Theme.canvas.with-alpha(0.76);
+    TouchArea {}
+
+    DialogPanel {
+        available-height: parent.height;
+        x: Math.max(24px, (parent.width - 460px) / 2);
+        width: Math.min(460px, parent.width - 48px);
+        height: root.warning-text != "" ? 236px : 196px;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                Text {
+                    text: "Review subtitles before mining?";
+                    color: Theme.ink;
+                    font-size: 16px;
+                    font-weight: 600;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                PillButton { icon: Icons.close; compact: true; ghost: true; clicked => { root.pick(0); } }
+            }
+
+            Text {
+                text: root.episode-label;
+                color: Theme.ink-muted;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: "Run agy or codex to fix OCR/tokenization and reading mistakes, or skip to mine immediately with Sudachi.";
+                color: Theme.ink-subtle;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            if root.warning-text != "": Rectangle {
+                background: Theme.surface-2;
+                border-width: 1px;
+                border-color: Theme.hairline-strong;
+                border-radius: Theme.radius-sm;
+                HorizontalLayout {
+                    padding: 8px;
+                    Text {
+                        text: root.warning-text;
+                        color: Theme.primary-hover;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                padding-top: 4px;
+                PillButton { label: "Skip"; ghost: true; clicked => { root.pick(0); } }
+                PillButton {
+                    label: root.codex-available ? "Codex" : "Codex unavailable";
+                    disabled: !root.codex-available;
+                    clicked => { root.pick(2); }
+                }
+                PillButton {
+                    label: root.agy-available ? "agy" : "agy unavailable";
+                    primary: root.agy-available;
+                    disabled: !root.agy-available;
+                    clicked => { root.pick(1); }
+                }
             }
         }
     }

@@ -13,6 +13,8 @@ pub fn refresh_vocab(ui: &MainWindow, state: &SharedState, mode: i32) {
         g.vocab_mode = mode;
     }
     ui.set_vocab_mode(mode);
+    ui.set_vocab_loading(true);
+    ui.set_vocab_count_label(String::new().into());
     let weak = ui.as_weak();
     let st = Arc::clone(state);
     let (rt, cfg) = {
@@ -44,6 +46,10 @@ pub fn refresh_vocab(ui: &MainWindow, state: &SharedState, mode: i32) {
         }
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(win) = weak.upgrade() {
+                if st.lock().is_ok_and(|g| g.vocab_mode != mode) {
+                    return;
+                }
+                win.set_vocab_loading(false);
                 filter_vocab(&win, &st, win.get_vocab_query().to_string());
             }
         });
@@ -55,19 +61,71 @@ pub fn filter_vocab(ui: &MainWindow, state: &SharedState, query: String) {
     let Ok(g) = state.lock() else {
         return;
     };
-    let rows: Vec<VocabRow> = g
+    let total = g.vocab_all.len();
+    let matches: Vec<&(String, String)> = g
         .vocab_all
         .iter()
         .filter(|(w, r)| {
             q.is_empty() || w.to_lowercase().contains(&q) || r.to_lowercase().contains(&q)
         })
+        .collect();
+    let matched = matches.len();
+    let rows: Vec<VocabRow> = matches
+        .into_iter()
         .take(500)
         .map(|(w, r)| VocabRow {
             word: w.clone().into(),
             reading: r.clone().into(),
         })
         .collect();
+    let shown = rows.len();
+    let mode_label = match g.vocab_mode {
+        1 => "mined",
+        2 => "ignored",
+        _ => "known",
+    };
+    ui.set_vocab_count_label(
+        format_vocab_count(shown, matched, total, mode_label, !q.is_empty()).into(),
+    );
     ui.set_vocab_rows(ModelRc::new(VecModel::from(rows)));
+}
+
+fn format_vocab_count(
+    shown: usize,
+    matched: usize,
+    total: usize,
+    kind: &str,
+    filtered: bool,
+) -> String {
+    let noun = if total == 1 { "word" } else { "words" };
+    if shown < matched && filtered {
+        format!(
+            "Showing {} of {} matches ({} {kind} {noun})",
+            format_commas(shown),
+            format_commas(matched),
+            format_commas(total)
+        )
+    } else if shown < total {
+        format!(
+            "Showing {} of {} {kind} {noun}",
+            format_commas(shown),
+            format_commas(total)
+        )
+    } else {
+        format!("{} {kind} {noun}", format_commas(total))
+    }
+}
+
+fn format_commas(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 pub fn remove_vocab_word(ui: &MainWindow, state: &SharedState, word: String) {

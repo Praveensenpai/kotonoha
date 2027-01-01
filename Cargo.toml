@@ -1,6 +1,6 @@
 [package]
 name = "kotonoha"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2021"
 description = "言の葉 — Low-memory desktop GUI & CLI Japanese i+1 sentence miner"
 authors = ["Praveensenpai"]

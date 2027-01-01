@@ -305,11 +305,12 @@ impl DictionaryService {
         Ok(results)
     }
 
-    pub async fn ensure_offline_dictionaries_ready(
+    pub async fn ensure_offline_dictionaries_ready_with_progress(
         client: &reqwest::Client,
         db: &mut crate::db::Database,
+        on_status: impl FnMut(&str) + Send + Sync,
     ) -> Result<()> {
-        offline::ensure_offline_dictionaries_ready(client, db).await
+        offline::ensure_offline_dictionaries_ready_with_progress(client, db, on_status).await
     }
 
     pub async fn lookup_all_candidates_cached(

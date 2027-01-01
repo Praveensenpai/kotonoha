@@ -1,4 +1,4 @@
-import { Theme, Icons, Glyph, Badge, Panel, PillButton } from "theme.slint";
+import { Theme, Icons, Glyph, Badge, Panel, PillButton, InlineActivity } from "theme.slint";
 
 component StatTile inherits Panel {
     in property <string> label;
@@ -160,6 +160,7 @@ export component HomeView inherits Flickable {
     in property <int> reports-count: 0;
     in property <bool> anki-connected: false;
     in property <bool> busy: false;
+    in property <float> progress: -1.0;
     in property <bool> is-narrow: false;
     in property <string> status-text: "";
     callback pick-mine();
@@ -348,7 +349,12 @@ export component HomeView inherits Flickable {
             HorizontalLayout {
                 padding-left: 14px;
                 padding-right: 14px;
-                Text {
+                if root.busy: InlineActivity {
+                    label: root.status-text;
+                    progress: root.progress;
+                    running: root.busy;
+                }
+                if !root.busy: Text {
                     text: root.status-text;
                     color: Theme.ink-muted;
                     font-size: 12px;

@@ -7,6 +7,7 @@ use super::state::QueueState;
 use crate::commands;
 use crate::db::Database;
 use crate::gui::mining_media::start_single_word_session;
+use crate::gui::progress::{plural, ProgressTarget, StepTracker};
 use crate::gui::queue_build::{rebuild_lines_locked, sync_ui};
 use crate::gui::state::{SharedState, VIEW_QUEUE};
 use crate::miner::{context, BuildCandidateParams, MiningEngine};
@@ -95,6 +96,8 @@ pub fn window_changed(ui: &MainWindow, state: &SharedState, secs: f32) {
     load_window(ui, state, WindowChange::Rebuild, |q| q.window_ms = ms);
 }
 
+const QUEUE_STEPS: [&str; 3] = ["Queue & subtitles", "Tokenizer", "Dialogue window"];
+
 fn load_window(
     ui: &MainWindow,
     state: &SharedState,
@@ -119,21 +122,67 @@ fn load_window(
     let weak = ui.as_weak();
     let st = Arc::clone(state);
     let request = Arc::clone(&q.request);
-    ui.set_queue_status("Loading subtitles...".into());
+    let title = match change {
+        WindowChange::Refresh => "Refreshing MPV queue",
+        WindowChange::Select => "Loading queued moment",
+        WindowChange::Rebuild => "Updating dialogue window",
+    };
+    ui.set_queue_loading(true);
+    ui.set_queue_load_title(title.into());
+    ui.set_queue_load_step("1/3".into());
+    ui.set_queue_load_progress(0.0);
+    ui.set_queue_load_steps(slint::ModelRc::new(slint::VecModel::from(Vec::<
+        crate::ui_types::ProgressStep,
+    >::new())));
+    ui.set_queue_status("Reading queued moments and vocabulary...".into());
+    let task_weak = weak.clone();
     rt.spawn(async move {
+        let mut tracker = StepTracker::new(task_weak, ProgressTarget::Queue, title, &QUEUE_STEPS);
+        tracker.activate(0, "reading queue & known vocabulary");
         let (known, ignored) = fetch_word_sets(&cfg).await;
         let result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
             if change == WindowChange::Refresh {
+                tracker.update_detail(0, "scanning queued videos for subtitle files");
                 read_subtitles(&mut q)?;
             }
+            let issues = q.issues.len();
+            let sub_msg = if issues > 0 {
+                format!("{} · {issues} issue(s)", plural(q.entries.len(), "moment"))
+            } else {
+                format!(
+                    "{} · {}",
+                    plural(q.entries.len(), "moment"),
+                    plural(q.subs_by_video.len(), "video")
+                )
+            };
+            tracker.done(0, sub_msg);
+            tracker.activate(
+                1,
+                if tok.is_some() {
+                    "reusing loaded tokenizer"
+                } else {
+                    "initializing Sudachi tokenizer"
+                },
+            );
             let tok = tok.or_else(|| {
                 if q.subs_by_video.is_empty() {
                     return None;
                 }
                 JapaneseTokenizer::new().ok().map(Arc::new)
             });
+            tracker.done(
+                1,
+                if tok.is_some() {
+                    "tokenizer ready"
+                } else {
+                    "skipped (no subtitles)"
+                },
+            );
             q.entry_idx = q.entry_idx.min(q.entries.len().saturating_sub(1));
+            let secs = q.window_ms / 1000;
+            tracker.activate(2, format!("tokenizing ±{secs}s window"));
             rebuild_lines_locked(&mut q, tok.as_deref(), &known, &ignored);
+            tracker.done(2, plural(q.lines.len(), "line"));
             Ok((q, tok, change))
         })
         .await
@@ -155,6 +204,7 @@ fn apply_window(
     if !Arc::ptr_eq(&request, &g.queue.request) {
         return;
     }
+    win.set_queue_loading(false);
     let mut play = false;
     match result {
         Ok((mut q, tok, change)) => {

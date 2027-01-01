@@ -11,15 +11,26 @@ pub(super) async fn run_episode(
     cues: &mut [SubtitleSentence],
     client: &reqwest::Client,
     (provider, parallelism): (Provider, usize),
+    on_status: Option<progress::StatusCb>,
 ) -> Result<()> {
     let progress = Progress::load(ep, cues)?;
     if progress.count() == cues.len() {
         return Ok(());
     }
+    if let Some(cb) = &on_status {
+        cb(
+            &format!(
+                "Ep {} · checking {provider} & show dictionary...",
+                ep.number
+            ),
+            -1.0,
+        );
+    }
     let schedule = Schedule::start(provider, parallelism).await?;
     let dict = crate::session::resolve_show_user_dict(client, cues).await;
     let tokenizer = JapaneseTokenizer::new_without_normalizer_for_show(dict.as_deref())?;
-    let reporter = progress::Reporter::new(ep, provider, cues.len(), progress.count());
+    let reporter =
+        progress::Reporter::new_with_status(ep, provider, cues.len(), progress.count(), on_status);
     let mut runner = Runner {
         ep,
         tokenizer: &tokenizer,

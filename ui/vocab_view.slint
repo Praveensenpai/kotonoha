@@ -1,5 +1,5 @@
 import { LineEdit, ListView } from "std-widgets.slint";
-import { Theme, Icons, Panel, PillButton, EmptyState } from "theme.slint";
+import { Theme, Icons, Panel, PillButton, EmptyState, InlineActivity } from "theme.slint";
 
 export struct VocabRow {
     word: string,
@@ -9,6 +9,8 @@ export struct VocabRow {
 export component VocabView inherits Rectangle {
     in property <int> list-mode: 0; // 0=Known, 1=Mined, 2=Ignored
     in property <[VocabRow]> rows;
+    in property <bool> loading: false;
+    in property <string> count-label: "";
     in-out property <string> query: "";
     in property <string> status-text: "";
     callback mode-changed(int);
@@ -40,7 +42,14 @@ export component VocabView inherits Rectangle {
                 text <=> root.query;
                 edited(v) => { root.search-changed(v); }
             }
-            PillButton { icon: Icons.refresh; compact: true; clicked => { root.refresh(); } }
+            PillButton { icon: Icons.refresh; compact: true; disabled: root.loading; clicked => { root.refresh(); } }
+        }
+
+        if !root.loading && root.count-label != "": Text {
+            text: root.count-label;
+            color: Theme.ink-tertiary;
+            font-family: Theme.font-mono;
+            font-size: 11px;
         }
 
         if root.status-text != "": Text {
@@ -49,14 +58,28 @@ export component VocabView inherits Rectangle {
             font-size: 12px;
         }
 
-        if root.rows.length == 0: EmptyState {
+        if root.loading: Panel {
+            vertical-stretch: 1;
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    InlineActivity {
+                        label: "Loading words from SQLite...";
+                        running: root.loading;
+                    }
+                }
+            }
+        }
+
+        if !root.loading && root.rows.length == 0: EmptyState {
             vertical-stretch: 1;
             icon: Icons.book;
             title: "No words found";
             body: "Words you mark known, mine, or ignore appear here for review or removal.";
         }
 
-        if root.rows.length > 0: Panel {
+        if !root.loading && root.rows.length > 0: Panel {
             vertical-stretch: 1;
             ListView {
                 for row in root.rows: Rectangle {

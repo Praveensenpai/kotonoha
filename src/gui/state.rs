@@ -139,6 +139,7 @@ pub struct GuiState {
     pub bundles: Vec<crate::db::entities::bundled_media::Model>,
     pub vocab_mode: i32,
     pub vocab_all: Vec<(String, String)>,
+    pub review_sender: Option<tokio::sync::oneshot::Sender<Option<crate::preparation::Provider>>>,
 }
 
 pub type SharedState = Arc<Mutex<GuiState>>;
@@ -166,12 +167,16 @@ impl GuiState {
             bundles: Vec::new(),
             vocab_mode: 0,
             vocab_all: Vec::new(),
+            review_sender: None,
         }
     }
 
     /// Release heavy NLP/session buffers when returning to Home Hub.
     pub fn release_heavy_state(&mut self) {
         self.audio.stop();
+        if let Some(tx) = self.review_sender.take() {
+            let _ = tx.send(None);
+        }
         self.session = None;
         self.active_identity = None;
         self.active_audio_path = None;

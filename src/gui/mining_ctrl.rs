@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
@@ -7,15 +6,13 @@ use crate::db::Database;
 use crate::domain::DraftEditableFields;
 use crate::format::format_timestamp;
 use crate::gui::mining_media::{
-    apply_wave_bounds, finish_advance, run_session_transition, SessionOp,
+    apply_wave_bounds, finish_advance, prepare_card_media, run_session_transition, SessionOp,
 };
 use crate::gui::state::{
     build_pitch_morae, load_rgba_image, rgba_to_slint_image, split_sentence_highlight, SharedState,
     VIEW_MINE,
 };
-use crate::media::{compute_waveform_peaks, DEFAULT_WAVEFORM_BUCKETS};
 use crate::session::controller::{ActiveCardView, AdvanceState};
-use crate::session::controller_media::ensure_preview_media;
 use crate::ui_types::{DictOption, MainWindow};
 
 struct LoadedCardMedia {
@@ -27,56 +24,43 @@ struct LoadedCardMedia {
     cached_grammar: Option<String>,
 }
 
-async fn prepare_card_media(
-    view: &ActiveCardView,
-    cfg: &crate::config::AppConfig,
-    http: &Arc<reqwest::Client>,
-) -> (Option<PathBuf>, Option<PathBuf>, Vec<f32>, (u64, u64)) {
-    let mut draft_clone = view.draft.clone();
-    let (audio_p, img_p) = ensure_preview_media(&view.example, &mut draft_clone, cfg, http).await;
-    let span_start = draft_clone.audio_bounds.start_ms.saturating_sub(600);
-    let span_end = draft_clone.audio_bounds.end_ms.saturating_add(600);
-    let wave_src = if view.example.is_online() {
-        Some(
-            cfg.media_dir
-                .join(format!("{}.opus", view.example.identity.media_stem())),
-        )
-    } else {
-        view.example.local_video_path.clone().or(audio_p.clone())
-    };
-    let peaks = match wave_src {
-        Some(src) => tokio::task::spawn_blocking(move || {
-            compute_waveform_peaks(&src, span_start, span_end, DEFAULT_WAVEFORM_BUCKETS)
-        })
-        .await
-        .unwrap_or_else(|_| vec![0.12; DEFAULT_WAVEFORM_BUCKETS]),
-        None => vec![0.12; DEFAULT_WAVEFORM_BUCKETS],
-    };
-    (audio_p, img_p, peaks, (span_start, span_end))
-}
-
 pub fn load_active_card(ui: &MainWindow, state: &SharedState) {
     super::audio::stop(ui, state);
     let weak = ui.as_weak();
     let st = Arc::clone(state);
-    let (rt, cfg, http) = {
+    let (rt, cfg, http, title, detail) = {
         let Ok(guard) = state.lock() else {
             return;
         };
+        let (title, detail) = guard
+            .session
+            .as_ref()
+            .and_then(|s| {
+                let ex = s.active_example()?;
+                let total = s.groups.len();
+                let idx = s.card_idx + 1;
+                Some((
+                    format!("Loading card {idx}/{total} · {}", ex.target_word),
+                    "Resolving dictionary senses, frame preview, and audio waveform...".to_string(),
+                ))
+            })
+            .unwrap_or_else(|| ("Loading card...".into(), "Opening mining session...".into()));
         (
             guard.runtime.clone(),
             guard.cfg.clone(),
             Arc::clone(&guard.http),
+            title,
+            detail,
         )
     };
-    ui.set_mine_loading(true);
+    super::progress::set_mine_card_loading(ui, &title, &detail);
+    let task_weak = weak.clone();
     rt.spawn(async move {
-        let loaded = load_card_payload(&st, &cfg, &http).await;
+        let loaded = load_card_payload(&st, &cfg, &http, &task_weak).await;
         let _ = slint::invoke_from_event_loop(move || {
-            let Some(win) = weak.upgrade() else {
-                return;
-            };
-            present_loaded_card(&win, loaded, &st);
+            if let Some(win) = weak.upgrade() {
+                present_loaded_card(&win, loaded, &st);
+            }
         });
     });
 }
@@ -85,6 +69,7 @@ async fn load_card_payload(
     st: &SharedState,
     cfg: &crate::config::AppConfig,
     http: &Arc<reqwest::Client>,
+    weak: &slint::Weak<MainWindow>,
 ) -> LoadedCardMedia {
     let mut session = st.lock().ok().and_then(|mut g| g.session.take());
     let Some(ref mut ctrl) = session else {
@@ -97,6 +82,11 @@ async fn load_card_payload(
             cached_grammar: None,
         };
     };
+    super::progress::push_mine_card_progress(
+        weak,
+        "Resolving dictionary definitions & senses...",
+        0.3,
+    );
     let view_opt = match Database::open(&cfg.db_path).await {
         Ok(mut db) => {
             let res = ctrl
@@ -109,6 +99,13 @@ async fn load_card_payload(
         }
         Err(_) => None,
     };
+    if view_opt.is_some() {
+        super::progress::push_mine_card_progress(
+            weak,
+            "Extracting video frame, audio clip, and waveform peaks...",
+            0.7,
+        );
+    }
     let (audio_path, img_p, peaks, wave_range) = match view_opt.as_ref() {
         Some(v) => prepare_card_media(v, cfg, http).await,
         None => (None, None, Vec::new(), (0, 1000)),

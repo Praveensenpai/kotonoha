@@ -43,6 +43,7 @@
 | <img src="https://api.iconify.design/lucide/audio-waveform.svg?color=%23828fff" width="16" height="16" /> | **Waveform Trim Bar** | Preview audio and drag Start/End handles over compact waveform peaks before saving a card. |
 | <img src="https://api.iconify.design/lucide/search.svg?color=%23828fff" width="16" height="16" /> | **Explore & Online Search** | Browse subtitles sorted `i+0` to `i+3+`, filter by difficulty, or pull alternative examples from Nadeshiko. |
 | <img src="https://api.iconify.design/lucide/bookmark.svg?color=%23828fff" width="16" height="16" /> | **MPV Queue & Bundles** | Review `Shift+Q` moments saved from `mpv`, manage `.koto` archives, vocabulary lists, reports, settings, and setup checks in one window. |
+| <img src="https://api.iconify.design/lucide/activity.svg?color=%23828fff" width="16" height="16" /> | **Live Progress & Review** | Shows step-by-step progress across every view and opens a GUI `agy`/`codex` subtitle review prompt without needing a terminal. |
 
 ---
 

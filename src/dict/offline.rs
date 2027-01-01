@@ -46,12 +46,15 @@ async fn download_if_missing(
     url: &str,
     path: &std::path::Path,
     label: &str,
+    on_status: &mut (dyn FnMut(&str) + Send + Sync),
 ) {
     if path.exists() {
         return;
     }
+    on_status(&format!("Downloading {label}..."));
     println!(" 📥 Downloading {label}...");
     if let Err(e) = download_file_with_progress(client, url, path).await {
+        on_status(&format!("Warning downloading {label}: {e}"));
         eprintln!(" ⚠️ Download warning ({label}): {e}");
     }
 }
@@ -168,11 +171,13 @@ async fn index_jmdict_zip(
     Ok(total_inserted)
 }
 
-pub async fn ensure_offline_dictionaries_ready(
+pub async fn ensure_offline_dictionaries_ready_with_progress(
     client: &reqwest::Client,
     db: &mut crate::db::Database,
+    mut on_status: impl FnMut(&str) + Send + Sync,
 ) -> Result<()> {
     if db.is_offline_dict_indexed().await.unwrap_or(false) {
+        on_status("offline index ready");
         return Ok(());
     }
 
@@ -186,6 +191,7 @@ pub async fn ensure_offline_dictionaries_ready(
         JMDICT_URL,
         &jmdict_path,
         "offline bilingual dictionary (JMdict ~15 MB)",
+        &mut on_status,
     )
     .await;
     download_if_missing(
@@ -193,9 +199,11 @@ pub async fn ensure_offline_dictionaries_ready(
         PITCH_URL,
         &pitch_path,
         "pitch accent dictionary (Kanjium ~1 MB)",
+        &mut on_status,
     )
     .await;
 
+    on_status("Indexing Yomitan dictionaries into SQLite...");
     println!(" Indexing offline Yomitan dictionaries into local SQLite database...");
     let mut pitch_map = PitchMap::new();
     for entry in read_zip_json_entries(&pitch_path, "term_meta_bank_") {
@@ -203,6 +211,7 @@ pub async fn ensure_offline_dictionaries_ready(
     }
     let inserted = index_jmdict_zip(&jmdict_path, &pitch_map, db).await?;
     if inserted > 0 {
+        on_status(&format!("Indexed {inserted} offline terms"));
         println!(
             " Successfully indexed {inserted} offline vocabulary terms into local SQLite (< 1ms queries)!"
         );

@@ -297,6 +297,274 @@ export component EmptyState inherits Rectangle {
     }
 }
 
+export struct ProgressStep {
+    label: string,
+    detail: string,
+    state: int, // 0=pending, 1=active, 2=done, 3=error
+}
+
+export component ProgressBar inherits Rectangle {
+    in property <float> value: -1.0; // <0 indeterminate, 0..1 determinate
+    in property <bool> active: true;
+    private property <float> phase: 0.0;
+    private property <float> clamped: Math.max(0.0, Math.min(1.0, root.value));
+
+    Timer {
+        running: root.active && root.value < 0.0;
+        interval: 32ms;
+        triggered => {
+            root.phase = Math.mod(root.phase + 0.025, 1.0);
+        }
+    }
+
+    height: 4px;
+    border-radius: Theme.radius-pill;
+    background: Theme.surface-2;
+    border-width: 1px;
+    border-color: Theme.hairline;
+    clip: true;
+
+    Rectangle {
+        y: 0px;
+        height: parent.height;
+        border-radius: Theme.radius-pill;
+        background: Theme.primary;
+        width: root.value >= 0.0 ? parent.width * root.clamped : parent.width * 0.28;
+        x: root.value >= 0.0 ? 0px : (parent.width + self.width) * root.phase - self.width;
+        animate width { duration: Theme.motion; easing: ease-out; }
+    }
+}
+
+export component ElapsedBadge inherits Text {
+    in property <bool> running: true;
+    in property <int> base-secs: 0;
+    private property <int> ticks: 0;
+    private property <int> total: root.base-secs + root.ticks;
+
+    Timer {
+        running: root.running;
+        interval: 1s;
+        triggered => { root.ticks += 1; }
+    }
+
+    text: Math.mod(root.total, 60) < 10
+        ? "\{Math.floor(root.total / 60)}:0\{Math.mod(root.total, 60)}"
+        : "\{Math.floor(root.total / 60)}:\{Math.mod(root.total, 60)}";
+    color: Theme.ink-tertiary;
+    font-family: Theme.font-mono;
+    font-size: 11px;
+    vertical-alignment: center;
+}
+
+export component InlineActivity inherits HorizontalLayout {
+    in property <string> label;
+    in property <bool> running: true;
+    in property <float> progress: -1.0;
+
+    spacing: 10px;
+    alignment: start;
+
+    ProgressBar {
+        width: 56px;
+        y: (parent.height - self.height) / 2;
+        value: root.progress;
+        active: root.running;
+    }
+    Text {
+        text: root.label;
+        color: Theme.ink-muted;
+        font-size: 12px;
+        vertical-alignment: center;
+        overflow: elide;
+        horizontal-stretch: 1;
+    }
+    if root.running: ElapsedBadge {
+        running: root.running;
+    }
+}
+
+export component ActivityPanel inherits Rectangle {
+    in property <string> title: "Working...";
+    in property <string> detail: "";
+    in property <string> step-label: "";
+    in property <float> progress: -1.0; // <0 indeterminate
+    in property <[ProgressStep]> steps;
+    in property <bool> running: true;
+    private property <int> pulse-tick: 0;
+
+    Timer {
+        running: root.running;
+        interval: 650ms;
+        triggered => { root.pulse-tick = Math.mod(root.pulse-tick + 1, 2); }
+    }
+
+    background: Theme.surface-1;
+    border-width: 1px;
+    border-color: Theme.hairline;
+    border-radius: Theme.radius-lg;
+
+    VerticalLayout {
+        alignment: center;
+        padding: 28px;
+
+        HorizontalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: Math.min(540px, Math.max(320px, root.width - 72px));
+                background: Theme.surface-2;
+                border-width: 1px;
+                border-color: Theme.hairline-strong;
+                border-radius: Theme.radius-lg;
+
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 14px;
+
+                    HorizontalLayout {
+                        spacing: 12px;
+
+                        Rectangle {
+                            width: 34px;
+                            height: 34px;
+                            border-radius: Theme.radius-md;
+                            background: Theme.surface-3;
+                            border-width: 1px;
+                            border-color: Theme.hairline-strong;
+                            Glyph {
+                                icon: Icons.refresh;
+                                tint: root.pulse-tick == 0 ? Theme.primary : Theme.primary-hover;
+                                animate tint { duration: 400ms; easing: ease-in-out; }
+                                width: 17px;
+                                height: 17px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            alignment: center;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: root.title;
+                                    color: Theme.ink;
+                                    font-size: 16px;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                if root.step-label != "": Badge {
+                                    text: root.step-label;
+                                    fg: Theme.primary-hover;
+                                    bg: Theme.surface-3;
+                                    border-tint: Theme.hairline-strong;
+                                }
+                                if root.running: ElapsedBadge {
+                                    running: root.running;
+                                }
+                            }
+
+                            if root.detail != "": Text {
+                                text: root.detail;
+                                color: Theme.ink-subtle;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    ProgressBar {
+                        value: root.progress;
+                        active: root.running;
+                    }
+
+                    if root.steps.length > 0: Rectangle {
+                        background: Theme.surface-1;
+                        border-width: 1px;
+                        border-color: Theme.hairline;
+                        border-radius: Theme.radius-md;
+
+                        VerticalLayout {
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 2px;
+
+                            for step in root.steps: HorizontalLayout {
+                                height: 24px;
+                                spacing: 8px;
+
+                                Rectangle {
+                                    width: 14px;
+                                    height: 14px;
+                                    y: (parent.height - self.height) / 2;
+                                    if step.state == 2: Glyph {
+                                        icon: Icons.check;
+                                        tint: Theme.success;
+                                        width: 13px;
+                                        height: 13px;
+                                    }
+                                    if step.state == 3: Glyph {
+                                        icon: Icons.close;
+                                        tint: Theme.primary-hover;
+                                        width: 12px;
+                                        height: 12px;
+                                    }
+                                    if step.state == 1: Rectangle {
+                                        width: 8px;
+                                        height: 8px;
+                                        x: 3px;
+                                        y: 3px;
+                                        border-radius: Theme.radius-pill;
+                                        background: root.pulse-tick == 0 ? Theme.primary : Theme.primary-hover;
+                                        animate background { duration: 400ms; easing: ease-in-out; }
+                                    }
+                                    if step.state == 0: Rectangle {
+                                        width: 6px;
+                                        height: 6px;
+                                        x: 4px;
+                                        y: 4px;
+                                        border-radius: Theme.radius-pill;
+                                        background: Theme.hairline-tertiary;
+                                    }
+                                }
+
+                                Text {
+                                    text: step.label;
+                                    color: step.state == 1 ? Theme.ink
+                                        : step.state == 2 ? Theme.ink-muted
+                                        : step.state == 3 ? Theme.primary-hover
+                                        : Theme.ink-tertiary;
+                                    font-size: 12px;
+                                    font-weight: step.state == 1 ? 500 : 400;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 0;
+                                }
+
+                                Text {
+                                    text: step.detail;
+                                    color: step.state == 3 ? Theme.ink-muted : Theme.ink-tertiary;
+                                    font-family: Theme.font-mono;
+                                    font-size: 11px;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component AutoAudio inherits Rectangle {
     in property <bool> checked;
     callback clicked();

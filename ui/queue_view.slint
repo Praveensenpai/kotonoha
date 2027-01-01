@@ -1,5 +1,5 @@
 import { ListView, Slider } from "std-widgets.slint";
-import { Theme, AutoAudio, PreviewButton, Icons, Badge, Panel, PillButton, EmptyState } from "theme.slint";
+import { Theme, AutoAudio, PreviewButton, Icons, Badge, Panel, PillButton, EmptyState, ActivityPanel, ProgressStep } from "theme.slint";
 
 export struct QueueEntryRow {
     title: string,
@@ -27,6 +27,11 @@ export component QueueView inherits Rectangle {
     in property <bool> auto-audio;
     callback toggle-auto();
     in property <bool> has-entries: false;
+    in property <bool> loading: false;
+    in property <string> load-title: "Loading MPV queue...";
+    in property <string> load-step: "";
+    in property <float> load-progress: -1.0;
+    in property <[ProgressStep]> load-steps;
     in property <int> active-index: 0;
     in property <[QueueEntryRow]> entries;
     in property <string> active-title: "";
@@ -55,7 +60,20 @@ export component QueueView inherits Rectangle {
 
     background: Theme.canvas;
 
-    if !root.has-entries: EmptyState {
+    if root.loading: ActivityPanel {
+        x: 24px;
+        y: 24px;
+        width: parent.width - 48px;
+        height: parent.height - 48px;
+        title: root.load-title;
+        detail: root.status-text != "" ? root.status-text : "Scanning queued moments and subtitles...";
+        step-label: root.load-step;
+        progress: root.load-progress;
+        steps: root.load-steps;
+        running: root.loading;
+    }
+
+    if !root.has-entries && !root.loading: EmptyState {
         x: 24px;
         y: 24px;
         width: parent.width - 48px;
@@ -67,7 +85,7 @@ export component QueueView inherits Rectangle {
         action => { root.refresh(); }
     }
 
-    if root.has-entries: HorizontalLayout {
+    if root.has-entries && !root.loading: HorizontalLayout {
         padding: 14px;
         spacing: 12px;
 
